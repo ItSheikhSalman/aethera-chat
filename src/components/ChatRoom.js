@@ -56,7 +56,17 @@ import {
   BanIcon,
   HandIcon,
   PaletteIcon,
+  FlipCameraIcon,
+  RotateCameraIcon,
+  WandIcon,
+  MicEnhanceIcon,
+  GridIcon,
+  PinIcon,
+  SpeakerIcon,
 } from './Icons';
+import { VideoProcessor, VIDEO_EFFECTS } from './VideoProcessor';
+import { AudioProcessor, AUDIO_MODES, buildAudioConstraints } from './AudioProcessor';
+
 
 // IndexedDB File Storage Helper
 const openDB = () => {
@@ -283,6 +293,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [remoteFilter, setRemoteFilter] = useState('none');
   const [showEffects, setShowEffects] = useState(false);
 
+  // Advanced Call Enhancement States & Refs
+  const [videoEffect, setVideoEffect] = useState('none');
+  const [audioMode, setAudioMode] = useState('normal');
+  const [cameraRotation, setCameraRotation] = useState(0);
+  const [cameraMirrored, setCameraMirrored] = useState(true);
+  const [cameraFacingMode, setCameraFacingMode] = useState('user');
+  const [pinnedSpeaker, setPinnedSpeaker] = useState(null);
+
+  const videoProcessorRef = useRef(null);
+  const audioProcessorRef = useRef(null);
+  const rawStreamRef = useRef(null);
+
+
   // Audio Recording (Voice Notes)
   const [isRecording, setIsRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
@@ -306,7 +329,35 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
   const callTimerRef = useRef(null);
+
+  const [audioOutputs, setAudioOutputs] = useState([]);
+  const [selectedAudioOutput, setSelectedAudioOutput] = useState('');
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.enumerateDevices) {
+      navigator.mediaDevices.enumerateDevices().then(devices => {
+        const outputs = devices.filter(d => d.kind === 'audiooutput');
+        setAudioOutputs(outputs);
+        if (outputs.length > 0 && !selectedAudioOutput) {
+          setSelectedAudioOutput(outputs[0].deviceId);
+        }
+      });
+    }
+  }, [callState]);
+
+  const handleAudioOutputChange = async (deviceId) => {
+    setSelectedAudioOutput(deviceId);
+    const audios = document.querySelectorAll('audio, video');
+    audios.forEach(el => {
+      if (el.setSinkId) {
+        el.setSinkId(deviceId).catch(err => console.error("setSinkId failed:", err));
+      }
+    });
+    addToast('Audio output device updated', 'info');
+  };
+
 
   // Add toast
   const addToast = useCallback((message, type = 'info') => {
@@ -920,6 +971,149 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   };
 
   // Call functions
+  const getProcessedStream = async (rawStream, type) => {
+    let processed = rawStream;
+
+    // 1. Process Video
+    if (type === 'video') {
+      if (!videoProcessorRef.current) {
+        videoProcessorRef.current = new VideoProcessor();
+      }
+      videoProcessorRef.current.setMirrored(cameraMirrored);
+      videoProcessorRef.current.setRotation(cameraRotation);
+      
+      try {
+        processed = await videoProcessorRef.current.start(rawStream, videoEffect);
+      } catch (err) {
+        console.error("VideoProcessor start failed, fallback to raw:", err);
+      }
+    }
+
+    // 2. Process Audio
+    if (!audioProcessorRef.current) {
+      audioProcessorRef.current = new AudioProcessor();
+    }
+    try {
+      processed = await audioProcessorRef.current.process(processed, audioMode);
+    } catch (err) {
+      console.error("AudioProcessor process failed, fallback:", err);
+    }
+
+    return processed;
+  };
+
+  const handleVideoEffectChange = (effect) => {
+    setVideoEffect(effect);
+    if (videoProcessorRef.current) {
+      videoProcessorRef.current.setEffect(effect);
+      addToast(`Video effect: ${VIDEO_EFFECTS.find(e => e.id === effect)?.label || effect}`, 'success');
+    }
+  };
+
+  const handleCameraRotate = () => {
+    const nextRot = (cameraRotation + 90) % 360;
+    setCameraRotation(nextRot);
+    if (videoProcessorRef.current) {
+      videoProcessorRef.current.setRotation(nextRot);
+      addToast(`Camera rotated to ${nextRot}°`, 'info');
+    }
+  };
+
+  const handleCameraMirrorToggle = () => {
+    const nextMirror = !cameraMirrored;
+    setCameraMirrored(nextMirror);
+    if (videoProcessorRef.current) {
+      videoProcessorRef.current.setMirrored(nextMirror);
+      addToast(nextMirror ? 'Camera mirror ON (Selfie)' : 'Camera mirror OFF', 'info');
+    }
+  };
+
+  const handleCameraFacingToggle = async () => {
+    const nextMode = cameraFacingMode === 'user' ? 'environment' : 'user';
+    setCameraFacingMode(nextMode);
+    if (!rawStreamRef.current) return;
+
+    try {
+      const newRawStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: nextMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+
+      const newRawVideoTrack = newRawStream.getVideoTracks()[0];
+      const oldRawVideoTrack = rawStreamRef.current.getVideoTracks()[0];
+      if (oldRawVideoTrack) {
+        oldRawVideoTrack.stop();
+        rawStreamRef.current.removeTrack(oldRawVideoTrack);
+      }
+      rawStreamRef.current.addTrack(newRawVideoTrack);
+
+      if (videoProcessorRef.current) {
+        videoProcessorRef.current.stop();
+        const processedVideo = await videoProcessorRef.current.start(rawStreamRef.current, videoEffect);
+        
+        const newProcessedVideoTrack = processedVideo.getVideoTracks()[0];
+        const oldProcessedVideoTrack = localStream.getVideoTracks()[0];
+        if (oldProcessedVideoTrack) {
+          localStream.removeTrack(oldProcessedVideoTrack);
+          localStream.addTrack(newProcessedVideoTrack);
+        }
+        
+        peerRef.current.localStream = localStream;
+
+        for (const [, call] of peerRef.current.mediaConnections) {
+          const sender = call.peerConnection.getSenders().find(s => s.track?.kind === 'video');
+          if (sender) {
+            sender.replaceTrack(newProcessedVideoTrack);
+          }
+        }
+      }
+      addToast(`Switched camera to ${nextMode === 'user' ? 'Front' : 'Back'}`, 'info');
+    } catch (err) {
+      console.error("Camera switch failed:", err);
+      addToast("Failed to switch camera", "error");
+    }
+  };
+
+  const handleAudioModeChange = async (mode) => {
+    setAudioMode(mode);
+    if (!rawStreamRef.current) return;
+
+    try {
+      if (audioProcessorRef.current) {
+        audioProcessorRef.current.stop();
+      }
+      audioProcessorRef.current = new AudioProcessor();
+      
+      const processedAudioStream = await audioProcessorRef.current.process(rawStreamRef.current, mode);
+      const newAudioTrack = processedAudioStream.getAudioTracks()[0];
+      
+      if (newAudioTrack && localStream) {
+        const oldAudioTrack = localStream.getAudioTracks()[0];
+        if (oldAudioTrack) {
+          localStream.removeTrack(oldAudioTrack);
+          localStream.addTrack(newAudioTrack);
+        }
+        
+        peerRef.current.localStream = localStream;
+
+        for (const [, call] of peerRef.current.mediaConnections) {
+          const sender = call.peerConnection.getSenders().find(s => s.track?.kind === 'audio');
+          if (sender) {
+            sender.replaceTrack(newAudioTrack);
+          }
+        }
+      }
+      addToast(`Audio mode: ${AUDIO_MODES.find(m => m.id === mode).label}`, 'success');
+    } catch (err) {
+      console.error("Audio mode switch failed:", err);
+      addToast("Failed to change audio mode", "error");
+    }
+  };
+
   const startCall = async (type) => {
     const peerList = peerRef.current?.getConnectedPeers();
     if (!peerList?.length) {
@@ -930,16 +1124,25 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     try {
       setCallState(type);
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: type === 'video',
-        audio: true,
+      const rawStream = await navigator.mediaDevices.getUserMedia({
+        video: type === 'video' ? {
+          facingMode: cameraFacingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        } : false,
+        audio: buildAudioConstraints(audioMode),
       });
+      rawStreamRef.current = rawStream;
 
-      setLocalStream(stream);
+      const processedStream = await getProcessedStream(rawStream, type);
+      setLocalStream(processedStream);
+      if (peerRef.current) {
+        peerRef.current.localStream = processedStream;
+      }
 
       // Connect call stream to all peers in the mesh
       peerList.forEach(peerInfo => {
-        const call = peerRef.current.peer.call(peerInfo.peerId, stream, {
+        const call = peerRef.current.peer.call(peerInfo.peerId, processedStream, {
           metadata: { type, username },
         });
 
@@ -967,13 +1170,23 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     try {
       setCallState(incomingCall.type);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: incomingCall.type === 'video',
-        audio: true,
+      const rawStream = await navigator.mediaDevices.getUserMedia({
+        video: incomingCall.type === 'video' ? {
+          facingMode: cameraFacingMode,
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        } : false,
+        audio: buildAudioConstraints(audioMode),
       });
-      setLocalStream(stream);
+      rawStreamRef.current = rawStream;
 
-      incomingCall.call.answer(stream);
+      const processedStream = await getProcessedStream(rawStream, incomingCall.type);
+      setLocalStream(processedStream);
+      if (peerRef.current) {
+        peerRef.current.localStream = processedStream;
+      }
+
+      incomingCall.call.answer(processedStream);
 
       incomingCall.call.on('stream', (remote) => {
         setRemoteStreams(prev => {
@@ -1006,15 +1219,36 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
   const handleCallEnd = () => {
     peerRef.current?.endCall();
+    
+    // Stop raw stream
+    if (rawStreamRef.current) {
+      rawStreamRef.current.getTracks().forEach(track => track.stop());
+      rawStreamRef.current = null;
+    }
+    
+    // Stop video processor
+    if (videoProcessorRef.current) {
+      videoProcessorRef.current.stop();
+      videoProcessorRef.current = null;
+    }
+    
+    // Stop audio processor
+    if (audioProcessorRef.current) {
+      audioProcessorRef.current.stop();
+      audioProcessorRef.current = null;
+    }
+
     setCallState(null);
     setLocalStream(null);
     setRemoteStreams([]);
     setIsMuted(false);
     setIsCameraOff(false);
     setIsScreenSharing(false);
+    setPinnedSpeaker(null);
     playCallEndSound();
     addSystemMessage('📞 Call ended');
   };
+
 
   const drawLine = (x0, y0, x1, y1, color, emit = true) => {
     const canvas = canvasRef.current;
@@ -1099,14 +1333,35 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   };
 
   const toggleMic = () => {
-    const enabled = peerRef.current?.toggleMic();
-    setIsMuted(!enabled);
+    const nextMuted = !isMuted;
+    if (rawStreamRef.current) {
+      rawStreamRef.current.getAudioTracks().forEach(track => {
+        track.enabled = !nextMuted;
+      });
+    }
+    if (localStream) {
+      localStream.getAudioTracks().forEach(track => {
+        track.enabled = !nextMuted;
+      });
+    }
+    setIsMuted(nextMuted);
   };
 
   const toggleCamera = () => {
-    const enabled = peerRef.current?.toggleCamera();
-    setIsCameraOff(!enabled);
+    const nextCameraOff = !isCameraOff;
+    if (rawStreamRef.current) {
+      rawStreamRef.current.getVideoTracks().forEach(track => {
+        track.enabled = !nextCameraOff;
+      });
+    }
+    if (localStream) {
+      localStream.getVideoTracks().forEach(track => {
+        track.enabled = !nextCameraOff;
+      });
+    }
+    setIsCameraOff(nextCameraOff);
   };
+
 
   const toggleScreenShare = async () => {
     if (isScreenSharing) {
@@ -1736,6 +1991,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       </div>
 
       {/* Video Call Overlay */}
+      {/* Video Call Overlay */}
       {callState === 'video' && (
         <div className="call-overlay">
           <div className="call-status">
@@ -1744,39 +2000,186 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
           <div className="call-timer">{formatDuration(callDuration)}</div>
 
-          {/* Dynamic layouts: grid view (equal sizes) vs speaker view */}
-          <div className={`video-container ${activeLayout}-layout`}>
-            {remoteStreams.map((remote) => (
-              <div key={remote.peerId} className="video-feed-wrapper" style={{ position: 'relative', flex: 1, minWidth: '240px', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
-                <VideoFeed
-                  stream={remote.stream}
-                  className={`remote-video filter-${remoteFilter}`}
-                />
-                <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
-                  {remote.username}
-                </span>
-              </div>
-            ))}
-
-            {remoteStreams.length === 0 && (
-              <div className="video-feed-placeholder" style={{ flex: 1, minWidth: '240px', background: 'var(--bg-glass)', borderRadius: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', border: '1px dashed var(--border-medium)' }}>
-                <div className="spinner" />
-                <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Connecting peers...</span>
-              </div>
-            )}
-            
-            <div className="video-feed-wrapper local" style={{ position: 'relative', flex: 1, minWidth: '240px', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
-              <video
-                ref={localVideoRef}
-                className={`local-video filter-${activeFilter}`}
-                autoPlay
-                playsInline
-                muted
-              />
-              <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
-                {username} (You)
-              </span>
+          {/* Conference-only reaction bar: only when peers.length >= 2 */}
+          {peers.length >= 2 && (
+            <div className="call-reactions-overlay-bar" style={{
+              position: 'absolute',
+              top: '80px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(15,23,42,0.85)',
+              backdropFilter: 'blur(12px)',
+              padding: '8px 16px',
+              borderRadius: '30px',
+              display: 'flex',
+              gap: '14px',
+              boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              zIndex: 10
+            }}>
+              {['👍', '❤️', '👏', '😂', '😮', '🎉', '🔥'].map(emoji => (
+                <button
+                  key={emoji}
+                  onClick={() => triggerLocalReaction(emoji)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    fontSize: '22px',
+                    cursor: 'pointer',
+                    transition: 'transform 0.15s',
+                    padding: '2px'
+                  }}
+                  onMouseEnter={e => e.currentTarget.style.transform = 'scale(1.3)'}
+                  onMouseLeave={e => e.currentTarget.style.transform = 'scale(1)'}
+                >
+                  {emoji}
+                </button>
+              ))}
             </div>
+          )}
+
+          {/* Dynamic layouts: grid view (equal sizes) vs speaker view vs pinned view */}
+          <div className={`video-container ${activeLayout}-layout ${pinnedSpeaker ? 'has-pinned' : ''}`} style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '16px',
+            width: '100%',
+            height: 'calc(100% - 160px)',
+            padding: '16px',
+            justifyContent: 'center',
+            alignItems: 'center',
+            overflowY: 'auto'
+          }}>
+            {pinnedSpeaker ? (
+              <div style={{ display: 'flex', width: '100%', height: '100%', gap: '16px', flexDirection: 'row' }} className="pinned-layout-container">
+                {/* Main Pinned View */}
+                <div style={{ flex: 3, position: 'relative', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '2px solid var(--primary)' }}>
+                  {pinnedSpeaker === 'local' ? (
+                    <video
+                      ref={localVideoRef}
+                      className="local-video"
+                      autoPlay
+                      playsInline
+                      muted
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <VideoFeed
+                      stream={remoteStreams.find(s => s.peerId === pinnedSpeaker)?.stream}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  )}
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
+                    {pinnedSpeaker === 'local' ? `${username} (You)` : remoteStreams.find(s => s.peerId === pinnedSpeaker)?.username} 📌
+                  </span>
+                  <button 
+                    onClick={() => setPinnedSpeaker(null)}
+                    style={{ position: 'absolute', top: '12px', right: '12px', background: 'rgba(0,0,0,0.6)', border: 'none', borderRadius: '50%', width: '32px', height: '32px', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', zIndex: 5 }}
+                    title="Unpin video"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {/* Thumbnails Sidebar */}
+                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px', overflowY: 'auto', maxHeight: '100%' }} className="pinned-thumbnails">
+                  {pinnedSpeaker !== 'local' && (
+                    <div 
+                      onClick={() => setPinnedSpeaker('local')}
+                      style={{ position: 'relative', height: '120px', background: '#000', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', border: '1px solid var(--border-medium)', flexShrink: 0 }}
+                    >
+                      <video
+                        ref={localVideoRef}
+                        className="local-video"
+                        autoPlay
+                        playsInline
+                        muted
+                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      />
+                      <span style={{ position: 'absolute', bottom: '6px', left: '6px', background: 'rgba(0,0,0,0.6)', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', color: '#fff' }}>
+                        You
+                      </span>
+                    </div>
+                  )}
+
+                  {remoteStreams.map((remote) => {
+                    if (pinnedSpeaker === remote.peerId) return null;
+                    return (
+                      <div 
+                        key={remote.peerId}
+                        onClick={() => setPinnedSpeaker(remote.peerId)}
+                        style={{ position: 'relative', height: '120px', background: '#000', borderRadius: '8px', overflow: 'hidden', cursor: 'pointer', border: '1px solid var(--border-medium)', flexShrink: 0 }}
+                      >
+                        <VideoFeed
+                          stream={remote.stream}
+                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        />
+                        <span style={{ position: 'absolute', bottom: '6px', left: '6px', background: 'rgba(0,0,0,0.6)', padding: '2px 6px', borderRadius: '4px', fontSize: '10px', color: '#fff' }}>
+                          {remote.username}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              /* Grid Layout */
+              <>
+                {/* Local Video */}
+                <div className="video-feed-wrapper local" style={{ position: 'relative', flex: 1, minWidth: '240px', height: remoteStreams.length > 0 ? '45%' : '90%', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+                  <video
+                    ref={localVideoRef}
+                    className="local-video"
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
+                    {username} (You)
+                  </span>
+                  {/* Pin option only if >= 2 peers (conference mode) */}
+                  {peers.length >= 2 && (
+                    <button 
+                      onClick={(e) => { e.stopPropagation(); setPinnedSpeaker('local'); }}
+                      style={{ position: 'absolute', top: '12px', right: '12px', background: 'rgba(0,0,0,0.6)', border: 'none', borderRadius: '4px', padding: '4px 8px', fontSize: '10px', color: '#fff', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', zIndex: 5 }}
+                    >
+                      <PinIcon size={12} /> Pin
+                    </button>
+                  )}
+                </div>
+
+                {/* Remote Videos */}
+                {remoteStreams.map((remote) => (
+                  <div key={remote.peerId} className="video-feed-wrapper" style={{ position: 'relative', flex: 1, minWidth: '240px', height: '45%', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+                    <VideoFeed
+                      stream={remote.stream}
+                      className="remote-video"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                    <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
+                      {remote.username}
+                    </span>
+                    {/* Pin option only if >= 2 peers (conference mode) */}
+                    {peers.length >= 2 && (
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); setPinnedSpeaker(remote.peerId); }}
+                        style={{ position: 'absolute', top: '12px', right: '12px', background: 'rgba(0,0,0,0.6)', border: 'none', borderRadius: '4px', padding: '4px 8px', fontSize: '10px', color: '#fff', display: 'flex', alignItems: 'center', gap: '4px', cursor: 'pointer', zIndex: 5 }}
+                      >
+                        <PinIcon size={12} /> Pin
+                      </button>
+                    )}
+                  </div>
+                ))}
+
+                {remoteStreams.length === 0 && (
+                  <div className="video-feed-placeholder" style={{ flex: 1, minWidth: '240px', height: '90%', background: 'var(--bg-glass)', borderRadius: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', border: '1px dashed var(--border-medium)' }}>
+                    <div className="spinner" />
+                    <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Connecting peers...</span>
+                  </div>
+                )}
+              </>
+            )}
           </div>
 
           {isScreenSharing && (
@@ -1791,23 +2194,126 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
           {/* Advanced Effects & Filters Drawer */}
           {showEffects && (
-            <div className="effects-drawer">
-              <h5>Video Filters</h5>
-              <div className="filters-grid">
-                {['none', 'blur', 'grayscale', 'sepia', 'vintage'].map((f) => (
-                  <button 
-                    key={f} 
-                    className={`filter-btn ${activeFilter === f ? 'active' : ''}`}
-                    onClick={() => handleFilterChange(f)}
-                  >
-                    {f}
-                  </button>
-                ))}
+            <div className="effects-drawer" style={{
+              position: 'absolute',
+              bottom: '90px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(15,23,42,0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: '16px',
+              padding: '20px',
+              width: '90%',
+              maxWidth: '500px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
+              zIndex: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              maxHeight: '300px',
+              overflowY: 'auto'
+            }}>
+              <div>
+                <h5 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#fff', fontWeight: 600 }}>🌟 Beauty & Video Filters</h5>
+                <div className="filters-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))', gap: '8px' }}>
+                  {VIDEO_EFFECTS.map((f) => (
+                    <button 
+                      key={f.id} 
+                      className={`filter-btn ${videoEffect === f.id ? 'active' : ''}`}
+                      onClick={() => handleVideoEffectChange(f.id)}
+                      style={{
+                        background: videoEffect === f.id ? 'var(--primary)' : 'rgba(255,255,255,0.06)',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '8px 4px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        transition: 'all 0.15s'
+                      }}
+                    >
+                      <span style={{ fontSize: '16px' }}>{f.icon}</span>
+                      <span>{f.label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
+
+              <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '12px' }}>
+                <h5 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#fff', fontWeight: 600 }}>🎙️ Audio Processing (AI Noise Suppressor)</h5>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {AUDIO_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => handleAudioModeChange(m.id)}
+                      style={{
+                        flex: 1,
+                        background: audioMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.06)',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '10px 8px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        textAlign: 'center'
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {audioOutputs.length > 0 && (
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '12px' }}>
+                  <h5 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#fff', fontWeight: 600 }}>🔊 Speaker Device</h5>
+                  <select
+                    value={selectedAudioOutput}
+                    onChange={(e) => handleAudioOutputChange(e.target.value)}
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.08)',
+                      border: '1px solid rgba(255,255,255,0.15)',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      color: '#fff',
+                      fontSize: '12px',
+                      outline: 'none'
+                    }}
+                  >
+                    {audioOutputs.map(d => (
+                      <option key={d.deviceId} value={d.deviceId} style={{ background: '#1e293b' }}>
+                        {d.label || `Output Device (${d.deviceId.slice(0, 5)})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
             </div>
           )}
 
-          <div className="call-controls">
+          <div className="call-controls" style={{
+            position: 'absolute',
+            bottom: '24px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            background: 'rgba(15,23,42,0.85)',
+            backdropFilter: 'blur(16px)',
+            padding: '12px 24px',
+            borderRadius: '40px',
+            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
+            border: '1px solid rgba(255,255,255,0.1)'
+          }}>
             <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
               {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
             </button>
@@ -1817,17 +2323,37 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
               <ScreenShareIcon size={20} />
             </button>
+            
+            {/* Mirror Camera */}
+            <button className={`btn-icon ${cameraMirrored ? 'active' : ''}`} onClick={handleCameraMirrorToggle} title="Mirror Selfie View">
+              <FlipCameraIcon size={20} />
+            </button>
+
+            {/* Rotate Camera */}
+            <button className="btn-icon" onClick={handleCameraRotate} title="Rotate Camera">
+              <RotateCameraIcon size={20} />
+            </button>
+
+            {/* Flip Camera Front/Back */}
+            <button className="btn-icon" onClick={handleCameraFacingToggle} title="Switch Front/Back Camera">
+              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 7v6h-6"></path>
+                <path d="M3 17V11h6"></path>
+                <path d="M12 20a8 8 0 0 0 8-8H4"></path>
+              </svg>
+            </button>
+
             <button className={`btn-icon ${showEffects ? 'active' : ''}`} onClick={() => setShowEffects(!showEffects)} title="Filters / Effects">
               <SparklesIcon size={20} />
             </button>
-            <button className="btn-icon" onClick={() => setActiveLayout(activeLayout === 'speaker' ? 'grid' : 'speaker')} title="Toggle Layout">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="7" height="7"></rect>
-                <rect x="14" y="3" width="7" height="7"></rect>
-                <rect x="14" y="14" width="7" height="7"></rect>
-                <rect x="3" y="14" width="7" height="7"></rect>
-              </svg>
-            </button>
+            
+            {/* Conference Layout Toggle — only shown when peers.length >= 2 */}
+            {peers.length >= 2 && (
+              <button className="btn-icon" onClick={() => setActiveLayout(activeLayout === 'speaker' ? 'grid' : 'speaker')} title="Toggle Layout">
+                <GridIcon size={20} />
+              </button>
+            )}
+
             <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
               <PhoneOffIcon size={22} />
             </button>
@@ -1861,9 +2387,101 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
           <audio ref={remoteVideoRef} autoPlay />
 
-          <div className="call-controls">
+          {/* Advanced Effects & Filters Drawer for Audio Call */}
+          {showEffects && (
+            <div className="effects-drawer" style={{
+              position: 'absolute',
+              bottom: '90px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              background: 'rgba(15,23,42,0.95)',
+              backdropFilter: 'blur(20px)',
+              border: '1px solid rgba(255,255,255,0.1)',
+              borderRadius: '16px',
+              padding: '20px',
+              width: '90%',
+              maxWidth: '500px',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.6)',
+              zIndex: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px'
+            }}>
+              <div>
+                <h5 style={{ margin: '0 0 10px 0', fontSize: '14px', color: '#fff', fontWeight: 600 }}>🎙️ Audio Processing (AI Noise Suppressor)</h5>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  {AUDIO_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      onClick={() => handleAudioModeChange(m.id)}
+                      style={{
+                        flex: 1,
+                        background: audioMode === m.id ? 'var(--accent)' : 'rgba(255,255,255,0.06)',
+                        border: 'none',
+                        borderRadius: '8px',
+                        padding: '10px 8px',
+                        color: '#fff',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        textAlign: 'center'
+                      }}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {audioOutputs.length > 0 && (
+                <div style={{ borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: '12px' }}>
+                  <h5 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#fff', fontWeight: 600 }}>🔊 Speaker Device</h5>
+                  <select
+                    value={selectedAudioOutput}
+                    onChange={(e) => handleAudioOutputChange(e.target.value)}
+                    style={{
+                      width: '100%',
+                      background: 'rgba(255,255,255,0.08)',
+                      border: '1px solid rgba(255,255,255,0.15)',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      color: '#fff',
+                      fontSize: '12px',
+                      outline: 'none'
+                    }}
+                  >
+                    {audioOutputs.map(d => (
+                      <option key={d.deviceId} value={d.deviceId} style={{ background: '#1e293b' }}>
+                        {d.label || `Output Device (${d.deviceId.slice(0, 5)})`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="call-controls" style={{
+            position: 'absolute',
+            bottom: '24px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '12px',
+            background: 'rgba(15,23,42,0.85)',
+            backdropFilter: 'blur(16px)',
+            padding: '12px 24px',
+            borderRadius: '40px',
+            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
+            border: '1px solid rgba(255,255,255,0.1)'
+          }}>
             <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
               {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
+            </button>
+            <button className={`btn-icon ${showEffects ? 'active' : ''}`} onClick={() => setShowEffects(!showEffects)} title="Audio Settings">
+              <SparklesIcon size={20} />
             </button>
             <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
               <PhoneOffIcon size={22} />
@@ -1871,6 +2489,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         </div>
       )}
+
 
       {/* Incoming Call */}
       {incomingCall && (
