@@ -197,6 +197,18 @@ const DoubleCheckIcon = ({ size = 16, className = "" }) => (
   </svg>
 );
 
+const VideoFeed = ({ stream, className, ...props }) => {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (ref.current && stream) {
+      ref.current.srcObject = stream;
+    }
+  }, [stream]);
+
+  return <video ref={ref} className={className} autoPlay playsInline {...props} />;
+};
+
 export default function ChatRoom({ roomId, username, isHost }) {
   const router = useRouter();
 
@@ -233,7 +245,17 @@ export default function ChatRoom({ roomId, username, isHost }) {
   const [callState, setCallState] = useState(null); // null | 'video' | 'audio'
   const [incomingCall, setIncomingCall] = useState(null);
   const [localStream, setLocalStream] = useState(null);
-  const [remoteStream, setRemoteStream] = useState(null);
+  const [remoteStreams, setRemoteStreams] = useState([]);
+  const callStateRef = useRef(null);
+  const localStreamRef = useRef(null);
+
+  useEffect(() => {
+    callStateRef.current = callState;
+  }, [callState]);
+
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
@@ -266,7 +288,6 @@ export default function ChatRoom({ roomId, username, isHost }) {
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const localVideoRef = useRef(null);
-  const remoteVideoRef = useRef(null);
   const callTimerRef = useRef(null);
 
   // Add toast
@@ -397,18 +418,43 @@ export default function ChatRoom({ roomId, username, isHost }) {
     };
 
     peer.onCallIncoming = (call) => {
-      playRingtone();
       const callType = call.metadata?.type === 'audio' ? 'audio' : 'video';
-      setIncomingCall({ call, type: callType, from: call.metadata?.username || 'Unknown' });
+      
+      // Auto-answer if already in call to join the conference mesh
+      if (callStateRef.current) {
+        if (localStreamRef.current) {
+          call.answer(localStreamRef.current);
+          call.on('stream', (remote) => {
+            setRemoteStreams(prev => {
+              if (prev.some(s => s.peerId === call.peer)) return prev;
+              return [...prev, { peerId: call.peer, username: call.metadata?.username || 'Guest', stream: remote }];
+            });
+            peer.mediaConnections.set(call.peer, call);
+          });
+          call.on('close', () => {
+            setRemoteStreams(prev => prev.filter(s => s.peerId !== call.peer));
+          });
+        }
+      } else {
+        playRingtone();
+        setIncomingCall({ call, type: callType, from: call.metadata?.username || 'Unknown' });
+      }
     };
 
     peer.onCallStream = (peerId, remote, local) => {
-      setRemoteStream(remote);
+      setRemoteStreams(prev => {
+        if (prev.some(s => s.peerId === peerId)) return prev;
+        const peerInfo = peer.peerPublicKeys.get(peerId);
+        return [...prev, { peerId, username: peerInfo?.username || 'Guest', stream: remote }];
+      });
       setLocalStream(local);
     };
 
-    peer.onCallEnd = () => {
-      handleCallEnd();
+    peer.onCallEnd = (peerId) => {
+      setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId));
+      if (peerRef.current && peerRef.current.mediaConnections.size === 0) {
+        handleCallEnd();
+      }
     };
 
     // Listen to filter syncing over the PeerJS connection
@@ -492,11 +538,7 @@ export default function ChatRoom({ roomId, username, isHost }) {
     }
   }, [localStream]);
 
-  useEffect(() => {
-    if (remoteVideoRef.current && remoteStream) {
-      remoteVideoRef.current.srcObject = remoteStream;
-    }
-  }, [remoteStream]);
+
 
   // Call timer
   useEffect(() => {
@@ -762,7 +804,6 @@ export default function ChatRoom({ roomId, username, isHost }) {
 
     try {
       setCallState(type);
-      const peerId = peerList[0].peerId;
 
       const stream = await navigator.mediaDevices.getUserMedia({
         video: type === 'video',
@@ -771,17 +812,23 @@ export default function ChatRoom({ roomId, username, isHost }) {
 
       setLocalStream(stream);
 
-      const call = peerRef.current.peer.call(peerId, stream, {
-        metadata: { type, username },
-      });
+      // Connect call stream to all peers in the mesh
+      peerList.forEach(peerInfo => {
+        const call = peerRef.current.peer.call(peerInfo.peerId, stream, {
+          metadata: { type, username },
+        });
 
-      call.on('stream', (remote) => {
-        setRemoteStream(remote);
-        peerRef.current.mediaConnections.set(peerId, call);
-      });
+        call.on('stream', (remote) => {
+          setRemoteStreams(prev => {
+            if (prev.some(s => s.peerId === peerInfo.peerId)) return prev;
+            return [...prev, { peerId: peerInfo.peerId, username: peerInfo.username, stream: remote }];
+          });
+          peerRef.current.mediaConnections.set(peerInfo.peerId, call);
+        });
 
-      call.on('close', () => {
-        handleCallEnd();
+        call.on('close', () => {
+          setRemoteStreams(prev => prev.filter(s => s.peerId !== peerInfo.peerId));
+        });
       });
     } catch (err) {
       console.error('Call failed:', err);
@@ -795,7 +842,27 @@ export default function ChatRoom({ roomId, username, isHost }) {
 
     try {
       setCallState(incomingCall.type);
-      await peerRef.current.answerCall(incomingCall.call, incomingCall.type === 'video');
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: incomingCall.type === 'video',
+        audio: true,
+      });
+      setLocalStream(stream);
+
+      incomingCall.call.answer(stream);
+
+      incomingCall.call.on('stream', (remote) => {
+        setRemoteStreams(prev => {
+          const fromPeerId = incomingCall.call.peer;
+          if (prev.some(s => s.peerId === fromPeerId)) return prev;
+          return [...prev, { peerId: fromPeerId, username: incomingCall.from, stream: remote }];
+        });
+        peerRef.current.mediaConnections.set(incomingCall.call.peer, incomingCall.call);
+      });
+
+      incomingCall.call.on('close', () => {
+        setRemoteStreams(prev => prev.filter(s => s.peerId !== incomingCall.call.peer));
+      });
+
       setIncomingCall(null);
     } catch (err) {
       console.error('Answer failed:', err);
@@ -816,7 +883,7 @@ export default function ChatRoom({ roomId, username, isHost }) {
     peerRef.current?.endCall();
     setCallState(null);
     setLocalStream(null);
-    setRemoteStream(null);
+    setRemoteStreams([]);
     setIsMuted(false);
     setIsCameraOff(false);
     setIsScreenSharing(false);
@@ -1237,19 +1304,37 @@ export default function ChatRoom({ roomId, username, isHost }) {
 
           {/* Dynamic layouts: grid view (equal sizes) vs speaker view */}
           <div className={`video-container ${activeLayout}-layout`}>
-            <video
-              ref={remoteVideoRef}
-              className={`remote-video filter-${remoteFilter}`}
-              autoPlay
-              playsInline
-            />
-            <video
-              ref={localVideoRef}
-              className={`local-video filter-${activeFilter}`}
-              autoPlay
-              playsInline
-              muted
-            />
+            {remoteStreams.map((remote) => (
+              <div key={remote.peerId} className="video-feed-wrapper" style={{ position: 'relative', flex: 1, minWidth: '240px', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+                <VideoFeed
+                  stream={remote.stream}
+                  className={`remote-video filter-${remoteFilter}`}
+                />
+                <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
+                  {remote.username}
+                </span>
+              </div>
+            ))}
+
+            {remoteStreams.length === 0 && (
+              <div className="video-feed-placeholder" style={{ flex: 1, minWidth: '240px', background: 'var(--bg-glass)', borderRadius: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', border: '1px dashed var(--border-medium)' }}>
+                <div className="spinner" />
+                <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>Connecting peers...</span>
+              </div>
+            )}
+            
+            <div className="video-feed-wrapper local" style={{ position: 'relative', flex: 1, minWidth: '240px', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+              <video
+                ref={localVideoRef}
+                className={`local-video filter-${activeFilter}`}
+                autoPlay
+                playsInline
+                muted
+              />
+              <span className="video-peer-name" style={{ position: 'absolute', bottom: '12px', left: '12px', background: 'rgba(0,0,0,0.6)', padding: '4px 8px', borderRadius: '4px', fontSize: '11px', color: '#fff', fontWeight: 500 }}>
+                {username} (You)
+              </span>
+            </div>
           </div>
 
           {isScreenSharing && (

@@ -34,6 +34,7 @@ function ChatHubContent() {
   const [username, setUsername] = useState('');
   const [generatedCode, setGeneratedCode] = useState('');
   const [error, setError] = useState('');
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     const urlAction = searchParams.get('action');
@@ -60,7 +61,60 @@ function ChatHubContent() {
     router.push(`/chat/${generatedCode}?host=true&user=${encodeURIComponent(username.trim())}`);
   };
 
-  const handleJoinRoom = () => {
+  const checkRoomActive = async (targetRoomCode) => {
+    return new Promise(async (resolve) => {
+      try {
+        const { default: Peer } = await import('peerjs');
+        const tempPeer = new Peer();
+        
+        let resolved = false;
+        
+        const timeout = setTimeout(() => {
+          if (!resolved) {
+            resolved = true;
+            tempPeer.destroy();
+            resolve(false);
+          }
+        }, 4000); // 4 seconds connection timeout
+
+        tempPeer.on('open', () => {
+          const conn = tempPeer.connect(`sv_${targetRoomCode}_host`);
+          
+          conn.on('open', () => {
+            if (!resolved) {
+              resolved = true;
+              clearTimeout(timeout);
+              tempPeer.destroy();
+              resolve(true);
+            }
+          });
+          
+          conn.on('error', () => {
+            if (!resolved) {
+              resolved = true;
+              clearTimeout(timeout);
+              tempPeer.destroy();
+              resolve(false);
+            }
+          });
+        });
+
+        tempPeer.on('error', () => {
+          if (!resolved) {
+            resolved = true;
+            clearTimeout(timeout);
+            tempPeer.destroy();
+            resolve(false);
+          }
+        });
+      } catch (e) {
+        console.error('Failed to run pre-flight check:', e);
+        resolve(false);
+      }
+    });
+  };
+
+  const handleJoinRoom = async () => {
     if (!username.trim()) {
       setError('Please enter your name');
       return;
@@ -69,8 +123,19 @@ function ChatHubContent() {
       setError('Please enter the room code');
       return;
     }
-    localStorage.setItem('sv_username', username.trim());
-    router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+
+    setChecking(true);
+    setError('');
+
+    const isActive = await checkRoomActive(roomCode.trim().toUpperCase());
+    setChecking(false);
+
+    if (isActive) {
+      localStorage.setItem('sv_username', username.trim());
+      router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+    } else {
+      setError('Room not active. Make sure the Host has started the room and is online.');
+    }
   };
 
   const regenerateCode = () => {
@@ -234,8 +299,17 @@ function ChatHubContent() {
                 style={{ width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                 onClick={handleJoinRoom}
                 id="join-btn"
+                disabled={checking}
               >
-                <UsersIcon size={18} /> Join Room
+                {checking ? (
+                  <>
+                    <div className="spinner" /> Verification...
+                  </>
+                ) : (
+                  <>
+                    <UsersIcon size={18} /> Join Room
+                  </>
+                )}
               </button>
             </>
           )}

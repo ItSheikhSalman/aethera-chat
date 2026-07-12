@@ -211,6 +211,33 @@ export class PeerManager {
       if (this.onEncryptionReady) {
         this.onEncryptionReady(peerId, data.username);
       }
+
+      // Host acts as coordinator: introduce new guest to existing guests
+      if (this.isHost) {
+        const otherPeerIds = Array.from(this.connections.keys()).filter(id => id !== peerId);
+        if (otherPeerIds.length > 0) {
+          const conn = this.connections.get(peerId);
+          if (conn) {
+            console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
+            conn.send({
+              type: 'peer-list',
+              peers: otherPeerIds,
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    // Peer list introduction (Mesh coordination)
+    if (data.type === 'peer-list') {
+      console.log('[Peer] Received peer list from host:', data.peers);
+      data.peers.forEach(id => {
+        if (id !== this.peer.id && !this.connections.has(id)) {
+          console.log('[Peer] Connecting to mesh peer:', id);
+          this.connectToPeer(id);
+        }
+      });
       return;
     }
 
