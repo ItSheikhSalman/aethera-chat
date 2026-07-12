@@ -291,6 +291,64 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }
   }, [callState, roomId]);
 
+  // Prevent accidental refresh/unload during active call
+  useEffect(() => {
+    const handleBeforeUnload = (e) => {
+      if (callState) {
+        e.preventDefault();
+        e.returnValue = 'Are you sure you want to leave the active call?';
+        return e.returnValue;
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [callState]);
+
+  // Pre-capture media stream on load/mount if call was active
+  useEffect(() => {
+    const savedCall = typeof window !== 'undefined' ? sessionStorage.getItem(`aethera_call_active_${roomId}`) : null;
+    if (savedCall && !callState) {
+      console.log(`[Auto-Restore] Pre-capturing media stream for call: ${savedCall}`);
+      
+      const captureStreamOnLoad = async () => {
+        try {
+          setCallState(savedCall);
+          const rawStream = await getUserMediaWithFallback({
+            video: savedCall === 'video' ? {
+              facingMode: cameraFacingModeRef.current,
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            } : false,
+            audio: buildAudioConstraints(audioModeRef.current),
+          });
+          rawStreamRef.current = rawStream;
+
+          const hasVideo = rawStream.getVideoTracks().length > 0;
+          const actualType = hasVideo ? 'video' : 'audio';
+          if (actualType === 'audio' && savedCall === 'video') {
+            setCallState('audio');
+          }
+
+          const processedStream = await getProcessedStream(rawStream, actualType);
+          setLocalStream(processedStream);
+          if (peerRef.current) {
+            peerRef.current.localStream = processedStream;
+          }
+          localStreamRef.current = processedStream;
+        } catch (err) {
+          console.error('[Auto-Restore] Pre-capture failed:', err);
+          setCallState(null);
+          sessionStorage.removeItem(`aethera_call_active_${roomId}`);
+        }
+      };
+
+      captureStreamOnLoad();
+    }
+  }, [roomId]);
+
+
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const colorRef = useRef('#14b8a6');
@@ -2293,7 +2351,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   })}
                 </div>
               </div>
-            ) : remoteStreams.length === 1 && activeLayout !== 'speaker' ? (
+            ) : remoteStreams.length === 1 ? (
               /* WhatsApp/Instagram style PIP layout for 1-on-1 calls */
               <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '12px' }} className="pip-layout-container">
                 {/* Remote Video (Full Screen Backdrop) */}
