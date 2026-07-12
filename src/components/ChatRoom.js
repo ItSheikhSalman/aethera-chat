@@ -26,6 +26,7 @@ import ReportGenerator from './ReportGenerator';
 import {
   AetheraLogo,
   LockIcon,
+  LockOpenIcon,
   ChatIcon,
   VideoIcon,
   VideoOffIcon,
@@ -50,6 +51,11 @@ import {
   PauseIcon,
   SparklesIcon,
   StopIcon,
+  LinkIcon,
+  PowerOffIcon,
+  BanIcon,
+  HandIcon,
+  PaletteIcon,
 } from './Icons';
 
 // IndexedDB File Storage Helper
@@ -358,7 +364,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       setPeers(peer.getConnectedPeers());
       setIsConnected(true);
       setConnectionStatus('connected');
-      addSystemMessage(`🔐 E2E encryption active with ${peerUsername}.`);
+      addSystemMessage(`E2E encryption active with ${peerUsername}.`);
       addToast(`${peerUsername} joined the room`, 'success');
       
       // Send current filter state to ensure synchronization
@@ -491,7 +497,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       setRaisedHands(prev => ({ ...prev, [peerId]: raised }));
       if (raised) {
         const peerName = peer.peerPublicKeys.get(peerId)?.username || 'Someone';
-        addToast(`${peerName} raised their hand ✋`, 'info');
+        addToast(`${peerName} raised their hand`, 'info');
       }
     };
 
@@ -1057,7 +1063,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     setIsHandRaised(nextState);
     peerRef.current?.sendHandRaise(nextState);
     setRaisedHands(prev => ({ ...prev, me: nextState }));
-    addToast(nextState ? 'You raised your hand ✋' : 'You lowered your hand', 'info');
+    addToast(nextState ? 'You raised your hand' : 'You lowered your hand', 'info');
   };
 
   const triggerLocalReaction = (emoji) => {
@@ -1270,7 +1276,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
 
             {/* Live invite link */}
-            <button
+              <button
               className="btn btn-secondary btn-sm"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', marginTop: '8px', fontSize: '11px' }}
               onClick={() => {
@@ -1279,7 +1285,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 addToast('Invite link copied!', 'success');
               }}
             >
-              🔗 Copy Invite Link
+              <LinkIcon size={12} /> Copy Invite Link
             </button>
 
             <div className="encryption-badge" style={{ marginTop: '8px' }}>
@@ -1293,7 +1299,10 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
                   onClick={toggleRoomLock}
                 >
-                  {isLocked ? '🔓 Unlock Room' : '🔒 Lock Room'}
+                  {isLocked
+                    ? <><LockOpenIcon size={14} /> Unlock Room</>
+                    : <><LockIcon size={14} /> Lock Room</>
+                  }
                 </button>
               </div>
             )}
@@ -1312,7 +1321,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               </div>
               <div>
                 <div className="user-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {username} (You) {raisedHands.me && <span title="Hand Raised">✋</span>}
+                  {username} (You) {raisedHands.me && <HandIcon size={12} style={{ color: 'var(--accent)' }} title="Hand Raised" />}
                 </div>
                 <div className="user-status-text">{isHost ? 'Host' : 'Guest'}</div>
               </div>
@@ -1330,7 +1339,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div className="user-name" style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {peer.username} {raisedHands[peer.peerId] && <span title="Hand Raised">✋</span>}
+                      {peer.username} {raisedHands[peer.peerId] && <HandIcon size={12} style={{ color: 'var(--accent)' }} title="Hand Raised" />}
                     </div>
                     <div className="user-status-text">
                       {peer.encrypted ? (
@@ -1347,18 +1356,18 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                     <button
                       title="Mute this participant"
                       onClick={() => { peerRef.current?.remoteMutePeer(peer.peerId); addToast(`Muted ${peer.username}`, 'info'); }}
-                      style={{ fontSize: '11px', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1 }}
-                    >🎙️</button>
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '4px', color: 'var(--text-secondary)', width: '24px', height: '24px' }}
+                    ><MicOffIcon size={11} /></button>
                     <button
                       title="Turn off camera"
                       onClick={() => { peerRef.current?.remoteCameraOffPeer(peer.peerId); addToast(`Turned off ${peer.username}'s camera`, 'info'); }}
-                      style={{ fontSize: '11px', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1 }}
-                    >📵</button>
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '4px', color: 'var(--text-secondary)', width: '24px', height: '24px' }}
+                    ><VideoOffIcon size={11} /></button>
                     <button
                       title="Kick from room"
                       onClick={() => { if (confirm(`Kick ${peer.username}?`)) peerRef.current?.kickPeer(peer.peerId); }}
-                      style={{ fontSize: '11px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1, color: '#ef4444' }}
-                    >⛔</button>
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '4px', cursor: 'pointer', padding: '4px', color: '#ef4444', width: '24px', height: '24px' }}
+                    ><BanIcon size={11} /></button>
                   </div>
                 )}
               </div>
@@ -1386,7 +1395,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   }
                 }}
               >
-                ⏹️ End Session for All
+                <PowerOffIcon size={13} /> End Session for All
               </button>
             </div>
           )}
@@ -1399,7 +1408,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             <div className="lobby-requests-banner" style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(72, 52, 212, 0.15)', border: '1px solid rgba(72, 52, 212, 0.3)', padding: '12px 16px', margin: '16px 24px 0 24px', borderRadius: '8px', zIndex: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
                 <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--primary-light)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  👥 {lobbyQueue.length} Guest Request{lobbyQueue.length > 1 ? 's' : ''} to Join
+                  <UsersIcon size={13} /> {lobbyQueue.length} Guest Request{lobbyQueue.length > 1 ? 's' : ''} to Join
                 </span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1449,9 +1458,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 className={`btn-icon ${showWhiteboard ? 'active' : ''}`}
                 onClick={toggleWhiteboard}
                 title="Collaborative Whiteboard"
-                style={{ fontSize: '15px' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
               >
-                🎨
+                <PaletteIcon size={18} />
               </button>
               <button
                 className="btn-icon"
@@ -1641,8 +1650,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   <button onClick={startRecording} title="Record Voice Message">
                     <MicIcon size={20} />
                   </button>
-                  <button onClick={toggleHandRaise} className={isHandRaised ? 'active' : ''} title={isHandRaised ? 'Lower Hand' : 'Raise Hand'} style={{ color: isHandRaised ? 'var(--accent)' : 'inherit', fontSize: '16px' }}>
-                    ✋
+                  <button onClick={toggleHandRaise} className={isHandRaised ? 'active' : ''} title={isHandRaised ? 'Lower Hand' : 'Raise Hand'} style={{ color: isHandRaised ? 'var(--accent)' : 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                     <HandIcon size={20} />
                   </button>
                 </div>
 
@@ -1882,7 +1891,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         <div className={`connection-status ${connectionStatus}`}>
           {connectionStatus === 'connecting' && <><div className="spinner spinner-sm" /> Connecting...</>}
           {connectionStatus === 'waiting' && <><span className="pulse-dot" style={{ width: 8, height: 8, background: '#fdcb6e', borderRadius: '50%', animation: 'pulse 2s infinite' }} /> Waiting for peer...</>}
-          {connectionStatus === 'error' && <>❌ Connection failed</>}
+          {connectionStatus === 'error' && <><CloseIcon size={12} style={{ color: '#ef4444' }} /> Connection failed</>}
         </div>
       )}
     </>
