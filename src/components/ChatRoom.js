@@ -1127,7 +1127,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     } catch (err) {
       console.warn("Primary getUserMedia failed, trying fallback:", err.name, err.message);
 
-      // If video was requested, try with audio-only fallback
+      // Fallback 1: Try with standard video: true if resolution constraints failed
+      if (constraints.video && typeof constraints.video === 'object') {
+        try {
+          addToast("Webcam resolution limits hit. Retrying in compatibility mode...", "info");
+          return await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: constraints.audio
+          });
+        } catch (videoErr) {
+          console.warn("Standard video also failed:", videoErr.name, videoErr.message);
+        }
+      }
+
+      // Fallback 2: Try with audio-only
       if (constraints.video) {
         addToast("Camera access failed. Connecting with audio only.", "warning");
         try {
@@ -1144,6 +1157,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       throw err;
     }
   };
+
 
   const startCall = async (type) => {
     const peerList = peerRef.current?.getConnectedPeers();
