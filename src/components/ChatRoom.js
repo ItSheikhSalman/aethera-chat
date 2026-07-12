@@ -219,6 +219,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [raisedHands, setRaisedHands] = useState({});
   const [reactionList, setReactionList] = useState([]);
+  const [showWhiteboard, setShowWhiteboard] = useState(false);
   const [messages, setMessages] = useState(() => {
     if (typeof window !== 'undefined' && roomId) {
       const saved = localStorage.getItem(`aethera_history_${roomId}`);
@@ -262,6 +263,11 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   useEffect(() => {
     localStreamRef.current = localStream;
   }, [localStream]);
+
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const colorRef = useRef('#14b8a6');
+  const prevPosRef = useRef({ x: 0, y: 0 });
   const [callDuration, setCallDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
@@ -513,11 +519,37 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       }, 2000);
     };
 
-    // Listen to filter syncing over the PeerJS connection
+    // Listen to filter & whiteboard syncing over the PeerJS connection
     const originalHandleData = peer._handleData;
     peer._handleData = async function(peerId, data) {
       if (data.type === 'filter-change') {
         setRemoteFilter(data.filter);
+        return;
+      }
+      if (data.type === 'draw-line') {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          ctx.beginPath();
+          ctx.moveTo(data.x0 * canvas.width, data.y0 * canvas.height);
+          ctx.lineTo(data.x1 * canvas.width, data.y1 * canvas.height);
+          ctx.strokeStyle = data.color;
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+        return;
+      }
+      if (data.type === 'draw-clear') {
+        const canvas = canvasRef.current;
+        if (canvas) {
+          const ctx = canvas.getContext('2d');
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+        return;
+      }
+      if (data.type === 'whiteboard-toggle') {
+        setShowWhiteboard(data.open);
         return;
       }
       return originalHandleData.call(this, peerId, data);
@@ -612,6 +644,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       if (callTimerRef.current) clearInterval(callTimerRef.current);
     };
   }, [callState]);
+
+  // Adjust whiteboard canvas size dynamically on toggle
+  useEffect(() => {
+    if (showWhiteboard && canvasRef.current) {
+      const canvas = canvasRef.current;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width;
+      canvas.height = rect.height;
+      
+      const ctx = canvas.getContext('2d');
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3;
+    }
+  }, [showWhiteboard]);
 
   // Typing indicator debounce
   const sendTypingOff = useCallback(
@@ -945,6 +991,55 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     setIsScreenSharing(false);
     playCallEndSound();
     addSystemMessage('📞 Call ended');
+  };
+
+  const drawLine = (x0, y0, x1, y1, color, emit = true) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+
+    if (emit && peerRef.current) {
+      for (const [, conn] of peerRef.current.connections) {
+        conn.send({
+          type: 'draw-line',
+          x0: x0 / canvas.width,
+          y0: y0 / canvas.height,
+          x1: x1 / canvas.width,
+          y1: y1 / canvas.height,
+          color
+        });
+      }
+    }
+  };
+
+  const clearWhiteboard = (emit = true) => {
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (emit && peerRef.current) {
+        for (const [, conn] of peerRef.current.connections) {
+          conn.send({ type: 'draw-clear' });
+        }
+      }
+    }
+  };
+
+  const toggleWhiteboard = () => {
+    const nextState = !showWhiteboard;
+    setShowWhiteboard(nextState);
+    if (peerRef.current) {
+      for (const [, conn] of peerRef.current.connections) {
+        conn.send({ type: 'whiteboard-toggle', open: nextState });
+      }
+    }
   };
 
   const toggleHandRaise = () => {
@@ -1308,6 +1403,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
             <div className="chat-header-actions">
               <button
+                className={`btn-icon ${showWhiteboard ? 'active' : ''}`}
+                onClick={toggleWhiteboard}
+                title="Collaborative Whiteboard"
+                style={{ fontSize: '15px' }}
+              >
+                🎨
+              </button>
+              <button
                 className="btn-icon"
                 onClick={() => startCall('audio')}
                 title="Audio Call"
@@ -1331,33 +1434,98 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
           </div>
 
-          {/* Messages */}
-          <div className="messages-area">
-            {messages.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-icon">
-                  <LockIcon size={48} />
+          {/* Workspace Layout: Split-screen whiteboard + chat */}
+          <div className="workspace-layout" style={{ display: 'flex', flex: 1, overflow: 'hidden', width: '100%', position: 'relative' }}>
+            {showWhiteboard && (
+              <div className="whiteboard-workspace" style={{ flex: 1.5, display: 'flex', flexDirection: 'column', background: 'var(--bg-deep)', borderRight: '1px solid var(--border-medium)', position: 'relative', height: '100%' }}>
+                {/* Whiteboard Controls */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 16px', background: 'var(--bg-dark)', borderBottom: '1px solid var(--border-medium)', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-secondary)' }}>Color:</span>
+                    {['#14b8a6', '#2563eb', '#ef4444', '#22c55e', '#f59e0b', '#ffffff'].map(color => (
+                      <button
+                        key={color}
+                        style={{ width: '14px', height: '14px', borderRadius: '50%', background: color, border: 'none', cursor: 'pointer', outline: colorRef.current === color ? '2px solid #fff' : 'none', outlineOffset: '1px' }}
+                        onClick={() => colorRef.current = color}
+                      />
+                    ))}
+                  </div>
+                  <button className="btn btn-secondary btn-xs" onClick={() => clearWhiteboard(true)} style={{ padding: '2px 8px', fontSize: '10px' }}>
+                    Clear All
+                  </button>
                 </div>
-                <h3>End-to-End Encrypted</h3>
-                <p>
-                  Messages are encrypted with AES-256-GCM. No one — not even the
-                  server — can read your conversations.
-                </p>
+                {/* Whiteboard Canvas */}
+                <canvas
+                  ref={canvasRef}
+                  style={{ flex: 1, cursor: 'crosshair', background: '#09090b', width: '100%', height: '100%' }}
+                  onMouseDown={(e) => {
+                    const rect = canvasRef.current.getBoundingClientRect();
+                    prevPosRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+                    drawingRef.current = true;
+                  }}
+                  onMouseMove={(e) => {
+                    if (drawingRef.current) {
+                      const rect = canvasRef.current.getBoundingClientRect();
+                      const currentX = e.clientX - rect.left;
+                      const currentY = e.clientY - rect.top;
+                      drawLine(prevPosRef.current.x, prevPosRef.current.y, currentX, currentY, colorRef.current);
+                      prevPosRef.current = { x: currentX, y: currentY };
+                    }
+                  }}
+                  onMouseUp={() => drawingRef.current = false}
+                  onMouseLeave={() => drawingRef.current = false}
+                  onTouchStart={(e) => {
+                    if (e.touches.length === 1) {
+                      const rect = canvasRef.current.getBoundingClientRect();
+                      prevPosRef.current = {
+                        x: e.touches[0].clientX - rect.left,
+                        y: e.touches[0].clientY - rect.top
+                      };
+                      drawingRef.current = true;
+                    }
+                  }}
+                  onTouchMove={(e) => {
+                    if (drawingRef.current && e.touches.length === 1) {
+                      const rect = canvasRef.current.getBoundingClientRect();
+                      const currentX = e.touches[0].clientX - rect.left;
+                      const currentY = e.touches[0].clientY - rect.top;
+                      drawLine(prevPosRef.current.x, prevPosRef.current.y, currentX, currentY, colorRef.current);
+                      prevPosRef.current = { x: currentX, y: currentY };
+                    }
+                  }}
+                  onTouchEnd={() => drawingRef.current = false}
+                />
               </div>
-            ) : (
-              messages.map((msg, i) => renderMessage(msg, i))
             )}
 
-            {remoteTyping && (
-              <div className="typing-indicator">
-                <div className="typing-dots">
-                  <span /><span /><span />
+            {/* Messages */}
+            <div className="messages-area" style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto' }}>
+              {messages.length === 0 ? (
+                <div className="empty-state">
+                  <div className="empty-icon">
+                    <LockIcon size={48} />
+                  </div>
+                  <h3>End-to-End Encrypted</h3>
+                  <p>
+                    Messages are encrypted with AES-256-GCM. No one — not even the
+                    server — can read your conversations.
+                  </p>
                 </div>
-                typing...
-              </div>
-            )}
+              ) : (
+                messages.map((msg, i) => renderMessage(msg, i))
+              )}
 
-            <div ref={messagesEndRef} />
+              {remoteTyping && (
+                <div className="typing-indicator">
+                  <div className="typing-dots">
+                    <span /><span /><span />
+                  </div>
+                  typing...
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
+            </div>
           </div>
 
           {/* Input Area */}
