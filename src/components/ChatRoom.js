@@ -280,6 +280,27 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     localStreamRef.current = localStream;
   }, [localStream]);
 
+  const cameraFacingModeRef = useRef(cameraFacingMode);
+  const audioModeRef = useRef(audioMode);
+
+  useEffect(() => {
+    cameraFacingModeRef.current = cameraFacingMode;
+  }, [cameraFacingMode]);
+
+  useEffect(() => {
+    audioModeRef.current = audioMode;
+  }, [audioMode]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      if (callState) {
+        sessionStorage.setItem(`aethera_call_active_${roomId}`, callState);
+      } else {
+        sessionStorage.removeItem(`aethera_call_active_${roomId}`);
+      }
+    }
+  }, [callState, roomId]);
+
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const colorRef = useRef('#14b8a6');
@@ -422,7 +443,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       setConnectionStatus('connected');
       addSystemMessage(`E2E encryption active with ${peerUsername}.`);
       addToast(`${peerUsername} joined the room`, 'success');
-      
+
       // Send current filter state to ensure synchronization
       if (activeFilter !== 'none') {
         peerRef.current?.connections.get(peerId)?.send({
@@ -430,7 +451,26 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           filter: activeFilter
         });
       }
+
+      // If we are currently in a call, automatically call the new peer
+      if (callStateRef.current && localStreamRef.current) {
+        console.log(`[Mesh Call] Auto-calling newly joined peer: ${peerUsername}`);
+        const call = peer.peer.call(peerId, localStreamRef.current, {
+          metadata: { type: callStateRef.current, username },
+        });
+        call.on('stream', (remote) => {
+          setRemoteStreams(prev => {
+            if (prev.some(s => s.peerId === peerId)) return prev;
+            return [...prev, { peerId, username: peerUsername, stream: remote }];
+          });
+          peer.mediaConnections.set(peerId, call);
+        });
+        call.on('close', () => {
+          setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId));
+        });
+      }
     };
+
 
     peer.onPeerDisconnected = (peerId) => {
       // Get username BEFORE updating peers list to avoid stale closure bug
@@ -501,12 +541,39 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       ));
     };
 
-    peer.onCallIncoming = (call) => {
+    peer.onCallIncoming = async (call) => {
       const callType = call.metadata?.type === 'audio' ? 'audio' : 'video';
+      const savedCall = typeof window !== 'undefined' ? sessionStorage.getItem(`aethera_call_active_${roomId}`) : null;
       
-      // Auto-answer if already in call to join the conference mesh
-      if (callStateRef.current) {
-        if (localStreamRef.current) {
+      if (callStateRef.current || savedCall) {
+        console.log('[Auto-Restore] Auto-answering incoming call since call is active or was active before refresh');
+        try {
+          if (!localStreamRef.current) {
+            setCallState(callType);
+            const rawStream = await getUserMediaWithFallback({
+              video: callType === 'video' ? {
+                facingMode: cameraFacingModeRef.current,
+                width: { ideal: 1280 },
+                height: { ideal: 720 }
+              } : false,
+              audio: buildAudioConstraints(audioModeRef.current),
+            });
+            rawStreamRef.current = rawStream;
+
+            const hasVideo = rawStream.getVideoTracks().length > 0;
+            const actualType = hasVideo ? 'video' : 'audio';
+            if (actualType === 'audio' && callType === 'video') {
+              setCallState('audio');
+            }
+
+            const processedStream = await getProcessedStream(rawStream, actualType);
+            setLocalStream(processedStream);
+            if (peerRef.current) {
+              peerRef.current.localStream = processedStream;
+            }
+            localStreamRef.current = processedStream;
+          }
+
           call.answer(localStreamRef.current);
           call.on('stream', (remote) => {
             setRemoteStreams(prev => {
@@ -518,12 +585,15 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           call.on('close', () => {
             setRemoteStreams(prev => prev.filter(s => s.peerId !== call.peer));
           });
+        } catch (err) {
+          console.error('[Auto-Restore] Failed to capture stream for auto-answer:', err);
         }
       } else {
         playRingtone();
         setIncomingCall({ call, type: callType, from: call.metadata?.username || 'Unknown' });
       }
     };
+
 
     peer.onCallStream = (peerId, remote, local) => {
       setRemoteStreams(prev => {
@@ -1307,7 +1377,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     setPinnedSpeaker(null);
     playCallEndSound();
     addSystemMessage('📞 Call ended');
+
+    if (typeof window !== 'undefined' && roomId) {
+      sessionStorage.removeItem(`aethera_call_active_${roomId}`);
+    }
   };
+
 
 
   const drawLine = (x0, y0, x1, y1, color, emit = true) => {
@@ -1543,6 +1618,38 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         </div>
       </div>
     );
+  const getGridItemStyle = () => {
+    const count = remoteStreams.length + 1;
+    let flexBasis = 'calc(50% - 12px)';
+    let height = '45%';
+
+    if (count === 1) {
+      flexBasis = '100%';
+      height = '90%';
+    } else if (count === 2) {
+      flexBasis = 'calc(50% - 12px)';
+      height = '90%';
+    } else if (count > 2 && count <= 4) {
+      flexBasis = 'calc(50% - 12px)';
+      height = '45%';
+    } else if (count > 4) {
+      flexBasis = 'calc(33.33% - 12px)';
+      height = '30%';
+    }
+
+    return {
+      position: 'relative',
+      flex: '1 1 auto',
+      flexBasis,
+      minWidth: '200px',
+      height,
+      background: '#000',
+      borderRadius: '12px',
+      overflow: 'hidden',
+      border: '1px solid var(--border-medium)',
+      boxShadow: 'var(--shadow-md)',
+      transition: 'all 0.2s ease-in-out'
+    };
   };
 
   if (inLobbyWaiting) {
@@ -2186,7 +2293,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               /* Grid Layout */
               <>
                 {/* Local Video */}
-                <div className="video-feed-wrapper local" style={{ position: 'relative', flex: 1, minWidth: '240px', height: remoteStreams.length > 0 ? '45%' : '90%', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+                <div className="video-feed-wrapper local" style={getGridItemStyle()}>
                   <video
                     ref={localVideoRef}
                     className="local-video"
@@ -2211,7 +2318,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
                 {/* Remote Videos */}
                 {remoteStreams.map((remote) => (
-                  <div key={remote.peerId} className="video-feed-wrapper" style={{ position: 'relative', flex: 1, minWidth: '240px', height: '45%', background: '#000', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-medium)' }}>
+                  <div key={remote.peerId} className="video-feed-wrapper" style={getGridItemStyle()}>
                     <VideoFeed
                       stream={remote.stream}
                       className="remote-video"
@@ -2231,6 +2338,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                     )}
                   </div>
                 ))}
+
 
                 {remoteStreams.length === 0 && (
                   <div className="video-feed-placeholder" style={{ flex: 1, minWidth: '240px', height: '90%', background: 'var(--bg-glass)', borderRadius: '12px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px', border: '1px dashed var(--border-medium)' }}>
@@ -2359,21 +2467,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
           )}
 
-          <div className="call-controls" style={{
-            position: 'absolute',
-            bottom: '24px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            background: 'rgba(15,23,42,0.85)',
-            backdropFilter: 'blur(16px)',
-            padding: '12px 24px',
-            borderRadius: '40px',
-            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
-            border: '1px solid rgba(255,255,255,0.1)'
-          }}>
+          <div className="call-controls">
             <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
               {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
             </button>
@@ -2522,21 +2616,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
           )}
 
-          <div className="call-controls" style={{
-            position: 'absolute',
-            bottom: '24px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '12px',
-            background: 'rgba(15,23,42,0.85)',
-            backdropFilter: 'blur(16px)',
-            padding: '12px 24px',
-            borderRadius: '40px',
-            boxShadow: '0 10px 40px rgba(0,0,0,0.5)',
-            border: '1px solid rgba(255,255,255,0.1)'
-          }}>
+          <div className="call-controls">
             <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
               {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
             </button>

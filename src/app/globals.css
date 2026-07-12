@@ -1354,10 +1354,39 @@ img, video { max-width: 100%; display: block; }
 
 /* Call controller bar */
 .call-controls {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
-  gap: 10px;
-  padding: 20px;
+  align-items: center;
+  gap: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 12px 24px;
+  border-radius: 40px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  z-index: 30;
+  max-width: 90%;
+  overflow-x: auto;
+  scrollbar-width: none; /* Hide for Firefox */
 }
+
+.call-controls::-webkit-scrollbar {
+  display: none; /* Hide for Chrome/Safari */
+}
+
+@media (max-width: 768px) {
+  .call-controls {
+    width: max-content;
+    padding: 10px 16px;
+    gap: 8px;
+    border-radius: 30px;
+  }
+}
+
 
 .call-controls .btn-icon {
   width: 44px;
@@ -1907,8 +1936,16 @@ img, video { max-width: 100%; display: block; }
     gap: 32px;
     margin-bottom: 40px;
   }
-  .video-container { flex-direction: column; }
+  .video-container {
+    flex-direction: column;
+  }
   
+  .video-feed-wrapper {
+    flex-basis: 100% !important;
+    height: 180px !important;
+    min-height: 180px !important;
+  }
+
   .video-container .local-video {
     position: relative;
     bottom: auto;
@@ -1916,6 +1953,7 @@ img, video { max-width: 100%; display: block; }
     width: 100%;
     max-height: 20vh;
   }
+
 
   .message-wrapper { max-width: 85%; }
   .emoji-picker-container { width: 260px; }
