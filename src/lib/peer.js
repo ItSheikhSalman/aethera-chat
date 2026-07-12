@@ -232,11 +232,18 @@ export class PeerManager {
 
     conn.on('close', () => {
       console.log('[Peer] Connection closed with:', conn.peer);
+
+      // Only notify disconnect if this peer was FULLY authenticated
+      // (completed encryption key exchange). Preflight temp connections
+      // must be silently ignored to avoid false "left the room" messages.
+      const wasFullyConnected = this.sharedKeys.has(conn.peer);
+
       this.connections.delete(conn.peer);
       this.sharedKeys.delete(conn.peer);
       this.peerPublicKeys.delete(conn.peer);
 
       if (this.isHost) {
+        // Clean up lobby queue if this was a waiting guest
         if (this.waitingGuests.has(conn.peer)) {
           this.waitingGuests.delete(conn.peer);
           if (this.onLobbyUpdate) {
@@ -245,12 +252,13 @@ export class PeerManager {
         }
       }
 
-      if (this.onPeerDisconnected) {
+      // Only fire the "left the room" event for genuine participants
+      if (wasFullyConnected && this.onPeerDisconnected) {
         this.onPeerDisconnected(conn.peer);
       }
 
-      // Guest auto-reconnection loop if host goes offline/refreshes
-      if (!this.isHost && conn.peer === `sv_${this.roomId}_host`) {
+      // Guest auto-reconnection if HOST disconnects (only if we were properly connected)
+      if (!this.isHost && wasFullyConnected && conn.peer === `sv_${this.roomId}_host`) {
         console.log('[Peer] Host disconnected, attempting to reconnect...');
         this._reconnectToHost();
       }

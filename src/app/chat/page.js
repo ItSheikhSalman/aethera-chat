@@ -43,6 +43,9 @@ function ChatHubContent() {
   const [joinPassword, setJoinPassword] = useState('');
   const [joinPrivate, setJoinPrivate] = useState(false);
 
+  // Cache preflight result to avoid double network round-trip on join
+  const roomCheckCache = { code: null, result: null };
+
   useEffect(() => {
     const urlAction = searchParams.get('action');
     const urlRoom = searchParams.get('room');
@@ -84,55 +87,55 @@ function ChatHubContent() {
         
         let resolved = false;
         
+        // 2.5s timeout — fast enough to feel instant, enough for slow connections
         const timeout = setTimeout(() => {
           if (!resolved) {
             resolved = true;
             tempPeer.destroy();
             resolve({ active: false });
           }
-        }, 4000);
+        }, 2500);
 
-        tempPeer.on('open', () => {
-          const conn = tempPeer.connect(`sv_${targetRoomCode}_host`);
-          
-          conn.on('data', (data) => {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timeout);
-              tempPeer.destroy();
-              if (data.type === 'auth-challenge') {
-                resolve({ active: true, isPrivate: data.isPrivate || false, salt: data.salt });
-              } else if (data.type === 'auth-rejected') {
-                if (data.reason === 'room-locked') {
-                  resolve({ active: true, isLocked: true, isPrivate: false });
-                } else if (data.reason === 'kicked') {
-                  resolve({ active: false, kicked: true });
-                } else {
-                  resolve({ active: true, isPrivate: false });
-                }
-              } else {
-                resolve({ active: true, isPrivate: false });
-              }
-            }
-          });
-
-          // Do NOT resolve on conn.open early - wait for host's auth-challenge message
-          conn.on('error', () => {
-            if (!resolved) {
-              resolved = true;
-              clearTimeout(timeout);
-              tempPeer.destroy();
-              resolve({ active: false });
-            }
-          });
-        });
-
-        tempPeer.on('error', () => {
+        const doResolve = (result) => {
           if (!resolved) {
             resolved = true;
             clearTimeout(timeout);
             tempPeer.destroy();
-            resolve({ active: false });
+            resolve(result);
+          }
+        };
+
+        tempPeer.on('open', () => {
+          const conn = tempPeer.connect(`sv_${targetRoomCode}_host`, {
+            reliable: true,
+            serialization: 'binary',
+          });
+          
+          conn.on('data', (data) => {
+            if (data.type === 'auth-challenge') {
+              doResolve({ active: true, isPrivate: data.isPrivate || false, salt: data.salt });
+            } else if (data.type === 'auth-rejected') {
+              if (data.reason === 'room-locked') {
+                doResolve({ active: true, isLocked: true, isPrivate: false });
+              } else if (data.reason === 'kicked') {
+                doResolve({ active: false, kicked: true });
+              } else {
+                doResolve({ active: true, isPrivate: false });
+              }
+            } else {
+              doResolve({ active: true, isPrivate: false });
+            }
+          });
+
+          conn.on('error', () => doResolve({ active: false }));
+        });
+
+        tempPeer.on('error', (err) => {
+          // peer-unavailable means host is not online — resolve immediately
+          if (err.type === 'peer-unavailable') {
+            doResolve({ active: false });
+          } else {
+            doResolve({ active: false });
           }
         });
       } catch (e) {
@@ -147,11 +150,18 @@ function ChatHubContent() {
     setRoomCode(val);
     setError('');
     setJoinPrivate(false);
+    // Clear cache when code changes
+    roomCheckCache.code = null;
+    roomCheckCache.result = null;
 
     if (val.length === 6) {
       setChecking(true);
       const res = await checkRoomActive(val);
       setChecking(false);
+
+      // Cache the result for use in handleJoinRoom
+      roomCheckCache.code = val;
+      roomCheckCache.result = res;
 
       if (res.active) {
         if (res.isLocked) {
@@ -177,11 +187,19 @@ function ChatHubContent() {
       return;
     }
 
-    setChecking(true);
-    setError('');
+    const code = roomCode.trim().toUpperCase();
 
-    const res = await checkRoomActive(roomCode.trim().toUpperCase());
-    setChecking(false);
+    // Use cached preflight result if available (avoids double 4-second delay)
+    let res = (roomCheckCache.code === code && roomCheckCache.result)
+      ? roomCheckCache.result
+      : null;
+
+    if (!res) {
+      setChecking(true);
+      setError('');
+      res = await checkRoomActive(code);
+      setChecking(false);
+    }
 
     if (res.active) {
       if (res.isLocked) {
@@ -195,10 +213,10 @@ function ChatHubContent() {
           return;
         }
         localStorage.setItem('sv_username', username.trim());
-        router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}&private=true&password=${encodeURIComponent(joinPassword.trim())}`);
+        router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}&private=true&password=${encodeURIComponent(joinPassword.trim())}`);
       } else {
         localStorage.setItem('sv_username', username.trim());
-        router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+        router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`);
       }
     } else if (res.kicked) {
       setError('You have been removed from this room.');
