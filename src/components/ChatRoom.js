@@ -356,7 +356,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     peer.onEncryptionReady = (peerId, peerUsername) => {
       setPeers(peer.getConnectedPeers());
-      addSystemMessage(`Security key exchange complete with ${peerUsername}. E2E encryption active.`);
+      setIsConnected(true);
+      setConnectionStatus('connected');
+      addSystemMessage(`🔐 E2E encryption active with ${peerUsername}.`);
       addToast(`${peerUsername} joined the room`, 'success');
       
       // Send current filter state to ensure synchronization
@@ -369,15 +371,23 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     };
 
     peer.onPeerDisconnected = (peerId) => {
-      const disconnectedPeer = peers.find(p => p.peerId === peerId);
-      setPeers(peer.getConnectedPeers());
-      setIsConnected(peer.getConnectedPeers().length > 0);
-      if (!peer.getConnectedPeers().length) {
+      // Get username BEFORE updating peers list to avoid stale closure bug
+      const disconnectedUsername = peer.peerPublicKeys.get(peerId)?.username || 'A participant';
+      const remainingPeers = peer.getConnectedPeers();
+      setPeers(remainingPeers);
+      setIsConnected(remainingPeers.length > 0);
+      if (!remainingPeers.length) {
         setConnectionStatus('waiting');
       }
+      // Clean up raised hand state for disconnected peer
+      setRaisedHands(prev => {
+        const next = { ...prev };
+        delete next[peerId];
+        return next;
+      });
       playDisconnectSound();
-      addSystemMessage(`${disconnectedPeer?.username || 'Peer'} disconnected.`);
-      addToast(`${disconnectedPeer?.username || 'Peer'} left the room`, 'warning');
+      addSystemMessage(`${disconnectedUsername} left the room.`);
+      addToast(`${disconnectedUsername} left the room`, 'warning');
     };
 
     peer.onMessage = (peerId, message) => {
@@ -1251,13 +1261,26 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               <AetheraLogo size={16} /> Aethera Room
             </h3>
             
-            {/* Super premium Copy Code block with visible check feedback */}
+            {/* Room code + invite link */}
             <div className="room-code-badge-container" onClick={copyRoomCode}>
               <span className="room-id-value">{roomId}</span>
               <span className="copy-action-text">
                 {copied ? 'Copied ✓' : 'Copy Code'}
               </span>
             </div>
+
+            {/* Live invite link */}
+            <button
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', marginTop: '8px', fontSize: '11px' }}
+              onClick={() => {
+                const link = `${window.location.origin}/chat?action=join&room=${roomId}`;
+                navigator.clipboard.writeText(link);
+                addToast('Invite link copied!', 'success');
+              }}
+            >
+              🔗 Copy Invite Link
+            </button>
 
             <div className="encryption-badge" style={{ marginTop: '8px' }}>
               <LockIcon size={12} /> E2E Encrypted (AES-256)
@@ -1270,7 +1293,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
                   onClick={toggleRoomLock}
                 >
-                  <LockIcon size={14} /> {isLocked ? 'Unlock Room' : 'Lock Room'}
+                  {isLocked ? '🔓 Unlock Room' : '🔒 Lock Room'}
                 </button>
               </div>
             )}
@@ -1321,15 +1344,21 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
                 {isHost && (
                   <div className="moderator-actions" style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                    <button className="btn-icon" title="Remote Mute" onClick={() => peerRef.current?.remoteMutePeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-                      <MicIcon size={10} />
-                    </button>
-                    <button className="btn-icon" title="Turn Camera Off" onClick={() => peerRef.current?.remoteCameraOffPeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
-                      <VideoIcon size={10} />
-                    </button>
-                    <button className="btn-icon text-danger" title="Kick Guest" onClick={() => peerRef.current?.kickPeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer' }}>
-                      <CloseIcon size={10} />
-                    </button>
+                    <button
+                      title="Mute this participant"
+                      onClick={() => { peerRef.current?.remoteMutePeer(peer.peerId); addToast(`Muted ${peer.username}`, 'info'); }}
+                      style={{ fontSize: '11px', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1 }}
+                    >🎙️</button>
+                    <button
+                      title="Turn off camera"
+                      onClick={() => { peerRef.current?.remoteCameraOffPeer(peer.peerId); addToast(`Turned off ${peer.username}'s camera`, 'info'); }}
+                      style={{ fontSize: '11px', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1 }}
+                    >📵</button>
+                    <button
+                      title="Kick from room"
+                      onClick={() => { if (confirm(`Kick ${peer.username}?`)) peerRef.current?.kickPeer(peer.peerId); }}
+                      style={{ fontSize: '11px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: '4px', cursor: 'pointer', padding: '3px 5px', lineHeight: 1, color: '#ef4444' }}
+                    >⛔</button>
                   </div>
                 )}
               </div>
@@ -1337,13 +1366,27 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
 
           {isHost && (
-            <div className="sidebar-actions">
+            <div className="sidebar-actions" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button
                 className="btn btn-secondary btn-sm"
                 style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
                 onClick={() => setShowReport(true)}
               >
                 <ReportIcon size={14} /> Generate Report
+              </button>
+              <button
+                className="btn btn-sm"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%', background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)', color: '#ef4444', borderRadius: 'var(--radius-sm)', padding: '7px 12px', fontSize: '12px', fontWeight: 600, cursor: 'pointer' }}
+                onClick={() => {
+                  if (confirm('End the room session for everyone?')) {
+                    for (const [, conn] of peerRef.current?.connections || []) {
+                      conn.send({ type: 'kick' });
+                    }
+                    setTimeout(() => router.push('/'), 500);
+                  }
+                }}
+              >
+                ⏹️ End Session for All
               </button>
             </div>
           )}

@@ -101,24 +101,22 @@ function ChatHubContent() {
               clearTimeout(timeout);
               tempPeer.destroy();
               if (data.type === 'auth-challenge') {
-                resolve({ active: true, isPrivate: true, salt: data.salt });
+                resolve({ active: true, isPrivate: data.isPrivate || false, salt: data.salt });
+              } else if (data.type === 'auth-rejected') {
+                if (data.reason === 'room-locked') {
+                  resolve({ active: true, isLocked: true, isPrivate: false });
+                } else if (data.reason === 'kicked') {
+                  resolve({ active: false, kicked: true });
+                } else {
+                  resolve({ active: true, isPrivate: false });
+                }
               } else {
                 resolve({ active: true, isPrivate: false });
               }
             }
           });
 
-          conn.on('open', () => {
-            setTimeout(() => {
-              if (!resolved) {
-                resolved = true;
-                clearTimeout(timeout);
-                tempPeer.destroy();
-                resolve({ active: true, isPrivate: false });
-              }
-            }, 1000);
-          });
-          
+          // Do NOT resolve on conn.open early - wait for host's auth-challenge message
           conn.on('error', () => {
             if (!resolved) {
               resolved = true;
@@ -156,9 +154,13 @@ function ChatHubContent() {
       setChecking(false);
 
       if (res.active) {
-        if (res.isPrivate) {
+        if (res.isLocked) {
+          setError('🔒 This room is locked. The host has blocked new entries.');
+        } else if (res.isPrivate) {
           setJoinPrivate(true);
         }
+      } else if (res.kicked) {
+        setError('⛔ You have been removed from this room.');
       } else {
         setError('Room not active. Make sure the Host is online.');
       }
@@ -182,6 +184,10 @@ function ChatHubContent() {
     setChecking(false);
 
     if (res.active) {
+      if (res.isLocked) {
+        setError('🔒 This room is locked. The host has blocked new entries.');
+        return;
+      }
       if (res.isPrivate) {
         setJoinPrivate(true);
         if (!joinPassword.trim()) {
@@ -194,6 +200,8 @@ function ChatHubContent() {
         localStorage.setItem('sv_username', username.trim());
         router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
       }
+    } else if (res.kicked) {
+      setError('⛔ You have been removed from this room.');
     } else {
       setError('Room not active. Make sure the Host has started the room and is online.');
     }
