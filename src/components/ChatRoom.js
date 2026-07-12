@@ -280,16 +280,6 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     localStreamRef.current = localStream;
   }, [localStream]);
 
-  const cameraFacingModeRef = useRef(cameraFacingMode);
-  const audioModeRef = useRef(audioMode);
-
-  useEffect(() => {
-    cameraFacingModeRef.current = cameraFacingMode;
-  }, [cameraFacingMode]);
-
-  useEffect(() => {
-    audioModeRef.current = audioMode;
-  }, [audioMode]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
@@ -321,6 +311,18 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [cameraMirrored, setCameraMirrored] = useState(true);
   const [cameraFacingMode, setCameraFacingMode] = useState('user');
   const [pinnedSpeaker, setPinnedSpeaker] = useState(null);
+
+  const cameraFacingModeRef = useRef(cameraFacingMode);
+  const audioModeRef = useRef(audioMode);
+
+  useEffect(() => {
+    cameraFacingModeRef.current = cameraFacingMode;
+  }, [cameraFacingMode]);
+
+  useEffect(() => {
+    audioModeRef.current = audioMode;
+  }, [audioMode]);
+
 
   const videoProcessorRef = useRef(null);
   const audioProcessorRef = useRef(null);
