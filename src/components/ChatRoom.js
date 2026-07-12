@@ -378,10 +378,15 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }]);
   }, []);
 
+  const optPrivate = options.isPrivate || false;
+  const optPassword = options.password || '';
+  const optApproval = options.requiresApproval || false;
+
   // Initialize peer connection
   useEffect(() => {
     const peer = new PeerManager();
     peerRef.current = peer;
+
 
     const fileReceiver = new FileReceiver();
     fileReceiverRef.current = fileReceiver;
@@ -629,15 +634,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       return originalHandleData.call(this, peerId, data);
     };
 
-    const optPrivate = options.isPrivate || false;
-    const optPassword = options.password || '';
-    const optApproval = options.requiresApproval || false;
-
     // Initialize connection
     peer.init(roomId, username, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
       console.error('Failed to init peer:', err);
       setConnectionStatus('error');
     });
+
 
     return () => {
       peer.destroy();
