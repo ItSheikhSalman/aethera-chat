@@ -629,8 +629,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       return originalHandleData.call(this, peerId, data);
     };
 
+    const optPrivate = options.isPrivate || false;
+    const optPassword = options.password || '';
+    const optApproval = options.requiresApproval || false;
+
     // Initialize connection
-    peer.init(roomId, username, isHost, options).catch(err => {
+    peer.init(roomId, username, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
       console.error('Failed to init peer:', err);
       setConnectionStatus('error');
     });
@@ -639,7 +643,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       peer.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, username, isHost, options]);
+  }, [roomId, username, isHost, optPrivate, optPassword, optApproval]);
+
 
   // Auto-scroll messages
   useEffect(() => {

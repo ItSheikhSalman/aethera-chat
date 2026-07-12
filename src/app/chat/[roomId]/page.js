@@ -22,6 +22,7 @@ function ChatRoomContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
+  const [mounted, setMounted] = useState(false);
   const [ready, setReady] = useState(false);
   const [roomId, setRoomId] = useState('');
   const [username, setUsername] = useState('');
@@ -29,6 +30,11 @@ function ChatRoomContent() {
   const [options, setOptions] = useState({});
 
   useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!mounted) return;
     const room = params.roomId;
     const user = searchParams.get('user') || localStorage.getItem('sv_username');
     const host = searchParams.get('host') === 'true';
@@ -47,9 +53,9 @@ function ChatRoomContent() {
     setIsHost(host);
     setOptions({ isPrivate, password, requiresApproval });
     setReady(true);
-  }, [params, searchParams, router]);
+  }, [params, searchParams, router, mounted]);
 
-  if (!ready) {
+  if (!mounted || !ready) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner" />
@@ -60,3 +66,4 @@ function ChatRoomContent() {
 
   return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={options} />;
 }
+
