@@ -525,6 +525,14 @@ export class PeerManager {
       return;
     }
 
+    if (data.type === 'call-ended-by-host') {
+      if (this.onCallEndedByHost) {
+        this.onCallEndedByHost();
+      }
+      return;
+    }
+
+
     // Moderation: Remote Mute
     if (data.type === 'remote-mute') {
       console.log('[Moderation] Remote mute command received from Host');
@@ -679,11 +687,24 @@ export class PeerManager {
    * End a call
    */
   endCall() {
+    // If I am the host, notify all connected guests that the call is ending
+    if (this.isHost) {
+      console.log('[Host] Broadcasting call-ended-by-host to all guests');
+      this.connections.forEach(conn => {
+        try {
+          conn.send({ type: 'call-ended-by-host' });
+        } catch (e) {
+          console.error('[Host] Failed to send call-ended-by-host to guest:', e);
+        }
+      });
+    }
+
     // Stop local stream tracks
     if (this.localStream) {
       this.localStream.getTracks().forEach(track => track.stop());
       this.localStream = null;
     }
+
 
     // Stop screen share tracks
     if (this.screenStream) {

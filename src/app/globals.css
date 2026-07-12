@@ -1234,23 +1234,44 @@ img, video { max-width: 100%; display: block; }
 }
 
 .call-overlay .call-status {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
   font-size: 11px;
   font-family: var(--font-mono);
-  color: var(--text-secondary);
-  margin-bottom: 2px;
+  color: #10b981;
   display: flex;
   align-items: center;
   gap: 6px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  margin: 0;
 }
 
 .call-overlay .call-timer {
-  font-size: 16px;
+  position: absolute;
+  top: 24px;
+  right: 24px;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 6px 14px;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 14px;
   font-family: var(--font-mono);
   color: var(--text-primary);
-  margin-bottom: 16px;
+  margin: 0;
 }
+
 
 .video-container {
   flex: 1;
@@ -1258,11 +1279,12 @@ img, video { max-width: 100%; display: block; }
   align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 900px;
+  max-width: 100%;
   padding: 16px;
   gap: 16px;
   position: relative;
 }
+
 
 .video-container video {
   border-radius: var(--radius-md);

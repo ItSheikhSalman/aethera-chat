@@ -671,6 +671,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       }
     };
 
+    peer.onCallEndedByHost = () => {
+      addToast('The Host has ended the video call.', 'info');
+      handleCallEnd();
+    };
+
+
     peer.onLobbyWaiting = () => {
       setInLobbyWaiting(true);
       addSystemMessage('Waiting for the host to admit you...');
@@ -1687,17 +1693,21 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     if (count === 1) {
       flexBasis = '100%';
-      height = '90%';
+      height = '95%';
     } else if (count === 2) {
       flexBasis = 'calc(50% - 12px)';
-      height = '90%';
-    } else if (count > 2 && count <= 4) {
+      height = '95%';
+    } else if (count === 3) {
+      flexBasis = 'calc(33.33% - 12px)';
+      height = '95%';
+    } else if (count === 4) {
       flexBasis = 'calc(50% - 12px)';
       height = '45%';
     } else if (count > 4) {
       flexBasis = 'calc(33.33% - 12px)';
       height = '30%';
     }
+
 
     return {
       position: 'relative',
@@ -2273,8 +2283,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             flexWrap: 'wrap',
             gap: '16px',
             width: '100%',
-            height: 'calc(100% - 160px)',
-            padding: '16px',
+            height: '100%',
+            padding: '24px 24px 96px 24px',
             justifyContent: 'center',
             alignItems: 'center',
             overflowY: 'auto'
