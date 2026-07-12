@@ -2293,6 +2293,52 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   })}
                 </div>
               </div>
+            ) : remoteStreams.length === 1 && activeLayout !== 'speaker' ? (
+              /* WhatsApp/Instagram style PIP layout for 1-on-1 calls */
+              <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '12px' }} className="pip-layout-container">
+                {/* Remote Video (Full Screen Backdrop) */}
+                <div style={{ width: '100%', height: '100%', position: 'absolute', top: 0, left: 0, zIndex: 1 }} className="video-feed-wrapper remote-full">
+                  <VideoFeed
+                    stream={remoteStreams[0].stream}
+                    className="remote-video"
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '20px', left: '20px', background: 'rgba(0,0,0,0.6)', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', color: '#fff', fontWeight: 600, zIndex: 2 }}>
+                    {remoteStreams[0].username}
+                  </span>
+                </div>
+
+                {/* Local Video (Floating PIP card) */}
+                <div 
+                  style={{ 
+                    position: 'absolute', 
+                    top: '20px', 
+                    right: '20px', 
+                    width: '140px', 
+                    height: '210px', 
+                    zIndex: 10, 
+                    borderRadius: '12px', 
+                    overflow: 'hidden', 
+                    border: '2px solid rgba(255,255,255,0.2)', 
+                    boxShadow: '0 8px 30px rgba(0,0,0,0.5)',
+                    background: '#000',
+                    transition: 'all 0.3s ease'
+                  }} 
+                  className="video-feed-wrapper local-pip"
+                >
+                  <video
+                    ref={localVideoRef}
+                    className="local-video"
+                    autoPlay
+                    playsInline
+                    muted
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '8px', left: '8px', background: 'rgba(0,0,0,0.6)', padding: '3px 6px', borderRadius: '4px', fontSize: '9px', color: '#fff', fontWeight: 500 }}>
+                    You
+                  </span>
+                </div>
+              </div>
             ) : (
               /* Grid Layout */
               <>
