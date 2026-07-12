@@ -9,6 +9,7 @@ import {
   VideoIcon,
   UsersIcon,
   CopyIcon,
+  CloseIcon,
   RefreshIcon
 } from '@/components/Icons';
 
@@ -50,13 +51,39 @@ function ChatHubContent() {
     const urlAction = searchParams.get('action');
     const urlRoom = searchParams.get('room');
 
+    // Restore saved username
+    const savedName = typeof localStorage !== 'undefined' ? localStorage.getItem('sv_username') : '';
+    if (savedName && !username) setUsername(savedName);
+
     if (urlAction === 'join') {
       setAction('join');
+      if (urlRoom && urlRoom.length === 6) {
+        // Auto-fill room code from invite link — user only needs to enter name
+        const code = urlRoom.toUpperCase();
+        setRoomCode(code);
+        // Auto-trigger preflight check for the code
+        setChecking(true);
+        checkRoomActive(code).then(res => {
+          setChecking(false);
+          roomCheckCache.code = code;
+          roomCheckCache.result = res;
+          if (res.active) {
+            if (res.isLocked) setError('Room is locked. The host has blocked new entries.');
+            else if (res.isPrivate) setJoinPrivate(true);
+          } else if (res.kicked) {
+            setError('You have been removed from this room.');
+          } else {
+            setError('Room not found. Make sure the Host is online.');
+          }
+        });
+      }
     } else {
       setAction('create');
       setGeneratedCode(urlRoom || generateRoomCode());
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
 
   const handleCreateRoom = () => {
     if (!username.trim()) {
@@ -402,19 +429,48 @@ function ChatHubContent() {
             </>
           ) : (
             <>
-              <div className="input-group">
-                <label htmlFor="room-code-input">Room Code</label>
-                <input
-                  id="room-code-input"
-                  type="text"
-                  className="input-field"
-                  placeholder="Enter 6-character room code..."
-                  value={roomCode}
-                  onChange={handleRoomCodeChange}
-                  maxLength={6}
-                  style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '4px', fontWeight: 800 }}
-                />
-              </div>
+              {/* Room Code — editable or auto-filled from invite link */}
+              {roomCode.length === 6 && roomCheckCache.code === roomCode ? (
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '8px', display: 'block' }}>
+                    Room Code
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'var(--bg-glass)', border: '1px solid var(--border-accent)', borderRadius: 'var(--radius-sm)', padding: '10px 16px' }}>
+                    <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <span style={{ fontSize: '22px', fontWeight: 800, letterSpacing: '4px', color: 'var(--primary-light)', fontFamily: 'monospace' }}>{roomCode}</span>
+                      {checking && <div className="spinner spinner-sm" />}
+                      {!checking && !error && roomCheckCache.result?.active && <span style={{ fontSize: '11px', color: '#22c55e', fontWeight: 600 }}>● Online</span>}
+                    </div>
+                    <button
+                      onClick={() => { setRoomCode(''); roomCheckCache.code = null; roomCheckCache.result = null; setError(''); setJoinPrivate(false); }}
+                      style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '4px', display: 'flex', alignItems: 'center' }}
+                      title="Change room code"
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="input-group">
+                  <label htmlFor="room-code-input">Room Code</label>
+                  <input
+                    id="room-code-input"
+                    type="text"
+                    className="input-field"
+                    placeholder="Enter 6-character room code..."
+                    value={roomCode}
+                    onChange={handleRoomCodeChange}
+                    maxLength={6}
+                    autoFocus={!roomCode}
+                    style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '4px', fontWeight: 800 }}
+                  />
+                  {checking && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px', color: 'var(--text-secondary)', fontSize: '12px' }}>
+                      <div className="spinner spinner-sm" /> Checking room...
+                    </div>
+                  )}
+                </div>
+              )}
 
               {joinPrivate && (
                 <div className="input-group" style={{ marginTop: '12px', animation: 'slideInDown 0.2s ease-out' }}>
@@ -435,16 +491,12 @@ function ChatHubContent() {
                 style={{ width: '100%', marginTop: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                 onClick={handleJoinRoom}
                 id="join-btn"
-                disabled={checking}
+                disabled={checking || roomCode.length < 6}
               >
                 {checking ? (
-                  <>
-                    <div className="spinner" /> Verification...
-                  </>
+                  <><div className="spinner" /> Verifying...</>
                 ) : (
-                  <>
-                    <UsersIcon size={18} /> Join Room
-                  </>
+                  <><UsersIcon size={18} /> Join Room</>
                 )}
               </button>
             </>

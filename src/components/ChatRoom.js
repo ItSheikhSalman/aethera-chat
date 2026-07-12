@@ -1082,11 +1082,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }, 3000);
   };
 
+  const [isApprovalMode, setIsApprovalMode] = useState(options.requiresApproval || false);
+
   const toggleRoomLock = () => {
     const nextState = !isLocked;
     setIsLocked(nextState);
     peerRef.current?.lockRoom(nextState);
-    addToast(nextState ? 'Room locked. New entries are blocked.' : 'Room unlocked.', 'info');
+    addToast(nextState ? 'Room locked — no new entries.' : 'Room unlocked.', 'info');
+  };
+
+  const toggleApprovalMode = () => {
+    const nextState = !isApprovalMode;
+    setIsApprovalMode(nextState);
+    peerRef.current?.setApprovalMode(nextState);
+    addToast(nextState ? 'Approval mode ON — guests need your approval.' : 'Approval mode OFF — guests join directly.', 'info');
   };
 
   const toggleMic = () => {
@@ -1283,7 +1292,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
 
             {/* Live invite link */}
-              <button
+            <button
               className="btn btn-secondary btn-sm"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', marginTop: '8px', fontSize: '11px' }}
               onClick={() => {
@@ -1300,20 +1309,44 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
 
             {isHost && (
-              <div className="room-lock-control" style={{ marginTop: '12px', borderTop: '1px solid var(--border-medium)', paddingTop: '12px' }}>
-                <button
-                  className={`btn btn-sm ${isLocked ? 'btn-danger' : 'btn-secondary'}`}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
+              <div style={{ marginTop: '12px', borderTop: '1px solid var(--border-medium)', paddingTop: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '0 0 4px 0' }}>Room Controls</p>
+
+                {/* Lock Room Toggle */}
+                <div
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-glass)', border: `1px solid ${isLocked ? 'rgba(239,68,68,0.4)' : 'var(--border-medium)'}`, borderRadius: '8px', padding: '8px 10px', cursor: 'pointer', transition: 'all 0.2s' }}
                   onClick={toggleRoomLock}
                 >
-                  {isLocked
-                    ? <><LockOpenIcon size={14} /> Unlock Room</>
-                    : <><LockIcon size={14} /> Lock Room</>
-                  }
-                </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {isLocked ? <LockIcon size={13} style={{ color: '#ef4444' }} /> : <LockOpenIcon size={13} style={{ color: 'var(--text-secondary)' }} />}
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: isLocked ? '#ef4444' : 'var(--text-primary)' }}>
+                      {isLocked ? 'Room Locked' : 'Lock Room'}
+                    </span>
+                  </div>
+                  <div style={{ width: '32px', height: '18px', borderRadius: '9px', background: isLocked ? '#ef4444' : 'var(--border-medium)', position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
+                    <div style={{ position: 'absolute', top: '2px', left: isLocked ? '16px' : '2px', width: '14px', height: '14px', borderRadius: '50%', background: '#fff', transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.3)' }} />
+                  </div>
+                </div>
+
+                {/* Approval Mode Toggle */}
+                <div
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-glass)', border: `1px solid ${isApprovalMode ? 'rgba(99,102,241,0.5)' : 'var(--border-medium)'}`, borderRadius: '8px', padding: '8px 10px', cursor: 'pointer', transition: 'all 0.2s' }}
+                  onClick={toggleApprovalMode}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <UsersIcon size={13} style={{ color: isApprovalMode ? 'var(--primary-light)' : 'var(--text-secondary)' }} />
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: isApprovalMode ? 'var(--primary-light)' : 'var(--text-primary)' }}>
+                      {isApprovalMode ? 'Approval ON' : 'Approval Mode'}
+                    </span>
+                  </div>
+                  <div style={{ width: '32px', height: '18px', borderRadius: '9px', background: isApprovalMode ? 'var(--primary)' : 'var(--border-medium)', position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
+                    <div style={{ position: 'absolute', top: '2px', left: isApprovalMode ? '16px' : '2px', width: '14px', height: '14px', borderRadius: '50%', background: '#fff', transition: 'left 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.3)' }} />
+                  </div>
+                </div>
               </div>
             )}
           </div>
+
 
           <div className="users-section">
             <h4>Online — {peers.length + 1}</h4>

@@ -912,6 +912,18 @@ export class PeerManager {
     console.log('[Host] Room lock state changed:', locked);
   }
 
+  setApprovalMode(enabled) {
+    if (!this.isHost) return;
+    this.requiresApproval = enabled;
+    console.log('[Host] Approval mode changed:', enabled);
+    // If disabling approval, auto-admit all waiting guests
+    if (!enabled && this.waitingGuests.size > 0) {
+      for (const [peerId, item] of this.waitingGuests) {
+        this.acceptGuest(peerId, item.username);
+      }
+    }
+  }
+
   sendHandRaise(raised) {
     console.log('[Interaction] Sending hand raise state:', raised);
     for (const [, conn] of this.connections) {
