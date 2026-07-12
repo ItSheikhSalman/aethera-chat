@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 /**
  * AudioProcessor — WebAudio API noise suppression + voice enhancement
  * Wraps a raw MediaStream audio track with processing and returns a new stream.
@@ -109,18 +109,10 @@ export const AUDIO_MODES = [
  * Build optimized getUserMedia constraints for the best possible audio
  */
 export function buildAudioConstraints(mode) {
-  const base = {
+  return {
     echoCancellation: true,
     noiseSuppression: true,
-    autoGainControl: mode !== 'noise-gate', // manual gain in noise-gate mode
-    sampleRate: 48000,
-    channelCount: 1,
+    autoGainControl: mode !== 'noise-gate',
   };
-  if (mode === 'voice-enhance') {
-    base.googEchoCancellation = true;
-    base.googNoiseSuppression = true;
-    base.googHighpassFilter = true;
-    base.googAutoGainControl = true;
-  }
-  return base;
 }
+
