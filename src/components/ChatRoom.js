@@ -1618,6 +1618,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         </div>
       </div>
     );
+  };
+
   const getGridItemStyle = () => {
     const count = remoteStreams.length + 1;
     let flexBasis = 'calc(50% - 12px)';
