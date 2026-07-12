@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 /**
  * VideoProcessor — Canvas-based video effects engine
  * Applies filters to a raw camera stream and returns a processed MediaStream.
@@ -33,6 +33,12 @@ export class VideoProcessor {
     this.canvas.width = W;
     this.canvas.height = H;
     this.ctx = this.canvas.getContext('2d');
+
+    // Apply pre-set rotation if set before start
+    if (this.rotation !== 0) {
+      this.setRotation(this.rotation);
+    }
+
     this.outputStream = this.canvas.captureStream(30);
 
     inputStream.getAudioTracks().forEach(t => this.outputStream.addTrack(t));
@@ -46,6 +52,7 @@ export class VideoProcessor {
 
   setRotation(deg) {
     this.rotation = deg;
+    if (!this.canvas) return;
     const W = this.sourceVideo?.videoWidth || 640;
     const H = this.sourceVideo?.videoHeight || 480;
     if (deg === 90 || deg === 270) {
@@ -54,6 +61,7 @@ export class VideoProcessor {
       this.canvas.width = W; this.canvas.height = H;
     }
   }
+
 
   _getFilter() {
     switch (this.effect) {
