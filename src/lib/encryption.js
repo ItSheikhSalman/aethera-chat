@@ -129,3 +129,82 @@ export async function decryptData(combined, sharedKey) {
 
   return new Uint8Array(decrypted);
 }
+
+// ============================================================
+// Zero-Knowledge Challenge-Response Cryptography (ZK-CRP)
+// ============================================================
+
+export function bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function hexToBytes(hex) {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  return bytes;
+}
+
+export async function deriveKeyFromPassword(password, saltBytes) {
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+  
+  const key = await crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: 1000,
+      hash: 'SHA-256'
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+  return key;
+}
+
+export async function encryptWithPassword(plaintext, password, saltHex) {
+  const salt = hexToBytes(saltHex);
+  const key = await deriveKeyFromPassword(password, salt);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encoded = new TextEncoder().encode(plaintext);
+  
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    encoded
+  );
+  
+  return {
+    ciphertext: bytesToHex(new Uint8Array(ciphertext)),
+    iv: bytesToHex(iv)
+  };
+}
+
+export async function decryptWithPassword(ciphertextHex, ivHex, password, saltHex) {
+  const salt = hexToBytes(saltHex);
+  const key = await deriveKeyFromPassword(password, salt);
+  const iv = hexToBytes(ivHex);
+  const ciphertext = hexToBytes(ciphertextHex);
+  
+  const decrypted = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    ciphertext
+  );
+  
+  return new TextDecoder().decode(decrypted);
+}
+
+export async function sha256Digest(textOrBytes) {
+  const bytes = typeof textOrBytes === 'string' ? new TextEncoder().encode(textOrBytes) : textOrBytes;
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return bytesToHex(new Uint8Array(hash));
+}

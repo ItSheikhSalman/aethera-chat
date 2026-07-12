@@ -10,6 +10,11 @@ import {
   deriveSharedKey,
   encryptMessage,
   decryptMessage,
+  bytesToHex,
+  hexToBytes,
+  encryptWithPassword,
+  decryptWithPassword,
+  sha256Digest,
 } from './encryption';
 
 // ICE Server configuration
@@ -39,6 +44,14 @@ export class PeerManager {
     this.isHost = false;
     this.reconnectTimer = null;
 
+    // Room configuration states
+    this.isPrivate = false;
+    this.password = '';
+    this.requiresApproval = false;
+    this.isLocked = false;
+    this.waitingGuests = new Map(); // peerId -> { conn, username }
+    this.kickedPeers = new Set();
+
     // Event callbacks
     this.onPeerOpen = null;
     this.onPeerError = null;
@@ -51,15 +64,24 @@ export class PeerManager {
     this.onCallStream = null;
     this.onCallEnd = null;
     this.onEncryptionReady = null;
+    this.onLobbyUpdate = null;
+    this.onHandRaise = null;
+    this.onReaction = null;
   }
 
   /**
    * Initialize peer with room-based ID
    */
-  async init(roomId, username, isHost) {
+  async init(roomId, username, isHost, options = {}) {
     this.roomId = roomId;
     this.username = username;
     this.isHost = isHost;
+
+    // Set configurations
+    this.isPrivate = options.isPrivate || false;
+    this.password = options.password || '';
+    this.requiresApproval = options.requiresApproval || false;
+    this.isLocked = false;
 
     // Generate encryption key pair
     this.keyPair = await generateKeyPair();
@@ -151,18 +173,56 @@ export class PeerManager {
   _setupConnection(conn) {
     conn.on('open', async () => {
       console.log('[Peer] Data connection opened with:', conn.peer);
-      this.connections.set(conn.peer, conn);
 
-      // Exchange public keys for E2E encryption
-      const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-      conn.send({
-        type: 'key-exchange',
-        publicKey: publicKeyJwk,
-        username: this.username,
-      });
+      if (this.isHost) {
+        // 1. Check if room is locked
+        if (this.isLocked) {
+          console.log('[Peer] Connection rejected: Room is locked');
+          conn.send({ type: 'auth-rejected', reason: 'room-locked' });
+          setTimeout(() => conn.close(), 500);
+          return;
+        }
 
-      if (this.onPeerConnected) {
-        this.onPeerConnected(conn.peer);
+        // 2. Check if peer is kicked
+        if (this.kickedPeers.has(conn.peer)) {
+          console.log('[Peer] Connection rejected: Peer is kicked');
+          conn.send({ type: 'auth-rejected', reason: 'kicked' });
+          setTimeout(() => conn.close(), 500);
+          return;
+        }
+
+        // 3. Unified Authentication Challenge
+        const saltHex = this.isPrivate ? bytesToHex(crypto.getRandomValues(new Uint8Array(16))) : null;
+        if (saltHex) {
+          if (!this.connectionSalts) this.connectionSalts = new Map();
+          this.connectionSalts.set(conn.peer, saltHex);
+        }
+
+        console.log('[Peer] Sending unified auth challenge to guest. isPrivate:', this.isPrivate);
+        conn.send({
+          type: 'auth-challenge',
+          salt: saltHex,
+          isPrivate: this.isPrivate,
+          requiresApproval: this.requiresApproval
+        });
+      } else {
+        // Guest connection
+        if (conn.peer === `sv_${this.roomId}_host`) {
+          console.log('[Peer] Connected to Host. Awaiting authentication challenge...');
+        } else {
+          // Guest-to-Guest connection (mesh network): immediate key exchange
+          this.connections.set(conn.peer, conn);
+          const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+          conn.send({
+            type: 'key-exchange',
+            publicKey: publicKeyJwk,
+            username: this.username,
+          });
+
+          if (this.onPeerConnected) {
+            this.onPeerConnected(conn.peer);
+          }
+        }
       }
     });
 
@@ -175,6 +235,16 @@ export class PeerManager {
       this.connections.delete(conn.peer);
       this.sharedKeys.delete(conn.peer);
       this.peerPublicKeys.delete(conn.peer);
+
+      if (this.isHost) {
+        if (this.waitingGuests.has(conn.peer)) {
+          this.waitingGuests.delete(conn.peer);
+          if (this.onLobbyUpdate) {
+            this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+          }
+        }
+      }
+
       if (this.onPeerDisconnected) {
         this.onPeerDisconnected(conn.peer);
       }
@@ -195,6 +265,168 @@ export class PeerManager {
    * Handle incoming data
    */
   async _handleData(peerId, data) {
+    // 1. Unified Challenge from Host
+    if (data.type === 'auth-challenge') {
+      console.log('[Peer] Received auth challenge. Generating auth response. isPrivate:', data.isPrivate);
+      try {
+        const conn = this.connections.get(peerId) || this.peer.connect(peerId);
+        
+        const sendResponse = async () => {
+          if (data.isPrivate) {
+            const secretNonce = crypto.getRandomValues(new Uint8Array(32));
+            const nonceHex = bytesToHex(secretNonce);
+            const digestHex = await sha256Digest(nonceHex);
+            const { ciphertext, iv } = await encryptWithPassword(nonceHex, this.password, data.salt);
+
+            conn.send({
+              type: 'auth-response',
+              isPrivate: true,
+              ciphertext,
+              iv,
+              digest: digestHex,
+              username: this.username
+            });
+          } else {
+            conn.send({
+              type: 'auth-response',
+              isPrivate: false,
+              username: this.username
+            });
+          }
+        };
+
+        if (conn.open) {
+          await sendResponse();
+        } else {
+          conn.on('open', async () => {
+            await sendResponse();
+          });
+        }
+      } catch (err) {
+        console.error('[Peer] Auth response packaging failed:', err);
+        if (this.onPeerError) this.onPeerError({ type: 'auth-failed', message: 'Auth response generation error' });
+      }
+      return;
+    }
+
+    // 2. Auth Response from Guest (Host-Only check)
+    if (data.type === 'auth-response') {
+      if (!this.isHost) return;
+      console.log('[Peer] Processing auth response from:', data.username, 'isPrivate:', data.isPrivate);
+      
+      const proceedToLobbyOrJoin = () => {
+        const conn = this.peer.connect(peerId);
+        const completeAuth = () => {
+          if (this.requiresApproval) {
+            console.log('[Peer] Moving guest to waiting lobby queue:', data.username);
+            this.waitingGuests.set(peerId, { conn, username: data.username });
+            conn.send({ type: 'auth-waiting' });
+            if (this.onLobbyUpdate) {
+              this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+            }
+          } else {
+            this.acceptGuest(peerId, data.username);
+          }
+        };
+
+        if (conn.open) {
+          completeAuth();
+        } else {
+          conn.on('open', completeAuth);
+        }
+      };
+
+      try {
+        if (data.isPrivate) {
+          const saltHex = this.connectionSalts.get(peerId);
+          if (!saltHex) throw new Error('No salt stored for peer connection');
+
+          // Decrypt the secret nonce using our master password key
+          const decryptedNonce = await decryptWithPassword(data.ciphertext, data.iv, this.password, saltHex);
+          const checkDigest = await sha256Digest(decryptedNonce);
+
+          if (checkDigest === data.digest) {
+            console.log('[Peer] ZK-CRP password match succeeded for:', data.username);
+            proceedToLobbyOrJoin();
+          } else {
+            throw new Error('Hash digest mismatch');
+          }
+        } else {
+          // Public room check
+          proceedToLobbyOrJoin();
+        }
+      } catch (err) {
+        console.error('[Peer] Authentication failed for:', data.username, err);
+        const conn = this.peer.connect(peerId);
+        const rejectAuth = () => {
+          conn.send({ type: 'auth-rejected', reason: 'invalid-password' });
+          setTimeout(() => conn.close(), 500);
+        };
+        if (conn.open) {
+          rejectAuth();
+        } else {
+          conn.on('open', rejectAuth);
+        }
+      }
+      return;
+    }
+
+    // 3. Waiting lobby status (Guest screen notification)
+    if (data.type === 'auth-waiting') {
+      console.log('[Peer] Placed in lobby waiting room. Awaiting host admission...');
+      if (this.onLobbyWaiting) {
+        this.onLobbyWaiting();
+      }
+      return;
+    }
+
+    // 4. Admission approved (Guest receives host public key)
+    if (data.type === 'auth-approved') {
+      console.log('[Peer] Admission approved by Host. Exchanging keys...');
+      const theirPublicKey = await importPublicKey(data.publicKey);
+      this.peerPublicKeys.set(peerId, {
+        key: theirPublicKey,
+        username: data.username,
+      });
+
+      // Derive shared secret
+      const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
+      this.sharedKeys.set(peerId, sharedKey);
+
+      console.log('[Encryption] Shared key derived with Host:', data.username);
+      
+      // Send Guest public key back to complete E2E connection
+      const guestPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+      const conn = this.connections.get(peerId) || this.peer.connect(peerId);
+      const sendKey = () => {
+        conn.send({
+          type: 'key-exchange',
+          publicKey: guestPublicKeyJwk,
+          username: this.username,
+        });
+      };
+
+      if (conn.open) {
+        sendKey();
+      } else {
+        conn.on('open', sendKey);
+      }
+
+      if (this.onEncryptionReady) {
+        this.onEncryptionReady(peerId, data.username);
+      }
+      return;
+    }
+
+    // 5. Auth Rejected
+    if (data.type === 'auth-rejected') {
+      console.error('[Peer] Connection rejected by Host. Reason:', data.reason);
+      if (this.onPeerError) {
+        this.onPeerError({ type: 'auth-rejected', reason: data.reason });
+      }
+      return;
+    }
+
     // Key exchange
     if (data.type === 'key-exchange') {
       const theirPublicKey = await importPublicKey(data.publicKey);
@@ -281,6 +513,51 @@ export class PeerManager {
     if (data.type === 'call-end') {
       if (this.onCallEnd) {
         this.onCallEnd(peerId);
+      }
+      return;
+    }
+
+    // Moderation: Remote Mute
+    if (data.type === 'remote-mute') {
+      console.log('[Moderation] Remote mute command received from Host');
+      if (this.onRemoteMute) {
+        this.onRemoteMute();
+      }
+      return;
+    }
+
+    // Moderation: Remote Camera Off
+    if (data.type === 'remote-cam-off') {
+      console.log('[Moderation] Remote camera-off command received from Host');
+      if (this.onRemoteCamOff) {
+        this.onRemoteCamOff();
+      }
+      return;
+    }
+
+    // Moderation: Kick
+    if (data.type === 'kick') {
+      console.warn('[Moderation] Kicked from room by Host');
+      if (this.onKicked) {
+        this.onKicked();
+      }
+      return;
+    }
+
+    // Collaborative: Hand Raise
+    if (data.type === 'hand-raise') {
+      console.log(`[Interaction] Hand raise update from ${peerId}:`, data.raised);
+      if (this.onHandRaise) {
+        this.onHandRaise(peerId, data.raised);
+      }
+      return;
+    }
+
+    // Collaborative: Live Reactions
+    if (data.type === 'reaction') {
+      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji);
+      if (this.onReaction) {
+        this.onReaction(peerId, data.emoji);
       }
       return;
     }
@@ -519,6 +796,113 @@ export class PeerManager {
       });
     }
     return peers;
+  }
+
+  /**
+   * Remote Moderation & Collaboration Methods
+   */
+  async acceptGuest(peerId, guestUsername) {
+    if (!this.isHost) return;
+    const lobbyItem = this.waitingGuests.get(peerId);
+    if (!lobbyItem) return;
+
+    console.log('[Host] Admitting guest from waiting lobby:', guestUsername);
+    const conn = lobbyItem.conn;
+    this.connections.set(peerId, conn);
+    this.waitingGuests.delete(peerId);
+
+    const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+    conn.send({
+      type: 'auth-approved',
+      publicKey: publicKeyJwk,
+      username: this.username
+    });
+
+    if (this.onPeerConnected) {
+      this.onPeerConnected(peerId);
+    }
+    if (this.onLobbyUpdate) {
+      this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+    }
+  }
+
+  rejectGuest(peerId) {
+    if (!this.isHost) return;
+    const lobbyItem = this.waitingGuests.get(peerId);
+    if (!lobbyItem) return;
+
+    console.log('[Host] Rejecting guest from waiting lobby:', peerId);
+    const conn = lobbyItem.conn;
+    conn.send({ type: 'auth-rejected', reason: 'rejected-by-host' });
+    this.waitingGuests.delete(peerId);
+    setTimeout(() => conn.close(), 500);
+
+    if (this.onLobbyUpdate) {
+      this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+    }
+  }
+
+  kickPeer(peerId) {
+    if (!this.isHost) return;
+    const conn = this.connections.get(peerId);
+    if (conn) {
+      console.log('[Host] Kicking peer:', peerId);
+      conn.send({ type: 'kick' });
+      this.connections.delete(peerId);
+      this.sharedKeys.delete(peerId);
+      this.peerPublicKeys.delete(peerId);
+      this.kickedPeers.add(peerId);
+      setTimeout(() => conn.close(), 500);
+      
+      // Close media calls with kicked peer
+      const call = this.mediaConnections.get(peerId);
+      if (call) {
+        call.close();
+        this.mediaConnections.delete(peerId);
+      }
+
+      if (this.onPeerDisconnected) {
+        this.onPeerDisconnected(peerId);
+      }
+    }
+  }
+
+  remoteMutePeer(peerId) {
+    if (!this.isHost) return;
+    const conn = this.connections.get(peerId);
+    if (conn) {
+      console.log('[Host] Requesting remote mute on peer:', peerId);
+      conn.send({ type: 'remote-mute' });
+    }
+  }
+
+  remoteCameraOffPeer(peerId) {
+    if (!this.isHost) return;
+    const conn = this.connections.get(peerId);
+    if (conn) {
+      console.log('[Host] Requesting remote camera-off on peer:', peerId);
+      conn.send({ type: 'remote-cam-off' });
+    }
+  }
+
+  lockRoom(locked) {
+    if (!this.isHost) return;
+    this.isLocked = locked;
+    console.log('[Host] Room lock state changed:', locked);
+  }
+
+  sendHandRaise(raised) {
+    console.log('[Interaction] Sending hand raise state:', raised);
+    for (const [, conn] of this.connections) {
+      conn.send({ type: 'hand-raise', raised });
+    }
+  }
+
+  sendReaction(emoji) {
+    console.log('[Interaction] Sending emoji reaction:', emoji);
+    for (const [, conn] of this.connections) {
+      conn.send({ type: 'reaction', emoji });
+    }
   }
 
   /**

@@ -8,9 +8,22 @@
 export function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Avoid confusing chars: 0/O, 1/I
   let code = '';
-  const array = crypto.getRandomValues(new Uint8Array(6));
+  try {
+    const cryptoObj = typeof window !== 'undefined' ? (window.crypto || window.msCrypto) : null;
+    if (cryptoObj && cryptoObj.getRandomValues) {
+      const array = cryptoObj.getRandomValues(new Uint8Array(6));
+      for (let i = 0; i < 6; i++) {
+        code += chars[array[i] % chars.length];
+      }
+      return code;
+    }
+  } catch (e) {
+    console.warn('[Utils] Web Crypto not available, falling back to Math.random:', e);
+  }
+
+  // Fallback
   for (let i = 0; i < 6; i++) {
-    code += chars[array[i] % chars.length];
+    code += chars[Math.floor(Math.random() * chars.length)];
   }
   return code;
 }

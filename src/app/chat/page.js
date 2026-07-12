@@ -36,6 +36,13 @@ function ChatHubContent() {
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
 
+  // Private room & lobby configurations
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [roomPassword, setRoomPassword] = useState('');
+  const [requiresApproval, setRequiresApproval] = useState(false);
+  const [joinPassword, setJoinPassword] = useState('');
+  const [joinPrivate, setJoinPrivate] = useState(false);
+
   useEffect(() => {
     const urlAction = searchParams.get('action');
     const urlRoom = searchParams.get('room');
@@ -46,10 +53,6 @@ function ChatHubContent() {
       setAction('create');
       setGeneratedCode(urlRoom || generateRoomCode());
     }
-
-    // Load saved username
-    const savedUsername = localStorage.getItem('sv_username');
-    if (savedUsername) setUsername(savedUsername);
   }, [searchParams]);
 
   const handleCreateRoom = () => {
@@ -57,8 +60,20 @@ function ChatHubContent() {
       setError('Please enter your name');
       return;
     }
+    if (isPrivate && !roomPassword.trim()) {
+      setError('Please enter a room password');
+      return;
+    }
     localStorage.setItem('sv_username', username.trim());
-    router.push(`/chat/${generatedCode}?host=true&user=${encodeURIComponent(username.trim())}`);
+    
+    let url = `/chat/${generatedCode}?host=true&user=${encodeURIComponent(username.trim())}`;
+    if (isPrivate) {
+      url += `&private=true&password=${encodeURIComponent(roomPassword.trim())}`;
+    }
+    if (requiresApproval) {
+      url += `&approval=true`;
+    }
+    router.push(url);
   };
 
   const checkRoomActive = async (targetRoomCode) => {
@@ -73,20 +88,35 @@ function ChatHubContent() {
           if (!resolved) {
             resolved = true;
             tempPeer.destroy();
-            resolve(false);
+            resolve({ active: false });
           }
-        }, 4000); // 4 seconds connection timeout
+        }, 4000);
 
         tempPeer.on('open', () => {
           const conn = tempPeer.connect(`sv_${targetRoomCode}_host`);
           
-          conn.on('open', () => {
+          conn.on('data', (data) => {
             if (!resolved) {
               resolved = true;
               clearTimeout(timeout);
               tempPeer.destroy();
-              resolve(true);
+              if (data.type === 'auth-challenge') {
+                resolve({ active: true, isPrivate: true, salt: data.salt });
+              } else {
+                resolve({ active: true, isPrivate: false });
+              }
             }
+          });
+
+          conn.on('open', () => {
+            setTimeout(() => {
+              if (!resolved) {
+                resolved = true;
+                clearTimeout(timeout);
+                tempPeer.destroy();
+                resolve({ active: true, isPrivate: false });
+              }
+            }, 1000);
           });
           
           conn.on('error', () => {
@@ -94,7 +124,7 @@ function ChatHubContent() {
               resolved = true;
               clearTimeout(timeout);
               tempPeer.destroy();
-              resolve(false);
+              resolve({ active: false });
             }
           });
         });
@@ -104,14 +134,35 @@ function ChatHubContent() {
             resolved = true;
             clearTimeout(timeout);
             tempPeer.destroy();
-            resolve(false);
+            resolve({ active: false });
           }
         });
       } catch (e) {
         console.error('Failed to run pre-flight check:', e);
-        resolve(false);
+        resolve({ active: false });
       }
     });
+  };
+
+  const handleRoomCodeChange = async (e) => {
+    const val = e.target.value.toUpperCase().slice(0, 6);
+    setRoomCode(val);
+    setError('');
+    setJoinPrivate(false);
+
+    if (val.length === 6) {
+      setChecking(true);
+      const res = await checkRoomActive(val);
+      setChecking(false);
+
+      if (res.active) {
+        if (res.isPrivate) {
+          setJoinPrivate(true);
+        }
+      } else {
+        setError('Room not active. Make sure the Host is online.');
+      }
+    }
   };
 
   const handleJoinRoom = async () => {
@@ -127,12 +178,22 @@ function ChatHubContent() {
     setChecking(true);
     setError('');
 
-    const isActive = await checkRoomActive(roomCode.trim().toUpperCase());
+    const res = await checkRoomActive(roomCode.trim().toUpperCase());
     setChecking(false);
 
-    if (isActive) {
-      localStorage.setItem('sv_username', username.trim());
-      router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+    if (res.active) {
+      if (res.isPrivate) {
+        setJoinPrivate(true);
+        if (!joinPassword.trim()) {
+          setError('This room is private. Please enter the password.');
+          return;
+        }
+        localStorage.setItem('sv_username', username.trim());
+        router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}&private=true&password=${encodeURIComponent(joinPassword.trim())}`);
+      } else {
+        localStorage.setItem('sv_username', username.trim());
+        router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+      }
     } else {
       setError('Room not active. Make sure the Host has started the room and is online.');
     }
@@ -259,14 +320,49 @@ function ChatHubContent() {
                 Share this code with the person you want to chat with:
               </p>
 
-              <div className="room-code-display">
+              <div className="room-code-display" style={{ justifyContent: 'center', gap: '16px' }}>
                 <span className="code">{generatedCode}</span>
-                <button className="copy-btn" onClick={copyCode} title="Copy code">
-                  <CopyIcon size={16} />
-                </button>
-                <button className="copy-btn" onClick={regenerateCode} title="New code">
-                  <RefreshIcon size={16} />
-                </button>
+                <div style={{ display: 'flex', gap: '10px', borderLeft: '1px solid var(--border-medium)', paddingLeft: '14px', alignItems: 'center' }}>
+                  <button className="copy-btn" onClick={copyCode} title="Copy code" style={{ opacity: 0.8, cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                    <CopyIcon size={15} />
+                  </button>
+                  <button className="copy-btn" onClick={regenerateCode} title="New code" style={{ opacity: 0.8, cursor: 'pointer', display: 'flex', alignItems: 'center' }}>
+                    <RefreshIcon size={15} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Private Settings Toggle */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', margin: '16px 0', borderTop: '1px solid var(--border-medium)', paddingTop: '16px' }}>
+                <div className={`option-card ${isPrivate ? 'active' : ''}`} onClick={() => { setIsPrivate(!isPrivate); setError(''); }}>
+                  <div className="option-card-header">
+                    <span className="option-card-title">Private Room Mode</span>
+                    <span className="option-switch-pill">{isPrivate ? 'ON' : 'OFF'}</span>
+                  </div>
+                  <p className="option-card-desc">Require guests to authenticate via secure ZK-CRP password verification</p>
+                </div>
+
+                {isPrivate && (
+                  <div className="input-group" style={{ marginTop: '4px', animation: 'slideInDown 0.2s ease-out' }}>
+                    <label htmlFor="room-password-input">Room Password</label>
+                    <input
+                      id="room-password-input"
+                      type="password"
+                      className="input-field"
+                      placeholder="Enter room password..."
+                      value={roomPassword}
+                      onChange={(e) => { setRoomPassword(e.target.value); setError(''); }}
+                    />
+                  </div>
+                )}
+
+                <div className={`option-card ${requiresApproval ? 'active' : ''}`} onClick={() => { setRequiresApproval(!requiresApproval); setError(''); }}>
+                  <div className="option-card-header">
+                    <span className="option-card-title">Require Host Approval</span>
+                    <span className="option-switch-pill">{requiresApproval ? 'ON' : 'OFF'}</span>
+                  </div>
+                  <p className="option-card-desc">Place guests in a lobby waiting room until you manually approve entry</p>
+                </div>
               </div>
 
               <button
@@ -288,15 +384,29 @@ function ChatHubContent() {
                   className="input-field"
                   placeholder="Enter 6-character room code..."
                   value={roomCode}
-                  onChange={(e) => { setRoomCode(e.target.value.toUpperCase()); setError(''); }}
+                  onChange={handleRoomCodeChange}
                   maxLength={6}
                   style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '4px', fontWeight: 800 }}
                 />
               </div>
 
+              {joinPrivate && (
+                <div className="input-group" style={{ marginTop: '12px', animation: 'slideInDown 0.2s ease-out' }}>
+                  <label htmlFor="join-password-input">Room Password</label>
+                  <input
+                    id="join-password-input"
+                    type="password"
+                    className="input-field"
+                    placeholder="Enter password to join..."
+                    value={joinPassword}
+                    onChange={(e) => { setJoinPassword(e.target.value); setError(''); }}
+                  />
+                </div>
+              )}
+
               <button
                 className="btn btn-accent"
-                style={{ width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                style={{ width: '100%', marginTop: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                 onClick={handleJoinRoom}
                 id="join-btn"
                 disabled={checking}

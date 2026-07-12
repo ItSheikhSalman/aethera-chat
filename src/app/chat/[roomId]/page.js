@@ -26,6 +26,7 @@ function ChatRoomContent() {
   const [roomId, setRoomId] = useState('');
   const [username, setUsername] = useState('');
   const [isHost, setIsHost] = useState(false);
+  const [options, setOptions] = useState({});
 
   useEffect(() => {
     const room = params.roomId;
@@ -37,9 +38,14 @@ function ChatRoomContent() {
       return;
     }
 
+    const isPrivate = searchParams.get('private') === 'true';
+    const password = searchParams.get('password') || '';
+    const requiresApproval = searchParams.get('approval') === 'true';
+
     setRoomId(room);
     setUsername(user);
     setIsHost(host);
+    setOptions({ isPrivate, password, requiresApproval });
     setReady(true);
   }, [params, searchParams, router]);
 
@@ -52,5 +58,5 @@ function ChatRoomContent() {
     );
   }
 
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={options} />;
 }

@@ -1930,3 +1930,91 @@ img, video { max-width: 100%; display: block; }
     display: none;
   }
 }
+
+/* Custom Floating Reaction animations */
+@keyframes floatUpAndFade {
+  0% {
+    transform: translateY(0) scale(0.6) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1.2) rotate(-5deg);
+  }
+  50% {
+    transform: translateY(-100px) scale(1.1) rotate(5deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-220px) scale(0.8) rotate(-10deg);
+    opacity: 0;
+  }
+}
+
+@keyframes slideInDown {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* Premium Settings Option Cards */
+.option-card {
+  padding: 12px 14px;
+  background: var(--bg-deep);
+  border: 1px solid var(--border-medium);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all 150ms cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  user-select: none;
+}
+
+.option-card:hover {
+  border-color: var(--border-solid);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.option-card.active {
+  border-color: var(--primary);
+  background: rgba(37, 99, 235, 0.03);
+}
+
+.option-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.option-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.option-switch-pill {
+  font-size: 9px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--border-solid);
+  color: var(--text-secondary);
+}
+
+.option-card.active .option-switch-pill {
+  background: var(--primary);
+  color: white;
+}
+
+.option-card-desc {
+  font-size: 10px;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}

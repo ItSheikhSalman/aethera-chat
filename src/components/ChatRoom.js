@@ -209,10 +209,16 @@ const VideoFeed = ({ stream, className, ...props }) => {
   return <video ref={ref} className={className} autoPlay playsInline {...props} />;
 };
 
-export default function ChatRoom({ roomId, username, isHost }) {
+export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const router = useRouter();
 
   // State
+  const [inLobbyWaiting, setInLobbyWaiting] = useState(false);
+  const [lobbyQueue, setLobbyQueue] = useState([]);
+  const [isLocked, setIsLocked] = useState(false);
+  const [isHandRaised, setIsHandRaised] = useState(false);
+  const [raisedHands, setRaisedHands] = useState({});
+  const [reactionList, setReactionList] = useState([]);
   const [messages, setMessages] = useState(() => {
     if (typeof window !== 'undefined' && roomId) {
       const saved = localStorage.getItem(`aethera_history_${roomId}`);
@@ -457,6 +463,56 @@ export default function ChatRoom({ roomId, username, isHost }) {
       }
     };
 
+    peer.onLobbyWaiting = () => {
+      setInLobbyWaiting(true);
+    };
+
+    peer.onLobbyUpdate = (queue) => {
+      setLobbyQueue(queue);
+    };
+
+    peer.onHandRaise = (peerId, raised) => {
+      setRaisedHands(prev => ({ ...prev, [peerId]: raised }));
+      if (raised) {
+        const peerName = peer.peerPublicKeys.get(peerId)?.username || 'Someone';
+        addToast(`${peerName} raised their hand ✋`, 'info');
+      }
+    };
+
+    peer.onReaction = (peerId, emoji) => {
+      const peerName = peer.peerPublicKeys.get(peerId)?.username || 'Guest';
+      const id = Date.now() + Math.random();
+      setReactionList(prev => [...prev, { id, username: peerName, emoji }]);
+      setTimeout(() => {
+        setReactionList(prev => prev.filter(r => r.id !== id));
+      }, 3000);
+    };
+
+    peer.onRemoteMute = () => {
+      const audioTrack = localStreamRef.current?.getAudioTracks()[0];
+      if (audioTrack) {
+        audioTrack.enabled = false;
+        setIsMuted(true);
+        addToast('Host has muted your microphone', 'warning');
+      }
+    };
+
+    peer.onRemoteCamOff = () => {
+      const videoTrack = localStreamRef.current?.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.enabled = false;
+        setIsCameraOff(true);
+        addToast('Host has turned off your video feed', 'warning');
+      }
+    };
+
+    peer.onKicked = () => {
+      addToast('You have been kicked from this room by the Host', 'error');
+      setTimeout(() => {
+        router.push('/chat');
+      }, 2000);
+    };
+
     // Listen to filter syncing over the PeerJS connection
     const originalHandleData = peer._handleData;
     peer._handleData = async function(peerId, data) {
@@ -468,7 +524,7 @@ export default function ChatRoom({ roomId, username, isHost }) {
     };
 
     // Initialize connection
-    peer.init(roomId, username, isHost).catch(err => {
+    peer.init(roomId, username, isHost, options).catch(err => {
       console.error('Failed to init peer:', err);
       setConnectionStatus('error');
     });
@@ -477,7 +533,7 @@ export default function ChatRoom({ roomId, username, isHost }) {
       peer.destroy();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, username, isHost]);
+  }, [roomId, username, isHost, options]);
 
   // Auto-scroll messages
   useEffect(() => {
@@ -891,6 +947,30 @@ export default function ChatRoom({ roomId, username, isHost }) {
     addSystemMessage('📞 Call ended');
   };
 
+  const toggleHandRaise = () => {
+    const nextState = !isHandRaised;
+    setIsHandRaised(nextState);
+    peerRef.current?.sendHandRaise(nextState);
+    setRaisedHands(prev => ({ ...prev, me: nextState }));
+    addToast(nextState ? 'You raised your hand ✋' : 'You lowered your hand', 'info');
+  };
+
+  const triggerLocalReaction = (emoji) => {
+    peerRef.current?.sendReaction(emoji);
+    const id = Date.now() + Math.random();
+    setReactionList(prev => [...prev, { id, username: username + ' (You)', emoji }]);
+    setTimeout(() => {
+      setReactionList(prev => prev.filter(r => r.id !== id));
+    }, 3000);
+  };
+
+  const toggleRoomLock = () => {
+    const nextState = !isLocked;
+    setIsLocked(nextState);
+    peerRef.current?.lockRoom(nextState);
+    addToast(nextState ? 'Room locked. New entries are blocked.' : 'Room unlocked.', 'info');
+  };
+
   const toggleMic = () => {
     const enabled = peerRef.current?.toggleMic();
     setIsMuted(!enabled);
@@ -1023,8 +1103,38 @@ export default function ChatRoom({ roomId, username, isHost }) {
     );
   };
 
+  if (inLobbyWaiting) {
+    return (
+      <div className="chat-hub" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-deep)', padding: '24px' }}>
+        <div className="bg-gradient" />
+        <div className="chat-hub-container" style={{ maxWidth: '440px', padding: '40px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '20px', textAlign: 'center', background: 'var(--bg-dark)', border: '1px solid var(--border-medium)', borderRadius: 'var(--radius-md)' }}>
+          <div className="spinner" style={{ width: '40px', height: '40px', borderWidth: '3px' }} />
+          <h2 style={{ fontSize: '20px', fontWeight: 700, letterSpacing: '-0.5px', color: 'var(--text-primary)' }}>Waiting for Admission</h2>
+          <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            You've successfully connected to the room.
+            <br />
+            Please wait for the Host (<strong>Admin</strong>) to approve your entry request...
+          </p>
+          <button className="btn btn-secondary btn-sm" onClick={() => router.push('/chat')} style={{ marginTop: '12px' }}>
+            Cancel Request
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
+      {/* Floating Reactions Overlay */}
+      <div className="reactions-overlay" style={{ position: 'fixed', bottom: '120px', right: '40px', pointerEvents: 'none', zIndex: 9999, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        {reactionList.map(reaction => (
+          <div key={reaction.id} className="floating-reaction-item" style={{ display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(0,0,0,0.8)', padding: '6px 12px', borderRadius: '20px', border: '1px solid var(--border-medium)', animation: 'floatUpAndFade 3s ease-out forwards', color: '#fff', fontSize: '13px' }}>
+            <span>{reaction.emoji}</span>
+            <span style={{ fontSize: '10px', opacity: 0.8 }}>{reaction.username}</span>
+          </div>
+        ))}
+      </div>
+
       <div className="chat-container">
         {/* Sidebar */}
         <aside className={`chat-sidebar ${showSidebar ? 'open' : ''}`}>
@@ -1057,6 +1167,18 @@ export default function ChatRoom({ roomId, username, isHost }) {
             <div className="encryption-badge" style={{ marginTop: '8px' }}>
               <LockIcon size={12} /> E2E Encrypted (AES-256)
             </div>
+
+            {isHost && (
+              <div className="room-lock-control" style={{ marginTop: '12px', borderTop: '1px solid var(--border-medium)', paddingTop: '12px' }}>
+                <button
+                  className={`btn btn-sm ${isLocked ? 'btn-danger' : 'btn-secondary'}`}
+                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
+                  onClick={toggleRoomLock}
+                >
+                  <LockIcon size={14} /> {isLocked ? 'Unlock Room' : 'Lock Room'}
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="users-section">
@@ -1071,30 +1193,50 @@ export default function ChatRoom({ roomId, username, isHost }) {
                 <div className="status-dot online" />
               </div>
               <div>
-                <div className="user-name">{username} (You)</div>
+                <div className="user-name" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {username} (You) {raisedHands.me && <span title="Hand Raised">✋</span>}
+                </div>
                 <div className="user-status-text">{isHost ? 'Host' : 'Guest'}</div>
               </div>
             </div>
 
             {peers.map((peer) => (
-              <div key={peer.peerId} className="user-item">
-                <div
-                  className="user-avatar"
-                  style={{ background: getUserColor(peer.username) }}
-                >
-                  {getInitials(peer.username)}
-                  <div className="status-dot online" />
-                </div>
-                <div>
-                  <div className="user-name">{peer.username}</div>
-                  <div className="user-status-text">
-                    {peer.encrypted ? (
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
-                        <LockIcon size={10} /> Encrypted
-                      </span>
-                    ) : 'Connecting...'}
+              <div key={peer.peerId} className="user-item" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <div
+                    className="user-avatar"
+                    style={{ background: getUserColor(peer.username) }}
+                  >
+                    {getInitials(peer.username)}
+                    <div className="status-dot online" />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="user-name" style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {peer.username} {raisedHands[peer.peerId] && <span title="Hand Raised">✋</span>}
+                    </div>
+                    <div className="user-status-text">
+                      {peer.encrypted ? (
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
+                          <LockIcon size={10} /> Encrypted
+                        </span>
+                      ) : 'Connecting...'}
+                    </div>
                   </div>
                 </div>
+
+                {isHost && (
+                  <div className="moderator-actions" style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                    <button className="btn-icon" title="Remote Mute" onClick={() => peerRef.current?.remoteMutePeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                      <MicIcon size={10} />
+                    </button>
+                    <button className="btn-icon" title="Turn Camera Off" onClick={() => peerRef.current?.remoteCameraOffPeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer', color: 'var(--text-secondary)' }}>
+                      <VideoIcon size={10} />
+                    </button>
+                    <button className="btn-icon text-danger" title="Kick Guest" onClick={() => peerRef.current?.kickPeer(peer.peerId)} style={{ width: '22px', height: '22px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-glass)', border: '1px solid var(--border-medium)', borderRadius: '4px', cursor: 'pointer' }}>
+                      <CloseIcon size={10} />
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1114,6 +1256,32 @@ export default function ChatRoom({ roomId, username, isHost }) {
 
         {/* Main Chat */}
         <main className="chat-main">
+          {/* Host Lobby Queue Requests */}
+          {isHost && lobbyQueue.length > 0 && (
+            <div className="lobby-requests-banner" style={{ display: 'flex', flexDirection: 'column', gap: '8px', background: 'rgba(72, 52, 212, 0.15)', border: '1px solid rgba(72, 52, 212, 0.3)', padding: '12px 16px', margin: '16px 24px 0 24px', borderRadius: '8px', zIndex: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--primary-light)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  👥 {lobbyQueue.length} Guest Request{lobbyQueue.length > 1 ? 's' : ''} to Join
+                </span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {lobbyQueue.map(request => (
+                  <div key={request.peerId} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-dark)', padding: '6px 12px', borderRadius: '6px', border: '1px solid var(--border-medium)' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 500, color: 'var(--text-primary)' }}>{request.username || 'Guest'}</span>
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      <button className="btn btn-sm btn-primary" style={{ padding: '2px 8px', fontSize: '11px', borderRadius: '4px' }} onClick={() => peerRef.current?.acceptGuest(request.peerId, request.username)}>
+                        Admit
+                      </button>
+                      <button className="btn btn-sm btn-danger" style={{ padding: '2px 8px', fontSize: '11px', borderRadius: '4px' }} onClick={() => peerRef.current?.rejectGuest(request.peerId)}>
+                        Deny
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Header */}
           <div className="chat-header">
             <div className="chat-header-left">
@@ -1241,6 +1409,17 @@ export default function ChatRoom({ roomId, username, isHost }) {
               </div>
             ) : (
               <div className="input-container" style={{ position: 'relative' }}>
+                {/* Live Reactions Bar */}
+                {isConnected && (
+                  <div className="reactions-quick-bar" style={{ display: 'flex', gap: '8px', padding: '4px 8px', background: 'var(--bg-glass)', borderBottom: '1px solid var(--border-medium)', borderTopLeftRadius: '12px', borderTopRightRadius: '12px', position: 'absolute', top: '-36px', left: '12px', zIndex: 10, backdropFilter: 'blur(10px)', border: '1px solid var(--border-medium)', borderBottom: 'none' }}>
+                    {['👍', '❤️', '😂', '🎉', '😮', '😢'].map(emoji => (
+                      <button key={emoji} onClick={() => triggerLocalReaction(emoji)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px 4px', fontSize: '15px', transition: 'transform 0.1s ease', display: 'flex', alignItems: 'center' }} onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.2)'} onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}>
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <div className="input-actions">
                   <button onClick={() => setShowEmoji(!showEmoji)} title="Emoji">
                     <SmileIcon size={20} />
@@ -1250,6 +1429,9 @@ export default function ChatRoom({ roomId, username, isHost }) {
                   </button>
                   <button onClick={startRecording} title="Record Voice Message">
                     <MicIcon size={20} />
+                  </button>
+                  <button onClick={toggleHandRaise} className={isHandRaised ? 'active' : ''} title={isHandRaised ? 'Lower Hand' : 'Raise Hand'} style={{ color: isHandRaised ? 'var(--accent)' : 'inherit', fontSize: '16px' }}>
+                    ✋
                   </button>
                 </div>
 
