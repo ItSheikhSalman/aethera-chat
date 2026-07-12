@@ -51,6 +51,7 @@ export class PeerManager {
     this.isLocked = false;
     this.waitingGuests = new Map(); // peerId -> { conn, username }
     this.kickedPeers = new Set();
+    this.connectionSalts = new Map(); // peerId -> saltHex for private room auth
 
     // Event callbacks
     this.onPeerOpen = null;
@@ -65,14 +66,21 @@ export class PeerManager {
     this.onCallEnd = null;
     this.onEncryptionReady = null;
     this.onLobbyUpdate = null;
+    this.onLobbyWaiting = null;   // Guest → show "waiting for admission" screen
+    this.onLobbyAdmitted = null;  // Guest → clear waiting screen after host approval
     this.onHandRaise = null;
     this.onReaction = null;
+    this.onRemoteMute = null;
+    this.onRemoteCameraOff = null;
+
+    // Tracking
+    this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
+    this.pendingConns = new Map(); // Unauthenticated incoming connections
   }
 
   /**
    * Initialize peer with room-based ID
-   */
-  async init(roomId, username, isHost, options = {}) {
+   *  async init(roomId, username, isHost, options = {}) {
     this.roomId = roomId;
     this.username = username;
     this.isHost = isHost;
@@ -89,60 +97,87 @@ export class PeerManager {
     // Dynamic import PeerJS (client-side only)
     const { Peer } = await import('peerjs');
 
-    // Create peer with deterministic ID based on room + role
-    const peerId = isHost
-      ? `sv_${roomId}_host`
-      : `sv_${roomId}_guest_${Date.now()}`;
+    // Host: try to reuse session token from localStorage to survive page refresh
+    // This allows the same peer ID to be reclaimed after a brief disconnect
+    let peerId;
+    if (isHost) {
+      const sessionKey = `sv_session_${roomId}`;
+      const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(sessionKey) : null;
+      const now = Date.now();
+      if (cached) {
+        const { id, ts } = JSON.parse(cached);
+        // Reuse session ID if it's less than 5 minutes old
+        if (now - ts < 5 * 60 * 1000) {
+          peerId = id;
+        }
+      }
+      if (!peerId) {
+        peerId = `sv_${roomId}_host`;
+        localStorage.setItem(sessionKey, JSON.stringify({ id: peerId, ts: now }));
+      }
+    } else {
+      peerId = `sv_${roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    }
 
     return new Promise((resolve, reject) => {
-      this.peer = new Peer(peerId, {
-        config: {
-          iceServers: ICE_SERVERS,
-        },
-        debug: 0,
-      });
+      const tryConnect = (id) => {
+        this.peer = new Peer(id, {
+          config: { iceServers: ICE_SERVERS },
+          debug: 0,
+        });
 
-      this.peer.on('open', (id) => {
-        console.log('[Peer] Connected with ID:', id);
-        if (this.onPeerOpen) this.onPeerOpen(id);
+        this.peer.on('open', (openId) => {
+          console.log('[Peer] Connected with ID:', openId);
+          if (this.onPeerOpen) this.onPeerOpen(openId);
 
-        // If guest, connect to host
-        if (!isHost) {
-          this.connectToPeer(`sv_${roomId}_host`);
-        }
-
-        resolve(id);
-      });
-
-      this.peer.on('connection', (conn) => {
-        this._handleIncomingConnection(conn);
-      });
-
-      this.peer.on('call', (call) => {
-        if (this.onCallIncoming) {
-          this.onCallIncoming(call);
-        }
-      });
-
-      this.peer.on('error', (err) => {
-        console.error('[Peer] Error:', err);
-        if (this.onPeerError) this.onPeerError(err);
-        if (err.type === 'unavailable-id' || err.type === 'peer-unavailable') {
-          // Expected when peer not found
-        } else {
-          reject(err);
-        }
-      });
-
-      this.peer.on('disconnected', () => {
-        console.log('[Peer] Disconnected from signaling server');
-        // Try to reconnect
-        setTimeout(() => {
-          if (this.peer && !this.peer.destroyed) {
-            this.peer.reconnect();
+          if (!isHost) {
+            this.connectToPeer(`sv_${roomId}_host`);
           }
-        }, 3000);
-      });
+
+          resolve(openId);
+        });
+
+        this.peer.on('connection', (conn) => {
+          this._handleIncomingConnection(conn);
+        });
+
+        this.peer.on('call', (call) => {
+          if (this.onCallIncoming) this.onCallIncoming(call);
+        });
+
+        this.peer.on('error', (err) => {
+          console.error('[Peer] Error:', err.type, err.message);
+
+          if (err.type === 'unavailable-id' && isHost) {
+            // Host ID is taken — try with a timestamp suffix once
+            console.log('[Peer] Host ID taken, retrying with suffix...');
+            this.peer.destroy();
+            const fallbackId = `sv_${roomId}_host_${Date.now()}`;
+            // Update session cache with fallback
+            if (typeof localStorage !== 'undefined') {
+              localStorage.setItem(`sv_session_${roomId}`, JSON.stringify({ id: fallbackId, ts: Date.now() }));
+            }
+            tryConnect(fallbackId);
+          } else if (err.type === 'peer-unavailable') {
+            // Guest couldn't reach host — notify but don't crash
+            if (this.onPeerError) this.onPeerError(err);
+          } else {
+            if (this.onPeerError) this.onPeerError(err);
+            reject(err);
+          }
+        });
+
+        this.peer.on('disconnected', () => {
+          console.log('[Peer] Disconnected from signaling server, reconnecting...');
+          setTimeout(() => {
+            if (this.peer && !this.peer.destroyed) {
+              this.peer.reconnect();
+            }
+          }, 2000);
+        });
+      };
+
+      tryConnect(peerId);
     });
   }
 
@@ -164,6 +199,8 @@ export class PeerManager {
    * Handle incoming connection
    */
   _handleIncomingConnection(conn) {
+    // Track ALL incoming connections immediately so we can reuse them in auth flow
+    this.pendingConns.set(conn.peer, conn);
     this._setupConnection(conn);
   }
 
@@ -192,13 +229,13 @@ export class PeerManager {
         }
 
         // 3. Unified Authentication Challenge
+        if (!this.connectionSalts) this.connectionSalts = new Map();
         const saltHex = this.isPrivate ? bytesToHex(crypto.getRandomValues(new Uint8Array(16))) : null;
         if (saltHex) {
-          if (!this.connectionSalts) this.connectionSalts = new Map();
           this.connectionSalts.set(conn.peer, saltHex);
         }
 
-        console.log('[Peer] Sending unified auth challenge to guest. isPrivate:', this.isPrivate);
+        console.log('[Peer] Sending auth challenge. isPrivate:', this.isPrivate);
         conn.send({
           type: 'auth-challenge',
           salt: saltHex,
@@ -206,11 +243,15 @@ export class PeerManager {
           requiresApproval: this.requiresApproval
         });
       } else {
-        // Guest connection
-        if (conn.peer === `sv_${this.roomId}_host`) {
-          console.log('[Peer] Connected to Host. Awaiting authentication challenge...');
+        // Guest side: track all connections (host or peer-to-peer)
+        const isHostConn = conn.peer.startsWith(`sv_${this.roomId}_host`);
+        if (isHostConn) {
+          // Store the actual host ID (may differ from standard if host refreshed)
+          this.hostPeerId = conn.peer;
+          this.connections.set(conn.peer, conn);
+          console.log('[Peer] Connected to Host:', conn.peer);
         } else {
-          // Guest-to-Guest connection (mesh network): immediate key exchange
+          // Guest-to-Guest mesh: immediate key exchange
           this.connections.set(conn.peer, conn);
           const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
           conn.send({
@@ -218,32 +259,25 @@ export class PeerManager {
             publicKey: publicKeyJwk,
             username: this.username,
           });
-
-          if (this.onPeerConnected) {
-            this.onPeerConnected(conn.peer);
-          }
         }
       }
     });
 
     conn.on('data', async (data) => {
-      await this._handleData(conn.peer, data);
+      await this._handleData(conn.peer, data, conn);
     });
 
     conn.on('close', () => {
       console.log('[Peer] Connection closed with:', conn.peer);
 
-      // Only notify disconnect if this peer was FULLY authenticated
-      // (completed encryption key exchange). Preflight temp connections
-      // must be silently ignored to avoid false "left the room" messages.
       const wasFullyConnected = this.sharedKeys.has(conn.peer);
 
       this.connections.delete(conn.peer);
       this.sharedKeys.delete(conn.peer);
       this.peerPublicKeys.delete(conn.peer);
+      if (this.pendingConns) this.pendingConns.delete(conn.peer);
 
       if (this.isHost) {
-        // Clean up lobby queue if this was a waiting guest
         if (this.waitingGuests.has(conn.peer)) {
           this.waitingGuests.delete(conn.peer);
           if (this.onLobbyUpdate) {
@@ -252,13 +286,12 @@ export class PeerManager {
         }
       }
 
-      // Only fire the "left the room" event for genuine participants
       if (wasFullyConnected && this.onPeerDisconnected) {
         this.onPeerDisconnected(conn.peer);
       }
 
-      // Guest auto-reconnection if HOST disconnects (only if we were properly connected)
-      if (!this.isHost && wasFullyConnected && conn.peer === `sv_${this.roomId}_host`) {
+      // Guest: try to reconnect to host if we were properly connected before
+      if (!this.isHost && wasFullyConnected && this.hostPeerId && conn.peer === this.hostPeerId) {
         console.log('[Peer] Host disconnected, attempting to reconnect...');
         this._reconnectToHost();
       }
@@ -272,170 +305,138 @@ export class PeerManager {
   /**
    * Handle incoming data
    */
-  async _handleData(peerId, data) {
-    // 1. Unified Challenge from Host
+  async _handleData(peerId, data, conn) {
+    // Get the connection — prefer the passed conn, fallback to tracked ones
+    const getConn = () => conn || this.connections.get(peerId) || (this.pendingConns && this.pendingConns.get(peerId));
+
+    // 1. Auth Challenge from Host → Guest responds
     if (data.type === 'auth-challenge') {
-      console.log('[Peer] Received auth challenge. Generating auth response. isPrivate:', data.isPrivate);
+      console.log('[Peer] Received auth challenge. isPrivate:', data.isPrivate);
       try {
-        const conn = this.connections.get(peerId) || this.peer.connect(peerId);
-        
-        const sendResponse = async () => {
-          if (data.isPrivate) {
-            const secretNonce = crypto.getRandomValues(new Uint8Array(32));
-            const nonceHex = bytesToHex(secretNonce);
-            const digestHex = await sha256Digest(nonceHex);
-            const { ciphertext, iv } = await encryptWithPassword(nonceHex, this.password, data.salt);
+        const c = getConn();
+        if (!c) { console.error('[Peer] No connection to respond to challenge'); return; }
 
-            conn.send({
-              type: 'auth-response',
-              isPrivate: true,
-              ciphertext,
-              iv,
-              digest: digestHex,
-              username: this.username
-            });
-          } else {
-            conn.send({
-              type: 'auth-response',
-              isPrivate: false,
-              username: this.username
-            });
-          }
-        };
+        if (data.isPrivate) {
+          const secretNonce = crypto.getRandomValues(new Uint8Array(32));
+          const nonceHex = bytesToHex(secretNonce);
+          const digestHex = await sha256Digest(nonceHex);
+          const { ciphertext, iv } = await encryptWithPassword(nonceHex, this.password, data.salt);
 
-        if (conn.open) {
-          await sendResponse();
+          c.send({
+            type: 'auth-response',
+            isPrivate: true,
+            ciphertext,
+            iv,
+            digest: digestHex,
+            username: this.username
+          });
         } else {
-          conn.on('open', async () => {
-            await sendResponse();
+          c.send({
+            type: 'auth-response',
+            isPrivate: false,
+            username: this.username
           });
         }
       } catch (err) {
-        console.error('[Peer] Auth response packaging failed:', err);
-        if (this.onPeerError) this.onPeerError({ type: 'auth-failed', message: 'Auth response generation error' });
+        console.error('[Peer] Auth response failed:', err);
       }
       return;
     }
 
-    // 2. Auth Response from Guest (Host-Only check)
+    // 2. Auth Response from Guest → Host verifies and admits/queues
     if (data.type === 'auth-response') {
       if (!this.isHost) return;
-      console.log('[Peer] Processing auth response from:', data.username, 'isPrivate:', data.isPrivate);
-      
-      const proceedToLobbyOrJoin = () => {
-        const conn = this.peer.connect(peerId);
-        const completeAuth = () => {
-          if (this.requiresApproval) {
-            console.log('[Peer] Moving guest to waiting lobby queue:', data.username);
-            this.waitingGuests.set(peerId, { conn, username: data.username });
-            conn.send({ type: 'auth-waiting' });
-            if (this.onLobbyUpdate) {
-              this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
-            }
-          } else {
-            this.acceptGuest(peerId, data.username);
-          }
-        };
+      console.log('[Peer] Auth response from:', data.username);
 
-        if (conn.open) {
-          completeAuth();
+      // CRITICAL: reuse the EXISTING incoming connection — never create a new one
+      const existingConn = (this.pendingConns && this.pendingConns.get(peerId)) || conn;
+      if (!existingConn) {
+        console.error('[Peer] No existing connection found for peer:', peerId);
+        return;
+      }
+
+      const admitOrQueue = async () => {
+        if (this.requiresApproval) {
+          console.log('[Peer] Queuing guest in lobby:', data.username);
+          this.waitingGuests.set(peerId, { conn: existingConn, username: data.username });
+          existingConn.send({ type: 'auth-waiting' });
+          if (this.onLobbyUpdate) {
+            this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+          }
         } else {
-          conn.on('open', completeAuth);
+          // Directly admit to room
+          await this.acceptGuest(peerId, data.username);
         }
       };
 
       try {
         if (data.isPrivate) {
+          if (!this.connectionSalts) throw new Error('No salt map');
           const saltHex = this.connectionSalts.get(peerId);
-          if (!saltHex) throw new Error('No salt stored for peer connection');
+          if (!saltHex) throw new Error('No salt for peer');
 
-          // Decrypt the secret nonce using our master password key
           const decryptedNonce = await decryptWithPassword(data.ciphertext, data.iv, this.password, saltHex);
           const checkDigest = await sha256Digest(decryptedNonce);
 
           if (checkDigest === data.digest) {
-            console.log('[Peer] ZK-CRP password match succeeded for:', data.username);
-            proceedToLobbyOrJoin();
+            console.log('[Peer] Password verified for:', data.username);
+            await admitOrQueue();
           } else {
-            throw new Error('Hash digest mismatch');
+            throw new Error('Password mismatch');
           }
         } else {
-          // Public room check
-          proceedToLobbyOrJoin();
+          await admitOrQueue();
         }
       } catch (err) {
-        console.error('[Peer] Authentication failed for:', data.username, err);
-        const conn = this.peer.connect(peerId);
-        const rejectAuth = () => {
-          conn.send({ type: 'auth-rejected', reason: 'invalid-password' });
-          setTimeout(() => conn.close(), 500);
-        };
-        if (conn.open) {
-          rejectAuth();
-        } else {
-          conn.on('open', rejectAuth);
-        }
+        console.error('[Peer] Auth failed for:', data.username, err.message);
+        existingConn.send({ type: 'auth-rejected', reason: 'invalid-password' });
+        setTimeout(() => existingConn.close(), 500);
       }
       return;
     }
 
-    // 3. Waiting lobby status (Guest screen notification)
+    // 3. Lobby waiting (Guest receives this → show waiting screen)
     if (data.type === 'auth-waiting') {
-      console.log('[Peer] Placed in lobby waiting room. Awaiting host admission...');
-      if (this.onLobbyWaiting) {
-        this.onLobbyWaiting();
-      }
+      console.log('[Peer] In lobby waiting queue...');
+      if (this.onLobbyWaiting) this.onLobbyWaiting();
       return;
     }
 
-    // 4. Admission approved (Guest receives host public key)
+    // 4. Approved by Host (Guest receives host public key)
     if (data.type === 'auth-approved') {
-      console.log('[Peer] Admission approved by Host. Exchanging keys...');
-      const theirPublicKey = await importPublicKey(data.publicKey);
-      this.peerPublicKeys.set(peerId, {
-        key: theirPublicKey,
-        username: data.username,
-      });
+      console.log('[Peer] Approved by Host. Starting key exchange...');
+      try {
+        const theirPublicKey = await importPublicKey(data.publicKey);
+        this.peerPublicKeys.set(peerId, { key: theirPublicKey, username: data.username });
 
-      // Derive shared secret
-      const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-      this.sharedKeys.set(peerId, sharedKey);
+        const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
+        this.sharedKeys.set(peerId, sharedKey);
 
-      console.log('[Encryption] Shared key derived with Host:', data.username);
-      
-      // Send Guest public key back to complete E2E connection
-      const guestPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-      const conn = this.connections.get(peerId) || this.peer.connect(peerId);
-      const sendKey = () => {
-        conn.send({
-          type: 'key-exchange',
-          publicKey: guestPublicKeyJwk,
-          username: this.username,
-        });
-      };
+        // Send our public key back to host
+        const guestPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+        const c = getConn();
+        if (c) {
+          c.send({ type: 'key-exchange', publicKey: guestPublicKeyJwk, username: this.username });
+        }
 
-      if (conn.open) {
-        sendKey();
-      } else {
-        conn.on('open', sendKey);
-      }
+        // CRITICAL: signal the UI to leave the lobby waiting screen
+        if (this.onLobbyAdmitted) this.onLobbyAdmitted();
 
-      if (this.onEncryptionReady) {
-        this.onEncryptionReady(peerId, data.username);
+        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username);
+      } catch (err) {
+        console.error('[Peer] Key exchange after approval failed:', err);
       }
       return;
     }
 
     // 5. Auth Rejected
     if (data.type === 'auth-rejected') {
-      console.error('[Peer] Connection rejected by Host. Reason:', data.reason);
-      if (this.onPeerError) {
-        this.onPeerError({ type: 'auth-rejected', reason: data.reason });
-      }
+      console.error('[Peer] Rejected by Host. Reason:', data.reason);
+      if (this.onPeerError) this.onPeerError({ type: 'auth-rejected', reason: data.reason });
       return;
     }
 
-    // Key exchange
+    // 6. Key Exchange (Host receives from guest after approval, or peer-to-peer)
     if (data.type === 'key-exchange') {
       const theirPublicKey = await importPublicKey(data.publicKey);
       this.peerPublicKeys.set(peerId, {
@@ -443,11 +444,20 @@ export class PeerManager {
         username: data.username,
       });
 
+      // Ensure connection is tracked
+      if (!this.connections.has(peerId)) {
+        const c = getConn();
+        if (c) this.connections.set(peerId, c);
+      }
+
       // Derive shared secret
       const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
       this.sharedKeys.set(peerId, sharedKey);
 
       console.log('[Encryption] Shared key derived with:', data.username);
+      if (this.onPeerConnected) {
+        this.onPeerConnected(peerId);
+      }
       if (this.onEncryptionReady) {
         this.onEncryptionReady(peerId, data.username);
       }
@@ -811,11 +821,17 @@ export class PeerManager {
    */
   async acceptGuest(peerId, guestUsername) {
     if (!this.isHost) return;
-    const lobbyItem = this.waitingGuests.get(peerId);
-    if (!lobbyItem) return;
 
-    console.log('[Host] Admitting guest from waiting lobby:', guestUsername);
-    const conn = lobbyItem.conn;
+    // Get connection from lobby queue OR from pendingConns (direct admit without approval)
+    const lobbyItem = this.waitingGuests.get(peerId);
+    const conn = lobbyItem?.conn || (this.pendingConns && this.pendingConns.get(peerId));
+
+    if (!conn) {
+      console.error('[Host] acceptGuest: no connection found for', peerId);
+      return;
+    }
+
+    console.log('[Host] Admitting guest:', guestUsername || lobbyItem?.username);
     this.connections.set(peerId, conn);
     this.waitingGuests.delete(peerId);
 
@@ -826,9 +842,6 @@ export class PeerManager {
       username: this.username
     });
 
-    if (this.onPeerConnected) {
-      this.onPeerConnected(peerId);
-    }
     if (this.onLobbyUpdate) {
       this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
     }
@@ -918,14 +931,16 @@ export class PeerManager {
    */
   _reconnectToHost() {
     if (this.reconnectTimer) return;
+    // Use the actual host peer ID we connected to (handles fallback IDs after host refresh)
+    const targetId = this.hostPeerId || `sv_${this.roomId}_host`;
     this.reconnectTimer = setInterval(() => {
-      if (this.connections.has(`sv_${this.roomId}_host`)) {
+      if (this.connections.has(targetId)) {
         clearInterval(this.reconnectTimer);
         this.reconnectTimer = null;
         return;
       }
-      console.log('[Peer] Retrying connection to host...');
-      this.connectToPeer(`sv_${this.roomId}_host`);
+      console.log('[Peer] Retrying connection to host:', targetId);
+      this.connectToPeer(targetId);
     }, 3000);
   }
 

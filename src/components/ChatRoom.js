@@ -487,6 +487,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     peer.onLobbyWaiting = () => {
       setInLobbyWaiting(true);
+      addSystemMessage('Waiting for the host to admit you...');
+    };
+
+    // CRITICAL: called when host approves — clears the waiting screen
+    peer.onLobbyAdmitted = () => {
+      setInLobbyWaiting(false);
+      addToast('You have been admitted to the room!', 'success');
     };
 
     peer.onLobbyUpdate = (queue) => {
