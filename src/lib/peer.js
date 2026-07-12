@@ -80,7 +80,8 @@ export class PeerManager {
 
   /**
    * Initialize peer with room-based ID
-   *  async init(roomId, username, isHost, options = {}) {
+   */
+  async init(roomId, username, isHost, options = {}) {
     this.roomId = roomId;
     this.username = username;
     this.isHost = isHost;
