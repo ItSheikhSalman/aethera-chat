@@ -98,27 +98,13 @@ export class PeerManager {
     // Dynamic import PeerJS (client-side only)
     const { Peer } = await import('peerjs');
 
-    // Host: try to reuse session token from localStorage to survive page refresh
-    // This allows the same peer ID to be reclaimed after a brief disconnect
-    let peerId;
-    if (isHost) {
-      const sessionKey = `sv_session_${roomId}`;
-      const cached = typeof localStorage !== 'undefined' ? localStorage.getItem(sessionKey) : null;
-      const now = Date.now();
-      if (cached) {
-        const { id, ts } = JSON.parse(cached);
-        // Reuse session ID if it's less than 5 minutes old
-        if (now - ts < 5 * 60 * 1000) {
-          peerId = id;
-        }
-      }
-      if (!peerId) {
-        peerId = `sv_${roomId}_host`;
-        localStorage.setItem(sessionKey, JSON.stringify({ id: peerId, ts: now }));
-      }
-    } else {
-      peerId = `sv_${roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    }
+    // Host: always use deterministic peer ID so guests can find it
+    const peerId = isHost
+      ? `sv_${roomId}_host`
+      : `sv_${roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+    let retryCount = 0;
+    const maxRetries = 3;
 
     return new Promise((resolve, reject) => {
       const tryConnect = (id) => {
@@ -150,17 +136,19 @@ export class PeerManager {
           console.error('[Peer] Error:', err.type, err.message);
 
           if (err.type === 'unavailable-id' && isHost) {
-            // Host ID is taken — try with a timestamp suffix once
-            console.log('[Peer] Host ID taken, retrying with suffix...');
-            this.peer.destroy();
-            const fallbackId = `sv_${roomId}_host_${Date.now()}`;
-            // Update session cache with fallback
-            if (typeof localStorage !== 'undefined') {
-              localStorage.setItem(`sv_session_${roomId}`, JSON.stringify({ id: fallbackId, ts: Date.now() }));
+            if (retryCount < maxRetries) {
+              retryCount++;
+              console.log(`[Peer] Host ID is busy (unavailable-id). Retrying in 1.5s (Attempt ${retryCount}/${maxRetries})...`);
+              this.peer.destroy();
+              setTimeout(() => {
+                tryConnect(id);
+              }, 1500);
+            } else {
+              console.error('[Peer] Host ID remains unavailable after maximum retries.');
+              if (this.onPeerError) this.onPeerError(err);
+              reject(err);
             }
-            tryConnect(fallbackId);
           } else if (err.type === 'peer-unavailable') {
-            // Guest couldn't reach host — notify but don't crash
             if (this.onPeerError) this.onPeerError(err);
           } else {
             if (this.onPeerError) this.onPeerError(err);
@@ -180,6 +168,7 @@ export class PeerManager {
 
       tryConnect(peerId);
     });
+
   }
 
   /**
