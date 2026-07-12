@@ -1,0 +1,262 @@
+'use client';
+
+import { useState, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { generateRoomCode } from '@/lib/utils';
+import {
+  AetheraLogo,
+  LockIcon,
+  VideoIcon,
+  UsersIcon,
+  CopyIcon,
+  RefreshIcon
+} from '@/components/Icons';
+
+export default function ChatHubPage() {
+  return (
+    <Suspense fallback={
+      <div className="chat-hub">
+        <div className="bg-gradient" />
+        <div className="spinner" />
+      </div>
+    }>
+      <ChatHubContent />
+    </Suspense>
+  );
+}
+
+function ChatHubContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const [action, setAction] = useState('create'); // 'create' | 'join'
+  const [roomCode, setRoomCode] = useState('');
+  const [username, setUsername] = useState('');
+  const [generatedCode, setGeneratedCode] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const urlAction = searchParams.get('action');
+    const urlRoom = searchParams.get('room');
+
+    if (urlAction === 'join') {
+      setAction('join');
+    } else {
+      setAction('create');
+      setGeneratedCode(urlRoom || generateRoomCode());
+    }
+
+    // Load saved username
+    const savedUsername = localStorage.getItem('sv_username');
+    if (savedUsername) setUsername(savedUsername);
+  }, [searchParams]);
+
+  const handleCreateRoom = () => {
+    if (!username.trim()) {
+      setError('Please enter your name');
+      return;
+    }
+    localStorage.setItem('sv_username', username.trim());
+    router.push(`/chat/${generatedCode}?host=true&user=${encodeURIComponent(username.trim())}`);
+  };
+
+  const handleJoinRoom = () => {
+    if (!username.trim()) {
+      setError('Please enter your name');
+      return;
+    }
+    if (!roomCode.trim()) {
+      setError('Please enter the room code');
+      return;
+    }
+    localStorage.setItem('sv_username', username.trim());
+    router.push(`/chat/${roomCode.trim().toUpperCase()}?host=false&user=${encodeURIComponent(username.trim())}`);
+  };
+
+  const regenerateCode = () => {
+    setGeneratedCode(generateRoomCode());
+  };
+
+  const copyCode = () => {
+    navigator.clipboard.writeText(generatedCode);
+  };
+
+  return (
+    <div className="chat-hub">
+      <div className="bg-gradient" />
+
+      <div className="chat-hub-container">
+        {/* Left illustrative column */}
+        <div className="chat-hub-info-panel">
+          <div>
+            <div className="info-panel-header">
+              <AetheraLogo size={20} />
+              <span className="logo-text" style={{ fontSize: '15px', fontWeight: 600 }}>Aethera</span>
+            </div>
+            
+            <h2 className="info-panel-title">
+              Private P2P Connections,
+              <br />
+              Zero Server Logging.
+            </h2>
+            <p className="info-panel-desc">
+              Direct connection between you and your peer. We exchange signaling handshakes but never inspect or store your conversations.
+            </p>
+
+            <div className="encryption-features-list">
+              <div className="encryption-feature-item">
+                <div className="icon">
+                  <LockIcon size={16} />
+                </div>
+                <div>
+                  <div className="title">AES-256-GCM Encryption</div>
+                  <div className="desc">Every packet is encrypted locally using custom keys. Your messages stay encrypted inside the pipeline.</div>
+                </div>
+              </div>
+
+              <div className="encryption-feature-item">
+                <div className="icon">
+                  <VideoIcon size={16} />
+                </div>
+                <div>
+                  <div className="title">WebRTC Call Engines</div>
+                  <div className="desc">Fully integrated audio & video call streaming directly from your browser. Perfect latency-free synchronization.</div>
+                </div>
+              </div>
+
+              <div className="encryption-feature-item">
+                <div className="icon">
+                  <UsersIcon size={16} />
+                </div>
+                <div>
+                  <div className="title">Zero Database Registry</div>
+                  <div className="desc">No registration, no accounts, no password stores. Simply launch a room code and chat freely.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="info-panel-footer">
+            AETHERA PROTOCOL // SECURE NODE v1.0
+          </div>
+        </div>
+
+        {/* Right setup column */}
+        <div className="chat-hub-form-panel">
+          <h1>{action === 'create' ? 'Create a Room' : 'Join a Room'}</h1>
+          <p className="subtitle">
+            {action === 'create'
+              ? 'Start an encrypted conversation and share the code'
+              : 'Enter the room code to join an encrypted chat'}
+          </p>
+
+          {/* Username Input */}
+          <div className="username-setup" style={{ marginBottom: '20px' }}>
+            <div className="input-group">
+              <label htmlFor="username-input">Your Name</label>
+              <input
+                id="username-input"
+                type="text"
+                className="input-field"
+                placeholder="Enter your display name..."
+                value={username}
+                onChange={(e) => { setUsername(e.target.value); setError(''); }}
+                maxLength={20}
+              />
+            </div>
+          </div>
+
+          {/* Action Tabs */}
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
+            <button
+              className={`btn btn-sm ${action === 'create' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              onClick={() => {
+                setAction('create');
+                if (!generatedCode) setGeneratedCode(generateRoomCode());
+                setError('');
+              }}
+            >
+              <VideoIcon size={16} /> Create
+            </button>
+            <button
+              className={`btn btn-sm ${action === 'join' ? 'btn-primary' : 'btn-secondary'}`}
+              style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+              onClick={() => { setAction('join'); setError(''); }}
+            >
+              <UsersIcon size={16} /> Join
+            </button>
+          </div>
+
+          {action === 'create' ? (
+            <>
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
+                Share this code with the person you want to chat with:
+              </p>
+
+              <div className="room-code-display">
+                <span className="code">{generatedCode}</span>
+                <button className="copy-btn" onClick={copyCode} title="Copy code">
+                  <CopyIcon size={16} />
+                </button>
+                <button className="copy-btn" onClick={regenerateCode} title="New code">
+                  <RefreshIcon size={16} />
+                </button>
+              </div>
+
+              <button
+                className="btn btn-primary"
+                style={{ width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                onClick={handleCreateRoom}
+                id="start-room-btn"
+              >
+                <VideoIcon size={18} /> Start Room
+              </button>
+            </>
+          ) : (
+            <>
+              <div className="input-group">
+                <label htmlFor="room-code-input">Room Code</label>
+                <input
+                  id="room-code-input"
+                  type="text"
+                  className="input-field"
+                  placeholder="Enter 6-character room code..."
+                  value={roomCode}
+                  onChange={(e) => { setRoomCode(e.target.value.toUpperCase()); setError(''); }}
+                  maxLength={6}
+                  style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '4px', fontWeight: 800 }}
+                />
+              </div>
+
+              <button
+                className="btn btn-accent"
+                style={{ width: '100%', marginTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
+                onClick={handleJoinRoom}
+                id="join-btn"
+              >
+                <UsersIcon size={18} /> Join Room
+              </button>
+            </>
+          )}
+
+          {error && (
+            <p style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '8px', textAlign: 'center' }}>
+              {error}
+            </p>
+          )}
+
+          <div className="divider">or</div>
+
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ width: '100%' }}
+            onClick={() => router.push('/')}
+          >
+            Back to Home
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,148 @@
+// ============================================================
+// SecureVault Chat — Utility Functions
+// ============================================================
+
+/**
+ * Generate a random room code (6 chars, uppercase alphanumeric)
+ */
+export function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // Avoid confusing chars: 0/O, 1/I
+  let code = '';
+  const array = crypto.getRandomValues(new Uint8Array(6));
+  for (let i = 0; i < 6; i++) {
+    code += chars[array[i] % chars.length];
+  }
+  return code;
+}
+
+/**
+ * Format timestamp for message display
+ */
+export function formatTime(date) {
+  return new Date(date).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+/**
+ * Format date for separator
+ */
+export function formatDate(date) {
+  const d = new Date(date);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(yesterday.getDate() - 1);
+
+  if (d.toDateString() === today.toDateString()) return 'Today';
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday';
+  return d.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+/**
+ * Format file size in human readable format
+ */
+export function formatFileSize(bytes) {
+  if (bytes === 0) return '0 B';
+  const k = 1024;
+  const sizes = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+}
+
+/**
+ * Format call duration
+ */
+export function formatDuration(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+/**
+ * Generate a deterministic color for a username
+ */
+export function getUserColor(username) {
+  const colors = [
+    '#6c5ce7', '#a29bfe', '#00cec9', '#55efc4',
+    '#fdcb6e', '#e17055', '#74b9ff', '#ff7675',
+    '#fd79a8', '#00b894', '#0984e3', '#e84393',
+  ];
+  let hash = 0;
+  for (let i = 0; i < username.length; i++) {
+    hash = username.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  return colors[Math.abs(hash) % colors.length];
+}
+
+/**
+ * Get initials from username
+ */
+export function getInitials(username) {
+  return username
+    .split(' ')
+    .map(n => n[0])
+    .join('')
+    .toUpperCase()
+    .slice(0, 2);
+}
+
+/**
+ * Generate a unique message ID
+ */
+export function generateMessageId() {
+  return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+}
+
+/**
+ * Detect file type from MIME
+ */
+export function getFileCategory(mimeType) {
+  if (!mimeType) return 'document';
+  if (mimeType.startsWith('image/')) return 'image';
+  if (mimeType.startsWith('video/')) return 'video';
+  if (mimeType.startsWith('audio/')) return 'audio';
+  return 'document';
+}
+
+/**
+ * Get file icon emoji based on type
+ */
+export function getFileIcon(mimeType) {
+  const category = getFileCategory(mimeType);
+  const icons = {
+    image: '🖼️',
+    video: '🎬',
+    audio: '🎵',
+    document: '📄',
+  };
+  return icons[category] || '📄';
+}
+
+/**
+ * Debounce function
+ */
+export function debounce(func, wait) {
+  let timeout;
+  return function executedFunction(...args) {
+    const later = () => {
+      clearTimeout(timeout);
+      func(...args);
+    };
+    clearTimeout(timeout);
+    timeout = setTimeout(later, wait);
+  };
+}
+
+/**
+ * Safely parse JSON
+ */
+export function safeJsonParse(str) {
+  try {
+    return JSON.parse(str);
+  } catch {
+    return null;
+  }
+}

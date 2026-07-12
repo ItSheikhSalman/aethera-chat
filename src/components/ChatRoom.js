@@ -1,0 +1,1412 @@
+'use client';
+
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { PeerManager } from '@/lib/peer';
+import { FileReceiver, sendFile } from '@/lib/fileTransfer';
+import {
+  formatTime,
+  formatDuration,
+  formatFileSize,
+  getUserColor,
+  getInitials,
+  generateMessageId,
+  getFileCategory,
+  debounce,
+} from '@/lib/utils';
+import {
+  playMessageSound,
+  playConnectSound,
+  playDisconnectSound,
+  playRingtone,
+  playCallEndSound,
+} from '@/lib/sounds';
+import EmojiPicker from './EmojiPicker';
+import ReportGenerator from './ReportGenerator';
+import {
+  AetheraLogo,
+  LockIcon,
+  ChatIcon,
+  VideoIcon,
+  VideoOffIcon,
+  MicIcon,
+  MicOffIcon,
+  ScreenShareIcon,
+  PhoneIcon,
+  PhoneOffIcon,
+  ClipIcon,
+  SendIcon,
+  MenuIcon,
+  CloseIcon,
+  CopyIcon,
+  UsersIcon,
+  FileIcon,
+  FileImageIcon,
+  FileVideoIcon,
+  DownloadIcon,
+  SmileIcon,
+  ReportIcon,
+  PlayIcon,
+  PauseIcon,
+  SparklesIcon,
+  StopIcon,
+} from './Icons';
+
+// IndexedDB File Storage Helper
+const openDB = () => {
+  return new Promise((resolve, reject) => {
+    if (typeof window === 'undefined') {
+      reject(new Error('Browser only'));
+      return;
+    }
+    const request = indexedDB.open('aethera_files_db', 1);
+    request.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains('files')) {
+        db.createObjectStore('files');
+      }
+    };
+    request.onsuccess = (e) => resolve(e.target.result);
+    request.onerror = (e) => reject(e.target.error);
+  });
+};
+
+const storeFileBlob = async (id, blob) => {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('files', 'readwrite');
+    const store = tx.objectStore('files');
+    store.put(blob, id);
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    console.error('Failed to store blob in IndexedDB:', e);
+  }
+};
+
+const getFileBlob = async (id) => {
+  try {
+    const db = await openDB();
+    const tx = db.transaction('files', 'readonly');
+    const store = tx.objectStore('files');
+    const request = store.get(id);
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (e) {
+    console.error('Failed to retrieve blob from IndexedDB:', e);
+    return null;
+  }
+};
+
+// Custom Voice Message Player Component
+function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    const onTimeUpdate = () => setCurrentTime(audio.currentTime);
+    const onLoadedMetadata = () => setDuration(audio.duration);
+    const onEnded = () => {
+      setIsPlaying(false);
+      setCurrentTime(0);
+    };
+
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('ended', onEnded);
+
+    return () => {
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('ended', onEnded);
+    };
+  }, [audioUrl]);
+
+  const togglePlay = (e) => {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (isPlaying) {
+      audio.pause();
+      setIsPlaying(false);
+    } else {
+      audio.play().catch(err => console.error('Audio play failed:', err));
+      setIsPlaying(true);
+    }
+  };
+
+  const handleProgressClick = (e) => {
+    e.stopPropagation();
+    const audio = audioRef.current;
+    if (!audio || !duration) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    const width = rect.width;
+    const newTime = (clickX / width) * duration;
+    audio.currentTime = newTime;
+    setCurrentTime(newTime);
+  };
+
+  return (
+    <div className="voice-message-player" onClick={(e) => e.stopPropagation()}>
+      <audio ref={audioRef} src={audioUrl} preload="metadata" />
+      
+      <button className="play-pause-btn" onClick={togglePlay}>
+        {isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+      </button>
+
+      <div className="voice-player-info">
+        <div className="progress-slider" onClick={handleProgressClick}>
+          <div 
+            className="progress-fill" 
+            style={{ width: `${duration ? (currentTime / duration) * 100 : 0}%` }}
+          />
+        </div>
+        <div className="voice-meta-row">
+          <span>{formatDuration(Math.round(currentTime))} / {duration ? formatDuration(Math.round(duration)) : '00:00'}</span>
+          <span>{formatFileSize(fileSize)}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Helper component for file icons
+const RenderFileIcon = ({ mimeType, size = 20, className = "" }) => {
+  const category = getFileCategory(mimeType);
+  if (category === 'image') return <FileImageIcon size={size} className={className} />;
+  if (category === 'video') return <FileVideoIcon size={size} className={className} />;
+  return <FileIcon size={size} className={className} />;
+};
+
+const DoubleCheckIcon = ({ size = 16, className = "" }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polyline points="20 6 9 17 4 12"></polyline>
+    <polyline points="22 10 15 17 13 15"></polyline>
+  </svg>
+);
+
+export default function ChatRoom({ roomId, username, isHost }) {
+  const router = useRouter();
+
+  // State
+  const [messages, setMessages] = useState(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const saved = localStorage.getItem(`aethera_history_${roomId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) return parsed;
+        } catch (e) {
+          console.error('Failed to parse initial chat history:', e);
+        }
+      }
+    }
+    return [];
+  });
+  const [inputText, setInputText] = useState('');
+  const [peers, setPeers] = useState([]);
+  const [isConnected, setIsConnected] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState('connecting');
+  const [isTyping, setIsTyping] = useState(false);
+  const [remoteTyping, setRemoteTyping] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [showReport, setShowReport] = useState(false);
+  const [showSidebar, setShowSidebar] = useState(false);
+  const [replyTo, setReplyTo] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [filePreviewUrls, setFilePreviewUrls] = useState([]);
+  const [transferProgress, setTransferProgress] = useState({});
+
+  // Call state
+  const [callState, setCallState] = useState(null); // null | 'video' | 'audio'
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [callDuration, setCallDuration] = useState(0);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isCameraOff, setIsCameraOff] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [activeLayout, setActiveLayout] = useState('speaker'); // 'speaker' | 'grid'
+  const [activeFilter, setActiveFilter] = useState('none'); // 'none' | 'blur' | 'grayscale' | 'sepia' | 'vintage'
+  const [remoteFilter, setRemoteFilter] = useState('none');
+  const [showEffects, setShowEffects] = useState(false);
+
+  // Audio Recording (Voice Notes)
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingTime, setRecordingTime] = useState(0);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const recordingTimerRef = useRef(null);
+
+  // Copy status feedback
+  const [copied, setCopied] = useState(false);
+
+  // Lightbox
+  const [lightboxMedia, setLightboxMedia] = useState(null);
+
+  // Toasts
+  const [toasts, setToasts] = useState([]);
+
+  // Refs
+  const peerRef = useRef(null);
+  const fileReceiverRef = useRef(null);
+  const messagesEndRef = useRef(null);
+  const textareaRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const callTimerRef = useRef(null);
+
+  // Add toast
+  const addToast = useCallback((message, type = 'info') => {
+    const id = Date.now();
+    setToasts(prev => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts(prev => prev.filter(t => t.id !== id));
+    }, 4000);
+  }, []);
+
+  // Add system message
+  const addSystemMessage = useCallback((text) => {
+    setMessages(prev => [...prev, {
+      id: generateMessageId(),
+      type: 'system',
+      text,
+      timestamp: Date.now(),
+    }]);
+  }, []);
+
+  // Initialize peer connection
+  useEffect(() => {
+    const peer = new PeerManager();
+    peerRef.current = peer;
+
+    const fileReceiver = new FileReceiver();
+    fileReceiverRef.current = fileReceiver;
+
+    // Set up event handlers
+    peer.onPeerOpen = () => {
+      setConnectionStatus('waiting');
+      if (isHost) {
+        addSystemMessage('Room created. Waiting for someone to join...');
+      } else {
+        addSystemMessage('Connecting to room...');
+      }
+    };
+
+    peer.onPeerError = (err) => {
+      console.error('Peer error:', err);
+      if (err.type === 'peer-unavailable') {
+        setConnectionStatus('error');
+        addToast('Room not found. The host may not be online.', 'error');
+        addSystemMessage('Could not connect to the room. Make sure the host is online.');
+      }
+    };
+
+    peer.onPeerConnected = (peerId) => {
+      setIsConnected(true);
+      setConnectionStatus('connected');
+      playConnectSound();
+    };
+
+    peer.onEncryptionReady = (peerId, peerUsername) => {
+      setPeers(peer.getConnectedPeers());
+      addSystemMessage(`Security key exchange complete with ${peerUsername}. E2E encryption active.`);
+      addToast(`${peerUsername} joined the room`, 'success');
+      
+      // Send current filter state to ensure synchronization
+      if (activeFilter !== 'none') {
+        peerRef.current?.connections.get(peerId)?.send({
+          type: 'filter-change',
+          filter: activeFilter
+        });
+      }
+    };
+
+    peer.onPeerDisconnected = (peerId) => {
+      const disconnectedPeer = peers.find(p => p.peerId === peerId);
+      setPeers(peer.getConnectedPeers());
+      setIsConnected(peer.getConnectedPeers().length > 0);
+      if (!peer.getConnectedPeers().length) {
+        setConnectionStatus('waiting');
+      }
+      playDisconnectSound();
+      addSystemMessage(`${disconnectedPeer?.username || 'Peer'} disconnected.`);
+      addToast(`${disconnectedPeer?.username || 'Peer'} left the room`, 'warning');
+    };
+
+    peer.onMessage = (peerId, message) => {
+      setMessages(prev => [...prev, {
+        ...message,
+        received: true,
+      }]);
+      playMessageSound();
+    };
+
+    peer.onTyping = (peerId, typing) => {
+      setRemoteTyping(typing);
+    };
+
+    peer.onFileData = (peerId, data) => {
+      const result = fileReceiver.handleData(data);
+      if (result?.type === 'file-progress') {
+        setTransferProgress(prev => ({
+          ...prev,
+          [result.fileId]: result.progress,
+        }));
+      }
+    };
+
+    fileReceiver.onFileComplete = (result) => {
+      // Save received file blob to IndexedDB for persistence on refresh
+      if (result.messageId && result.blob) {
+        storeFileBlob(result.messageId, result.blob);
+      }
+
+      setTransferProgress(prev => {
+        const next = { ...prev };
+        delete next[result.fileId];
+        return next;
+      });
+
+      // Update the message with file data
+      setMessages(prev => prev.map(msg =>
+        msg.id === result.messageId
+          ? {
+              ...msg,
+              fileUrl: result.url,
+              fileName: result.fileName,
+              fileSize: result.fileSize,
+              fileType: result.fileType,
+              fileReady: true,
+            }
+          : msg
+      ));
+    };
+
+    peer.onCallIncoming = (call) => {
+      playRingtone();
+      const callType = call.metadata?.type === 'audio' ? 'audio' : 'video';
+      setIncomingCall({ call, type: callType, from: call.metadata?.username || 'Unknown' });
+    };
+
+    peer.onCallStream = (peerId, remote, local) => {
+      setRemoteStream(remote);
+      setLocalStream(local);
+    };
+
+    peer.onCallEnd = () => {
+      handleCallEnd();
+    };
+
+    // Listen to filter syncing over the PeerJS connection
+    const originalHandleData = peer._handleData;
+    peer._handleData = async function(peerId, data) {
+      if (data.type === 'filter-change') {
+        setRemoteFilter(data.filter);
+        return;
+      }
+      return originalHandleData.call(this, peerId, data);
+    };
+
+    // Initialize connection
+    peer.init(roomId, username, isHost).catch(err => {
+      console.error('Failed to init peer:', err);
+      setConnectionStatus('error');
+    });
+
+    return () => {
+      peer.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, username, isHost]);
+
+  // Auto-scroll messages
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  // Load chat history from localStorage and restore IndexedDB URLs on mount/roomId change
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const saved = localStorage.getItem(`aethera_history_${roomId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) {
+            // Restore object URLs from IndexedDB for any file/audio messages
+            const restoreUrls = async () => {
+              const restored = await Promise.all(parsed.map(async (msg) => {
+                if (msg.fileReady && msg.id) {
+                  const blob = await getFileBlob(msg.id);
+                  if (blob) {
+                    return {
+                      ...msg,
+                      fileUrl: URL.createObjectURL(blob)
+                    };
+                  }
+                }
+                return msg;
+              }));
+              setMessages(restored);
+            };
+            restoreUrls();
+          }
+        } catch (e) {
+          console.error('Failed to load chat history:', e);
+        }
+      }
+    }
+  }, [roomId]);
+
+  // Persist messages in localStorage on every update
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      // Filter out temporary blobs from being saved as string to keep storage clean
+      const cleanedMessages = messages.map(msg => {
+        if (msg.fileUrl && msg.fileUrl.startsWith('blob:')) {
+          return { ...msg, fileUrl: null };
+        }
+        return msg;
+      });
+      localStorage.setItem(`aethera_history_${roomId}`, JSON.stringify(cleanedMessages));
+    }
+  }, [messages, roomId]);
+
+  // Attach streams to video elements
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
+  }, [localStream]);
+
+  useEffect(() => {
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
+    }
+  }, [remoteStream]);
+
+  // Call timer
+  useEffect(() => {
+    if (callState) {
+      setCallDuration(0);
+      callTimerRef.current = setInterval(() => {
+        setCallDuration(prev => prev + 1);
+      }, 1000);
+    } else {
+      if (callTimerRef.current) {
+        clearInterval(callTimerRef.current);
+      }
+    }
+    return () => {
+      if (callTimerRef.current) clearInterval(callTimerRef.current);
+    };
+  }, [callState]);
+
+  // Typing indicator debounce
+  const sendTypingOff = useCallback(
+    debounce(() => {
+      peerRef.current?.sendTyping(false);
+      setIsTyping(false);
+    }, 2000),
+    []
+  );
+
+  // Handle text input
+  const handleInputChange = (e) => {
+    setInputText(e.target.value);
+    if (!isTyping) {
+      setIsTyping(true);
+      peerRef.current?.sendTyping(true);
+    }
+    sendTypingOff();
+
+    // Auto-resize textarea
+    const textarea = e.target;
+    textarea.style.height = 'auto';
+    textarea.style.height = Math.min(textarea.scrollHeight, 100) + 'px';
+  };
+
+  // Sync filter choice to other side
+  const handleFilterChange = (filter) => {
+    setActiveFilter(filter);
+    // Send info over data connection
+    for (const [, conn] of peerRef.current?.connections || []) {
+      conn.send({
+        type: 'filter-change',
+        filter: filter
+      });
+    }
+  };
+
+  // Send message
+  const sendMessage = async () => {
+    const text = inputText.trim();
+    if (!text && selectedFiles.length === 0) return;
+
+    const messageId = generateMessageId();
+    const messageObj = {
+      id: messageId,
+      type: 'text',
+      text,
+      sender: username,
+      color: getUserColor(username),
+      timestamp: Date.now(),
+      replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
+    };
+
+    // Add to local messages
+    setMessages(prev => [...prev, messageObj]);
+
+    // Send via peer
+    await peerRef.current?.sendMessage(messageObj);
+
+    // Handle file attachments
+    if (selectedFiles.length > 0) {
+      for (const file of selectedFiles) {
+        const fileMessageId = generateMessageId();
+        const fileMessage = {
+          id: fileMessageId,
+          type: 'file',
+          text: '',
+          sender: username,
+          color: getUserColor(username),
+          timestamp: Date.now(),
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type,
+          fileUrl: URL.createObjectURL(file),
+          fileReady: true,
+        };
+
+        // Persist file locally in IndexedDB
+        storeFileBlob(fileMessageId, file);
+
+        setMessages(prev => [...prev, fileMessage]);
+
+        // Send file metadata message
+        await peerRef.current?.sendMessage({
+          ...fileMessage,
+          fileUrl: null,
+          fileReady: false,
+        });
+
+        // Send file chunks
+        const conn = peerRef.current?.connections.values().next().value;
+        if (conn) {
+          sendFile(
+            conn,
+            file,
+            (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
+            fileMessageId
+          );
+        }
+      }
+      setSelectedFiles([]);
+      filePreviewUrls.forEach(url => URL.revokeObjectURL(url));
+      setFilePreviewUrls([]);
+    }
+
+    setInputText('');
+    setReplyTo(null);
+    peerRef.current?.sendTyping(false);
+    setIsTyping(false);
+
+    // Reset textarea height
+    if (textareaRef.current) {
+      textareaRef.current.style.height = 'auto';
+    }
+  };
+
+  // Start Audio Note Recording
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunksRef.current = [];
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+
+      mediaRecorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data);
+        }
+      };
+
+      mediaRecorder.onstop = async () => {
+        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const file = new File([audioBlob], `voice-note-${Date.now()}.webm`, { type: 'audio/webm' });
+        
+        // Stop all track media streams to release hardware
+        stream.getTracks().forEach(track => track.stop());
+
+        // Process file transmission E2E encrypted P2P
+        const fileMessageId = generateMessageId();
+        const fileMessage = {
+          id: fileMessageId,
+          type: 'file',
+          text: '',
+          sender: username,
+          color: getUserColor(username),
+          timestamp: Date.now(),
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type,
+          fileUrl: URL.createObjectURL(file),
+          fileReady: true,
+        };
+
+        // Persist voice note locally in IndexedDB
+        storeFileBlob(fileMessageId, file);
+
+        setMessages(prev => [...prev, fileMessage]);
+
+        // Send file metadata
+        await peerRef.current?.sendMessage({
+          ...fileMessage,
+          fileUrl: null,
+          fileReady: false,
+        });
+
+        // Send file chunks
+        const conn = peerRef.current?.connections.values().next().value;
+        if (conn) {
+          sendFile(
+            conn,
+            file,
+            (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
+            fileMessageId
+          );
+        }
+      };
+
+      mediaRecorder.start();
+      setIsRecording(true);
+      setRecordingTime(0);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingTime(prev => prev + 1);
+      }, 1000);
+    } catch (err) {
+      console.error('Audio recording failed:', err);
+      addToast('Microphone access is required for voice messages', 'error');
+    }
+  };
+
+  // Stop Audio Note Recording and Send
+  const stopRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      clearInterval(recordingTimerRef.current);
+    }
+  };
+
+  // Cancel Audio Note Recording
+  const cancelRecording = () => {
+    if (mediaRecorderRef.current && isRecording) {
+      // Clear data handler so it doesn't emit onstop files
+      mediaRecorderRef.current.onstop = () => {
+        // Just release tracks
+        mediaRecorderRef.current.stream.getTracks().forEach(track => track.stop());
+      };
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      clearInterval(recordingTimerRef.current);
+      audioChunksRef.current = [];
+    }
+  };
+
+  // Handle keydown
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  };
+
+  // Handle file selection
+  const handleFileSelect = (e) => {
+    const files = Array.from(e.target.files);
+    if (files.length === 0) return;
+
+    setSelectedFiles(prev => [...prev, ...files]);
+
+    const urls = files.map(f => URL.createObjectURL(f));
+    setFilePreviewUrls(prev => [...prev, ...urls]);
+  };
+
+  const removeSelectedFile = (index) => {
+    setSelectedFiles(prev => prev.filter((_, i) => i !== index));
+    URL.revokeObjectURL(filePreviewUrls[index]);
+    setFilePreviewUrls(prev => prev.filter((_, i) => i !== index));
+  };
+
+  // Call functions
+  const startCall = async (type) => {
+    const peerList = peerRef.current?.getConnectedPeers();
+    if (!peerList?.length) {
+      addToast('No one else is in the room', 'warning');
+      return;
+    }
+
+    try {
+      setCallState(type);
+      const peerId = peerList[0].peerId;
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: type === 'video',
+        audio: true,
+      });
+
+      setLocalStream(stream);
+
+      const call = peerRef.current.peer.call(peerId, stream, {
+        metadata: { type, username },
+      });
+
+      call.on('stream', (remote) => {
+        setRemoteStream(remote);
+        peerRef.current.mediaConnections.set(peerId, call);
+      });
+
+      call.on('close', () => {
+        handleCallEnd();
+      });
+    } catch (err) {
+      console.error('Call failed:', err);
+      addToast('Failed to start call. Check camera/mic permissions.', 'error');
+      setCallState(null);
+    }
+  };
+
+  const answerCall = async () => {
+    if (!incomingCall) return;
+
+    try {
+      setCallState(incomingCall.type);
+      await peerRef.current.answerCall(incomingCall.call, incomingCall.type === 'video');
+      setIncomingCall(null);
+    } catch (err) {
+      console.error('Answer failed:', err);
+      addToast('Failed to answer call', 'error');
+      setCallState(null);
+      setIncomingCall(null);
+    }
+  };
+
+  const rejectCall = () => {
+    if (incomingCall) {
+      incomingCall.call.close();
+      setIncomingCall(null);
+    }
+  };
+
+  const handleCallEnd = () => {
+    peerRef.current?.endCall();
+    setCallState(null);
+    setLocalStream(null);
+    setRemoteStream(null);
+    setIsMuted(false);
+    setIsCameraOff(false);
+    setIsScreenSharing(false);
+    playCallEndSound();
+    addSystemMessage('📞 Call ended');
+  };
+
+  const toggleMic = () => {
+    const enabled = peerRef.current?.toggleMic();
+    setIsMuted(!enabled);
+  };
+
+  const toggleCamera = () => {
+    const enabled = peerRef.current?.toggleCamera();
+    setIsCameraOff(!enabled);
+  };
+
+  const toggleScreenShare = async () => {
+    if (isScreenSharing) {
+      await peerRef.current?.stopScreenShare();
+      setIsScreenSharing(false);
+    } else {
+      try {
+        await peerRef.current?.startScreenShare();
+        setIsScreenSharing(true);
+      } catch (err) {
+        addToast('Screen sharing cancelled', 'info');
+      }
+    }
+  };
+
+  // Copy room code with visual feedback state
+  const copyRoomCode = () => {
+    navigator.clipboard.writeText(roomId);
+    setCopied(true);
+    addToast('Room code copied to clipboard!', 'success');
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  // Render message content
+  const renderMessage = (msg, index) => {
+    if (msg.type === 'system') {
+      return (
+        <div key={msg.id} className="system-message">
+          {msg.text}
+        </div>
+      );
+    }
+
+    const isSent = msg.sender === username;
+
+    return (
+      <div key={msg.id} className={`message-wrapper ${isSent ? 'sent' : 'received'}`}>
+        {!isSent && (
+          <div
+            className="user-avatar"
+            style={{ background: msg.color || getUserColor(msg.sender), width: 32, height: 32, fontSize: '12px' }}
+          >
+            {getInitials(msg.sender)}
+          </div>
+        )}
+
+        <div className="message-bubble" onDoubleClick={() => setReplyTo(msg)}>
+          {!isSent && <div className="message-sender">{msg.sender}</div>}
+
+          {msg.replyTo && (
+            <div className="reply-preview">
+              <span className="reply-name">{msg.replyTo.sender}</span>: {msg.replyTo.text?.slice(0, 60)}
+            </div>
+          )}
+
+          {/* File content / custom audio renderer */}
+          {msg.fileName && (
+            <div className="message-file">
+              {msg.fileReady && msg.fileUrl ? (
+                getFileCategory(msg.fileType) === 'image' ? (
+                  <img
+                    src={msg.fileUrl}
+                    alt={msg.fileName}
+                    onClick={() => setLightboxMedia({ url: msg.fileUrl, type: 'image', name: msg.fileName })}
+                  />
+                ) : getFileCategory(msg.fileType) === 'video' ? (
+                  <video
+                    src={msg.fileUrl}
+                    controls
+                    onClick={() => setLightboxMedia({ url: msg.fileUrl, type: 'video', name: msg.fileName })}
+                  />
+                ) : getFileCategory(msg.fileType) === 'audio' ? (
+                  <VoiceMessagePlayer 
+                    audioUrl={msg.fileUrl} 
+                    fileName={msg.fileName} 
+                    fileSize={msg.fileSize} 
+                  />
+                ) : (
+                  <div className="message-file-doc" onClick={() => {
+                    const a = document.createElement('a');
+                    a.href = msg.fileUrl;
+                    a.download = msg.fileName;
+                    a.click();
+                  }}>
+                    <RenderFileIcon mimeType={msg.fileType} className="file-icon" />
+                    <div className="file-info">
+                      <div className="file-name">{msg.fileName}</div>
+                      <div className="file-size">{formatFileSize(msg.fileSize)}</div>
+                    </div>
+                    <DownloadIcon size={16} />
+                  </div>
+                )
+              ) : (
+                <div className="transfer-progress">
+                  <div className="progress-text">
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <RenderFileIcon mimeType={msg.fileType} size={16} />
+                      {msg.fileName}
+                    </span>
+                    <span>{transferProgress[msg.id] || 0}%</span>
+                  </div>
+                  <div className="progress-bar">
+                    <div
+                      className="progress-fill"
+                      style={{ width: `${transferProgress[msg.id] || 0}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {msg.text && <div className="message-text">{msg.text}</div>}
+
+          <div className="message-meta">
+            <span className="message-time">{formatTime(msg.timestamp)}</span>
+            {isSent && <DoubleCheckIcon size={14} className="message-status-svg" />}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <div className="chat-container">
+        {/* Sidebar */}
+        <aside className={`chat-sidebar ${showSidebar ? 'open' : ''}`}>
+          <div className="sidebar-header">
+            <button className="back-btn" onClick={() => router.push('/')}>
+              Back
+            </button>
+            <button
+              className="btn-icon"
+              style={{ display: 'none' }}
+              onClick={() => setShowSidebar(false)}
+            >
+              <CloseIcon size={20} />
+            </button>
+          </div>
+
+          <div className="room-info">
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <AetheraLogo size={16} /> Aethera Room
+            </h3>
+            
+            {/* Super premium Copy Code block with visible check feedback */}
+            <div className="room-code-badge-container" onClick={copyRoomCode}>
+              <span className="room-id-value">{roomId}</span>
+              <span className="copy-action-text">
+                {copied ? 'Copied ✓' : 'Copy Code'}
+              </span>
+            </div>
+
+            <div className="encryption-badge" style={{ marginTop: '8px' }}>
+              <LockIcon size={12} /> E2E Encrypted (AES-256)
+            </div>
+          </div>
+
+          <div className="users-section">
+            <h4>Online — {peers.length + 1}</h4>
+
+            <div className="user-item">
+              <div
+                className="user-avatar"
+                style={{ background: getUserColor(username) }}
+              >
+                {getInitials(username)}
+                <div className="status-dot online" />
+              </div>
+              <div>
+                <div className="user-name">{username} (You)</div>
+                <div className="user-status-text">{isHost ? 'Host' : 'Guest'}</div>
+              </div>
+            </div>
+
+            {peers.map((peer) => (
+              <div key={peer.peerId} className="user-item">
+                <div
+                  className="user-avatar"
+                  style={{ background: getUserColor(peer.username) }}
+                >
+                  {getInitials(peer.username)}
+                  <div className="status-dot online" />
+                </div>
+                <div>
+                  <div className="user-name">{peer.username}</div>
+                  <div className="user-status-text">
+                    {peer.encrypted ? (
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
+                        <LockIcon size={10} /> Encrypted
+                      </span>
+                    ) : 'Connecting...'}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {isHost && (
+            <div className="sidebar-actions">
+              <button
+                className="btn btn-secondary btn-sm"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', width: '100%' }}
+                onClick={() => setShowReport(true)}
+              >
+                <ReportIcon size={14} /> Generate Report
+              </button>
+            </div>
+          )}
+        </aside>
+
+        {/* Main Chat */}
+        <main className="chat-main">
+          {/* Header */}
+          <div className="chat-header">
+            <div className="chat-header-left">
+              <button
+                className="btn-icon mobile-menu-btn"
+                onClick={() => setShowSidebar(!showSidebar)}
+              >
+                <MenuIcon size={20} />
+              </button>
+              <div className="chat-header-info">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <AetheraLogo size={16} /> Room: {roomId}
+                </h2>
+                <div className={`status ${remoteTyping ? 'typing' : ''}`}>
+                  {remoteTyping
+                    ? 'typing...'
+                    : isConnected
+                    ? `${peers.length + 1} online · Encrypted`
+                    : 'Waiting for connection...'
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div className="chat-header-actions">
+              <button
+                className="btn-icon"
+                onClick={() => startCall('audio')}
+                title="Audio Call"
+              >
+                <PhoneIcon size={18} />
+              </button>
+              <button
+                className="btn-icon"
+                onClick={() => startCall('video')}
+                title="Video Call"
+              >
+                <VideoIcon size={18} />
+              </button>
+              <button
+                className={`btn-icon ${showSidebar ? 'active' : ''}`}
+                onClick={() => setShowSidebar(!showSidebar)}
+                title="Toggle Sidebar"
+              >
+                <UsersIcon size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* Messages */}
+          <div className="messages-area">
+            {messages.length === 0 ? (
+              <div className="empty-state">
+                <div className="empty-icon">
+                  <LockIcon size={48} />
+                </div>
+                <h3>End-to-End Encrypted</h3>
+                <p>
+                  Messages are encrypted with AES-256-GCM. No one — not even the
+                  server — can read your conversations.
+                </p>
+              </div>
+            ) : (
+              messages.map((msg, i) => renderMessage(msg, i))
+            )}
+
+            {remoteTyping && (
+              <div className="typing-indicator">
+                <div className="typing-dots">
+                  <span /><span /><span />
+                </div>
+                typing...
+              </div>
+            )}
+
+            <div ref={messagesEndRef} />
+          </div>
+
+          {/* Input Area */}
+          <div className="message-input-area">
+            {replyTo && (
+              <div className="reply-bar">
+                <div className="reply-info">
+                  Replying to <strong>{replyTo.sender}</strong>: {replyTo.text?.slice(0, 50)}
+                </div>
+                <button className="close-reply" onClick={() => setReplyTo(null)}>
+                  <CloseIcon size={16} />
+                </button>
+              </div>
+            )}
+
+            {selectedFiles.length > 0 && (
+              <div className="file-preview-bar">
+                {selectedFiles.map((file, i) => (
+                  <div key={i} className="file-preview-item">
+                    {file.type.startsWith('image/') ? (
+                      <img src={filePreviewUrls[i]} alt={file.name} />
+                    ) : (
+                      <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        width: '100%', height: '100%', background: 'var(--bg-glass)',
+                      }}>
+                        <RenderFileIcon mimeType={file.type} size={24} />
+                      </div>
+                    )}
+                    <button className="remove-file" onClick={() => removeSelectedFile(i)}>
+                      <CloseIcon size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Audio Recording overlay instead of input field when active */}
+            {isRecording ? (
+              <div className="recording-container">
+                <span className="rec-status-dot" />
+                <span className="recording-timer">Recording: {formatDuration(recordingTime)}</span>
+                <div className="recording-actions">
+                  <button className="btn btn-secondary btn-sm" onClick={cancelRecording}>Cancel</button>
+                  <button className="btn btn-primary btn-sm" style={{ gap: '6px' }} onClick={stopRecording}>
+                    <StopIcon size={12} /> Send Note
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="input-container" style={{ position: 'relative' }}>
+                <div className="input-actions">
+                  <button onClick={() => setShowEmoji(!showEmoji)} title="Emoji">
+                    <SmileIcon size={20} />
+                  </button>
+                  <button onClick={() => fileInputRef.current?.click()} title="Attach File">
+                    <ClipIcon size={20} />
+                  </button>
+                  <button onClick={startRecording} title="Record Voice Message">
+                    <MicIcon size={20} />
+                  </button>
+                </div>
+
+                <textarea
+                  ref={textareaRef}
+                  value={inputText}
+                  onChange={handleInputChange}
+                  onKeyDown={handleKeyDown}
+                  placeholder={isConnected ? 'Type a message...' : 'Waiting for connection...'}
+                  disabled={!isConnected}
+                  rows={1}
+                />
+
+                <button
+                  className="send-btn"
+                  onClick={sendMessage}
+                  disabled={!isConnected || (!inputText.trim() && selectedFiles.length === 0)}
+                  title="Send"
+                >
+                  <SendIcon size={18} />
+                </button>
+
+                {showEmoji && (
+                  <EmojiPicker
+                    onSelect={(emoji) => setInputText(prev => prev + emoji)}
+                    onClose={() => setShowEmoji(false)}
+                  />
+                )}
+              </div>
+            )}
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip"
+              style={{ display: 'none' }}
+              onChange={handleFileSelect}
+            />
+          </div>
+        </main>
+      </div>
+
+      {/* Video Call Overlay */}
+      {callState === 'video' && (
+        <div className="call-overlay">
+          <div className="call-status">
+            <span className="pulse-dot" style={{ width: 8, height: 8, background: '#00b894', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
+            Video Call
+          </div>
+          <div className="call-timer">{formatDuration(callDuration)}</div>
+
+          {/* Dynamic layouts: grid view (equal sizes) vs speaker view */}
+          <div className={`video-container ${activeLayout}-layout`}>
+            <video
+              ref={remoteVideoRef}
+              className={`remote-video filter-${remoteFilter}`}
+              autoPlay
+              playsInline
+            />
+            <video
+              ref={localVideoRef}
+              className={`local-video filter-${activeFilter}`}
+              autoPlay
+              playsInline
+              muted
+            />
+          </div>
+
+          {isScreenSharing && (
+            <div className="screen-share-indicator">
+              <span className="rec-dot" />
+              Screen Sharing
+              <button className="btn btn-sm btn-danger" onClick={toggleScreenShare} style={{ marginLeft: 8 }}>
+                Stop
+              </button>
+            </div>
+          )}
+
+          {/* Advanced Effects & Filters Drawer */}
+          {showEffects && (
+            <div className="effects-drawer">
+              <h5>Video Filters</h5>
+              <div className="filters-grid">
+                {['none', 'blur', 'grayscale', 'sepia', 'vintage'].map((f) => (
+                  <button 
+                    key={f} 
+                    className={`filter-btn ${activeFilter === f ? 'active' : ''}`}
+                    onClick={() => handleFilterChange(f)}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="call-controls">
+            <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
+              {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
+            </button>
+            <button className={`btn-icon ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title="Toggle Camera">
+              {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
+            </button>
+            <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
+              <ScreenShareIcon size={20} />
+            </button>
+            <button className={`btn-icon ${showEffects ? 'active' : ''}`} onClick={() => setShowEffects(!showEffects)} title="Filters / Effects">
+              <SparklesIcon size={20} />
+            </button>
+            <button className="btn-icon" onClick={() => setActiveLayout(activeLayout === 'speaker' ? 'grid' : 'speaker')} title="Toggle Layout">
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="3" width="7" height="7"></rect>
+                <rect x="14" y="3" width="7" height="7"></rect>
+                <rect x="14" y="14" width="7" height="7"></rect>
+                <rect x="3" y="14" width="7" height="7"></rect>
+              </svg>
+            </button>
+            <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
+              <PhoneOffIcon size={22} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Audio Call Overlay */}
+      {callState === 'audio' && (
+        <div className="call-overlay">
+          <div className="audio-call-visual">
+            <div className="call-status">
+              <span className="pulse-dot" style={{ width: 8, height: 8, background: '#00b894', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
+              Audio Call
+            </div>
+
+            <div
+              className="audio-avatar"
+              style={{ background: getUserColor(peers[0]?.username || 'U') }}
+            >
+              {getInitials(peers[0]?.username || 'U')}
+            </div>
+
+            <div className="audio-username">{peers[0]?.username || 'Connecting...'}</div>
+            <div className="call-timer">{formatDuration(callDuration)}</div>
+
+            <div className="audio-wave">
+              <span /><span /><span /><span /><span />
+            </div>
+          </div>
+
+          <audio ref={remoteVideoRef} autoPlay />
+
+          <div className="call-controls">
+            <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title="Toggle Mic">
+              {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
+            </button>
+            <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
+              <PhoneOffIcon size={22} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming Call */}
+      {incomingCall && (
+        <div className="incoming-call">
+          <h4>Incoming {incomingCall.type === 'video' ? 'Video' : 'Audio'} Call</h4>
+          <p>{incomingCall.from} is calling you...</p>
+          <div className="call-actions">
+            <button className="btn btn-accent btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={answerCall}>
+              <PhoneIcon size={14} /> Accept
+            </button>
+            <button className="btn btn-danger btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={rejectCall}>
+              <PhoneOffIcon size={14} /> Decline
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Lightbox */}
+      {lightboxMedia && (
+        <div className="lightbox-overlay" onClick={() => setLightboxMedia(null)}>
+          <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
+            <button className="lightbox-close" onClick={() => setLightboxMedia(null)}>
+              <CloseIcon size={20} />
+            </button>
+            <a className="lightbox-download" href={lightboxMedia.url} download={lightboxMedia.name} title="Download">
+              <DownloadIcon size={20} />
+            </a>
+            {lightboxMedia.type === 'image' ? (
+              <img src={lightboxMedia.url} alt={lightboxMedia.name} />
+            ) : (
+              <video src={lightboxMedia.url} controls autoPlay />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Report Generator */}
+      {showReport && (
+        <ReportGenerator
+          messages={messages}
+          roomId={roomId}
+          username={username}
+          onClose={() => setShowReport(false)}
+        />
+      )}
+
+      {/* Toasts */}
+      <div className="toast-container">
+        {toasts.map((toast) => (
+          <div key={toast.id} className={`toast ${toast.type}`}>
+            {toast.message}
+          </div>
+        ))}
+      </div>
+
+      {/* Connection Status */}
+      {connectionStatus !== 'connected' && (
+        <div className={`connection-status ${connectionStatus}`}>
+          {connectionStatus === 'connecting' && <><div className="spinner spinner-sm" /> Connecting...</>}
+          {connectionStatus === 'waiting' && <><span className="pulse-dot" style={{ width: 8, height: 8, background: '#fdcb6e', borderRadius: '50%', animation: 'pulse 2s infinite' }} /> Waiting for peer...</>}
+          {connectionStatus === 'error' && <>❌ Connection failed</>}
+        </div>
+      )}
+    </>
+  );
+}

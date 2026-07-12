@@ -1,0 +1,534 @@
+// ============================================================
+// SecureVault Chat — PeerJS Connection Manager
+// Handles P2P connections, data channels, and media streams
+// ============================================================
+
+import {
+  generateKeyPair,
+  exportPublicKey,
+  importPublicKey,
+  deriveSharedKey,
+  encryptMessage,
+  decryptMessage,
+} from './encryption';
+
+// ICE Server configuration
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
+];
+
+/**
+ * Create and manage a peer connection
+ */
+export class PeerManager {
+  constructor() {
+    this.peer = null;
+    this.connections = new Map(); // peerId -> DataConnection
+    this.mediaConnections = new Map(); // peerId -> MediaConnection
+    this.keyPair = null;
+    this.sharedKeys = new Map(); // peerId -> CryptoKey
+    this.peerPublicKeys = new Map();
+    this.localStream = null;
+    this.screenStream = null;
+    this.username = '';
+    this.roomId = '';
+    this.isHost = false;
+    this.reconnectTimer = null;
+
+    // Event callbacks
+    this.onPeerOpen = null;
+    this.onPeerError = null;
+    this.onPeerConnected = null;
+    this.onPeerDisconnected = null;
+    this.onMessage = null;
+    this.onFileData = null;
+    this.onTyping = null;
+    this.onCallIncoming = null;
+    this.onCallStream = null;
+    this.onCallEnd = null;
+    this.onEncryptionReady = null;
+  }
+
+  /**
+   * Initialize peer with room-based ID
+   */
+  async init(roomId, username, isHost) {
+    this.roomId = roomId;
+    this.username = username;
+    this.isHost = isHost;
+
+    // Generate encryption key pair
+    this.keyPair = await generateKeyPair();
+
+    // Dynamic import PeerJS (client-side only)
+    const { Peer } = await import('peerjs');
+
+    // Create peer with deterministic ID based on room + role
+    const peerId = isHost
+      ? `sv_${roomId}_host`
+      : `sv_${roomId}_guest_${Date.now()}`;
+
+    return new Promise((resolve, reject) => {
+      this.peer = new Peer(peerId, {
+        config: {
+          iceServers: ICE_SERVERS,
+        },
+        debug: 0,
+      });
+
+      this.peer.on('open', (id) => {
+        console.log('[Peer] Connected with ID:', id);
+        if (this.onPeerOpen) this.onPeerOpen(id);
+
+        // If guest, connect to host
+        if (!isHost) {
+          this.connectToPeer(`sv_${roomId}_host`);
+        }
+
+        resolve(id);
+      });
+
+      this.peer.on('connection', (conn) => {
+        this._handleIncomingConnection(conn);
+      });
+
+      this.peer.on('call', (call) => {
+        if (this.onCallIncoming) {
+          this.onCallIncoming(call);
+        }
+      });
+
+      this.peer.on('error', (err) => {
+        console.error('[Peer] Error:', err);
+        if (this.onPeerError) this.onPeerError(err);
+        if (err.type === 'unavailable-id' || err.type === 'peer-unavailable') {
+          // Expected when peer not found
+        } else {
+          reject(err);
+        }
+      });
+
+      this.peer.on('disconnected', () => {
+        console.log('[Peer] Disconnected from signaling server');
+        // Try to reconnect
+        setTimeout(() => {
+          if (this.peer && !this.peer.destroyed) {
+            this.peer.reconnect();
+          }
+        }, 3000);
+      });
+    });
+  }
+
+  /**
+   * Connect to a remote peer
+   */
+  connectToPeer(remotePeerId) {
+    if (this.connections.has(remotePeerId)) return;
+
+    const conn = this.peer.connect(remotePeerId, {
+      reliable: true,
+      serialization: 'binary',
+    });
+
+    this._setupConnection(conn);
+  }
+
+  /**
+   * Handle incoming connection
+   */
+  _handleIncomingConnection(conn) {
+    this._setupConnection(conn);
+  }
+
+  /**
+   * Set up a data connection with event handlers
+   */
+  _setupConnection(conn) {
+    conn.on('open', async () => {
+      console.log('[Peer] Data connection opened with:', conn.peer);
+      this.connections.set(conn.peer, conn);
+
+      // Exchange public keys for E2E encryption
+      const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+      conn.send({
+        type: 'key-exchange',
+        publicKey: publicKeyJwk,
+        username: this.username,
+      });
+
+      if (this.onPeerConnected) {
+        this.onPeerConnected(conn.peer);
+      }
+    });
+
+    conn.on('data', async (data) => {
+      await this._handleData(conn.peer, data);
+    });
+
+    conn.on('close', () => {
+      console.log('[Peer] Connection closed with:', conn.peer);
+      this.connections.delete(conn.peer);
+      this.sharedKeys.delete(conn.peer);
+      this.peerPublicKeys.delete(conn.peer);
+      if (this.onPeerDisconnected) {
+        this.onPeerDisconnected(conn.peer);
+      }
+
+      // Guest auto-reconnection loop if host goes offline/refreshes
+      if (!this.isHost && conn.peer === `sv_${this.roomId}_host`) {
+        console.log('[Peer] Host disconnected, attempting to reconnect...');
+        this._reconnectToHost();
+      }
+    });
+
+    conn.on('error', (err) => {
+      console.error('[Peer] Connection error:', err);
+    });
+  }
+
+  /**
+   * Handle incoming data
+   */
+  async _handleData(peerId, data) {
+    // Key exchange
+    if (data.type === 'key-exchange') {
+      const theirPublicKey = await importPublicKey(data.publicKey);
+      this.peerPublicKeys.set(peerId, {
+        key: theirPublicKey,
+        username: data.username,
+      });
+
+      // Derive shared secret
+      const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
+      this.sharedKeys.set(peerId, sharedKey);
+
+      console.log('[Encryption] Shared key derived with:', data.username);
+      if (this.onEncryptionReady) {
+        this.onEncryptionReady(peerId, data.username);
+      }
+      return;
+    }
+
+    // Encrypted message
+    if (data.type === 'encrypted-message') {
+      const sharedKey = this.sharedKeys.get(peerId);
+      if (!sharedKey) {
+        console.error('[Encryption] No shared key for peer:', peerId);
+        return;
+      }
+
+      try {
+        const decrypted = await decryptMessage(data.payload, sharedKey);
+        const message = JSON.parse(decrypted);
+        if (this.onMessage) {
+          this.onMessage(peerId, message);
+        }
+      } catch (err) {
+        console.error('[Encryption] Decryption failed:', err);
+      }
+      return;
+    }
+
+    // Typing indicator
+    if (data.type === 'typing') {
+      if (this.onTyping) {
+        this.onTyping(peerId, data.isTyping);
+      }
+      return;
+    }
+
+    // File transfer data
+    if (data.type === 'file-start' || data.type === 'file-chunk' || data.type === 'file-end') {
+      if (this.onFileData) {
+        this.onFileData(peerId, data);
+      }
+      return;
+    }
+
+    // Call signaling
+    if (data.type === 'call-end') {
+      if (this.onCallEnd) {
+        this.onCallEnd(peerId);
+      }
+      return;
+    }
+  }
+
+  /**
+   * Send an encrypted message to all connected peers
+   */
+  async sendMessage(messageObj) {
+    for (const [peerId, conn] of this.connections) {
+      const sharedKey = this.sharedKeys.get(peerId);
+      if (!sharedKey) continue;
+
+      try {
+        const encrypted = await encryptMessage(JSON.stringify(messageObj), sharedKey);
+        conn.send({
+          type: 'encrypted-message',
+          payload: encrypted,
+        });
+      } catch (err) {
+        console.error('[Encryption] Encryption failed:', err);
+      }
+    }
+  }
+
+  /**
+   * Send typing indicator
+   */
+  sendTyping(isTyping) {
+    for (const [, conn] of this.connections) {
+      conn.send({ type: 'typing', isTyping });
+    }
+  }
+
+  /**
+   * Send file data to a peer
+   */
+  sendFileData(fileData) {
+    for (const [, conn] of this.connections) {
+      conn.send(fileData);
+    }
+  }
+
+  /**
+   * Start a video/audio call
+   */
+  async startCall(peerId, videoEnabled = true) {
+    try {
+      this.localStream = await navigator.mediaDevices.getUserMedia({
+        video: videoEnabled,
+        audio: true,
+      });
+
+      const call = this.peer.call(peerId, this.localStream);
+
+      call.on('stream', (remoteStream) => {
+        this.mediaConnections.set(peerId, call);
+        if (this.onCallStream) {
+          this.onCallStream(peerId, remoteStream, this.localStream);
+        }
+      });
+
+      call.on('close', () => {
+        this.mediaConnections.delete(peerId);
+        if (this.onCallEnd) {
+          this.onCallEnd(peerId);
+        }
+      });
+
+      return { localStream: this.localStream, call };
+    } catch (err) {
+      console.error('[Call] Failed to get media:', err);
+      throw err;
+    }
+  }
+
+  /**
+   * Answer an incoming call
+   */
+  async answerCall(call, videoEnabled = true) {
+    try {
+      this.localStream = await navigator.mediaDevices.getUserMedia({
+        video: videoEnabled,
+        audio: true,
+      });
+
+      call.answer(this.localStream);
+
+      call.on('stream', (remoteStream) => {
+        this.mediaConnections.set(call.peer, call);
+        if (this.onCallStream) {
+          this.onCallStream(call.peer, remoteStream, this.localStream);
+        }
+      });
+
+      call.on('close', () => {
+        this.mediaConnections.delete(call.peer);
+        if (this.onCallEnd) {
+          this.onCallEnd(call.peer);
+        }
+      });
+
+      return this.localStream;
+    } catch (err) {
+      console.error('[Call] Failed to answer:', err);
+      throw err;
+    }
+  }
+
+  /**
+   * End a call
+   */
+  endCall() {
+    // Stop local stream tracks
+    if (this.localStream) {
+      this.localStream.getTracks().forEach(track => track.stop());
+      this.localStream = null;
+    }
+
+    // Stop screen share tracks
+    if (this.screenStream) {
+      this.screenStream.getTracks().forEach(track => track.stop());
+      this.screenStream = null;
+    }
+
+    // Close all media connections
+    for (const [peerId, call] of this.mediaConnections) {
+      call.close();
+      // Notify peer
+      const conn = this.connections.get(peerId);
+      if (conn) {
+        conn.send({ type: 'call-end' });
+      }
+    }
+    this.mediaConnections.clear();
+  }
+
+  /**
+   * Toggle microphone
+   */
+  toggleMic() {
+    if (this.localStream) {
+      const audioTrack = this.localStream.getAudioTracks()[0];
+      if (audioTrack) {
+        audioTrack.enabled = !audioTrack.enabled;
+        return audioTrack.enabled;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Toggle camera
+   */
+  toggleCamera() {
+    if (this.localStream) {
+      const videoTrack = this.localStream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.enabled = !videoTrack.enabled;
+        return videoTrack.enabled;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Start screen sharing
+   */
+  async startScreenShare() {
+    try {
+      this.screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+
+      const screenTrack = this.screenStream.getVideoTracks()[0];
+
+      // Replace video track in all media connections
+      for (const [, call] of this.mediaConnections) {
+        const sender = call.peerConnection
+          .getSenders()
+          .find(s => s.track?.kind === 'video');
+        if (sender) {
+          sender.replaceTrack(screenTrack);
+        }
+      }
+
+      // When screen share ends (user clicks "Stop sharing")
+      screenTrack.onended = () => {
+        this.stopScreenShare();
+      };
+
+      return this.screenStream;
+    } catch (err) {
+      console.error('[ScreenShare] Failed:', err);
+      throw err;
+    }
+  }
+
+  /**
+   * Stop screen sharing and restore camera
+   */
+  async stopScreenShare() {
+    if (this.screenStream) {
+      this.screenStream.getTracks().forEach(track => track.stop());
+      this.screenStream = null;
+    }
+
+    // Restore camera track
+    if (this.localStream) {
+      const cameraTrack = this.localStream.getVideoTracks()[0];
+      if (cameraTrack) {
+        for (const [, call] of this.mediaConnections) {
+          const sender = call.peerConnection
+            .getSenders()
+            .find(s => s.track?.kind === 'video');
+          if (sender) {
+            sender.replaceTrack(cameraTrack);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Get connected peer info
+   */
+  getConnectedPeers() {
+    const peers = [];
+    for (const [peerId] of this.connections) {
+      const peerInfo = this.peerPublicKeys.get(peerId);
+      peers.push({
+        peerId,
+        username: peerInfo?.username || 'Unknown',
+        encrypted: this.sharedKeys.has(peerId),
+      });
+    }
+    return peers;
+  }
+
+  /**
+   * Reconnect loop to host
+   */
+  _reconnectToHost() {
+    if (this.reconnectTimer) return;
+    this.reconnectTimer = setInterval(() => {
+      if (this.connections.has(`sv_${this.roomId}_host`)) {
+        clearInterval(this.reconnectTimer);
+        this.reconnectTimer = null;
+        return;
+      }
+      console.log('[Peer] Retrying connection to host...');
+      this.connectToPeer(`sv_${this.roomId}_host`);
+    }, 3000);
+  }
+
+  /**
+   * Destroy the peer and clean up
+   */
+  destroy() {
+    if (this.reconnectTimer) {
+      clearInterval(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.endCall();
+    for (const [, conn] of this.connections) {
+      conn.close();
+    }
+    this.connections.clear();
+    this.sharedKeys.clear();
+    this.peerPublicKeys.clear();
+
+    if (this.peer) {
+      this.peer.destroy();
+      this.peer = null;
+    }
+  }
+}
