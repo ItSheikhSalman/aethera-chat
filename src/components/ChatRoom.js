@@ -1121,6 +1121,30 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }
   };
 
+  const getUserMediaWithFallback = async (constraints) => {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      console.warn("Primary getUserMedia failed, trying fallback:", err.name, err.message);
+
+      // If video was requested, try with audio-only fallback
+      if (constraints.video) {
+        addToast("Camera access failed. Connecting with audio only.", "warning");
+        try {
+          return await navigator.mediaDevices.getUserMedia({
+            video: false,
+            audio: constraints.audio
+          });
+        } catch (audioErr) {
+          console.error("Audio-only fallback also failed:", audioErr);
+        }
+      }
+
+      // Re-throw if everything fails
+      throw err;
+    }
+  };
+
   const startCall = async (type) => {
     const peerList = peerRef.current?.getConnectedPeers();
     if (!peerList?.length) {
@@ -1131,7 +1155,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     try {
       setCallState(type);
 
-      const rawStream = await navigator.mediaDevices.getUserMedia({
+      const rawStream = await getUserMediaWithFallback({
         video: type === 'video' ? {
           facingMode: cameraFacingMode,
           width: { ideal: 1280 },
@@ -1141,7 +1165,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       });
       rawStreamRef.current = rawStream;
 
-      const processedStream = await getProcessedStream(rawStream, type);
+      // Determine the actual type of stream we got (might have fallen back to audio-only)
+      const hasVideo = rawStream.getVideoTracks().length > 0;
+      const actualType = hasVideo ? 'video' : 'audio';
+      if (actualType === 'audio' && type === 'video') {
+        setCallState('audio');
+      }
+
+      const processedStream = await getProcessedStream(rawStream, actualType);
       setLocalStream(processedStream);
       if (peerRef.current) {
         peerRef.current.localStream = processedStream;
@@ -1150,7 +1181,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       // Connect call stream to all peers in the mesh
       peerList.forEach(peerInfo => {
         const call = peerRef.current.peer.call(peerInfo.peerId, processedStream, {
-          metadata: { type, username },
+          metadata: { type: actualType, username },
         });
 
         call.on('stream', (remote) => {
@@ -1177,7 +1208,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     try {
       setCallState(incomingCall.type);
-      const rawStream = await navigator.mediaDevices.getUserMedia({
+      const rawStream = await getUserMediaWithFallback({
         video: incomingCall.type === 'video' ? {
           facingMode: cameraFacingMode,
           width: { ideal: 1280 },
@@ -1187,11 +1218,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       });
       rawStreamRef.current = rawStream;
 
-      const processedStream = await getProcessedStream(rawStream, incomingCall.type);
+      // Determine the actual type of stream we got (might have fallen back to audio-only)
+      const hasVideo = rawStream.getVideoTracks().length > 0;
+      const actualType = hasVideo ? 'video' : 'audio';
+      if (actualType === 'audio' && incomingCall.type === 'video') {
+        setCallState('audio');
+      }
+
+      const processedStream = await getProcessedStream(rawStream, actualType);
       setLocalStream(processedStream);
       if (peerRef.current) {
         peerRef.current.localStream = processedStream;
       }
+
 
       incomingCall.call.answer(processedStream);
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { generateRoomCode } from '@/lib/utils';
 import {
@@ -29,6 +29,33 @@ export default function ChatHubPage() {
 function ChatHubContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  const preflightPeerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (preflightPeerRef.current) {
+        preflightPeerRef.current.destroy();
+      }
+    };
+  }, []);
+
+  const getPreflightPeer = async () => {
+    if (preflightPeerRef.current && !preflightPeerRef.current.destroyed && preflightPeerRef.current.open) {
+      return preflightPeerRef.current;
+    }
+    const { default: Peer } = await import('peerjs');
+    return new Promise((resolve) => {
+      const peer = new Peer();
+      preflightPeerRef.current = peer;
+      peer.on('open', () => resolve(peer));
+      peer.on('error', (err) => {
+        console.error('[Preflight Peer] error:', err);
+        resolve(peer);
+      });
+    });
+  };
+
 
   const [action, setAction] = useState('create'); // 'create' | 'join'
   const [roomCode, setRoomCode] = useState('');
@@ -109,61 +136,59 @@ function ChatHubContent() {
   const checkRoomActive = async (targetRoomCode) => {
     return new Promise(async (resolve) => {
       try {
-        const { default: Peer } = await import('peerjs');
-        const tempPeer = new Peer();
-        
+        const peer = await getPreflightPeer();
+        if (!peer || peer.destroyed) {
+          resolve({ active: false });
+          return;
+        }
+
         let resolved = false;
-        
-        // 2.5s timeout — fast enough to feel instant, enough for slow connections
+
         const timeout = setTimeout(() => {
           if (!resolved) {
             resolved = true;
-            tempPeer.destroy();
             resolve({ active: false });
           }
-        }, 2500);
+        }, 1800);
 
         const doResolve = (result) => {
           if (!resolved) {
             resolved = true;
             clearTimeout(timeout);
-            tempPeer.destroy();
             resolve(result);
           }
         };
 
-        tempPeer.on('open', () => {
-          const conn = tempPeer.connect(`sv_${targetRoomCode}_host`, {
-            reliable: true,
-            serialization: 'binary',
-          });
-          
-          conn.on('data', (data) => {
-            if (data.type === 'auth-challenge') {
-              doResolve({ active: true, isPrivate: data.isPrivate || false, salt: data.salt });
-            } else if (data.type === 'auth-rejected') {
-              if (data.reason === 'room-locked') {
-                doResolve({ active: true, isLocked: true, isPrivate: false });
-              } else if (data.reason === 'kicked') {
-                doResolve({ active: false, kicked: true });
-              } else {
-                doResolve({ active: true, isPrivate: false });
-              }
+        const conn = peer.connect(`sv_${targetRoomCode}_host`, {
+          reliable: true,
+          serialization: 'binary',
+        });
+
+        conn.on('open', () => {
+          // connection opened, wait for host to challenge
+        });
+
+        conn.on('data', (data) => {
+          if (data.type === 'auth-challenge') {
+            doResolve({ active: true, isPrivate: data.isPrivate || false, salt: data.salt });
+            conn.close();
+          } else if (data.type === 'auth-rejected') {
+            if (data.reason === 'room-locked') {
+              doResolve({ active: true, isLocked: true, isPrivate: false });
+            } else if (data.reason === 'kicked') {
+              doResolve({ active: false, kicked: true });
             } else {
               doResolve({ active: true, isPrivate: false });
             }
-          });
-
-          conn.on('error', () => doResolve({ active: false }));
+            conn.close();
+          } else {
+            doResolve({ active: true, isPrivate: false });
+            conn.close();
+          }
         });
 
-        tempPeer.on('error', (err) => {
-          // peer-unavailable means host is not online — resolve immediately
-          if (err.type === 'peer-unavailable') {
-            doResolve({ active: false });
-          } else {
-            doResolve({ active: false });
-          }
+        conn.on('error', () => {
+          doResolve({ active: false });
         });
       } catch (e) {
         console.error('Failed to run pre-flight check:', e);
@@ -171,6 +196,7 @@ function ChatHubContent() {
       }
     });
   };
+
 
   const handleRoomCodeChange = async (e) => {
     const val = e.target.value.toUpperCase().slice(0, 6);
