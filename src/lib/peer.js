@@ -428,6 +428,26 @@ export class PeerManager {
 
     // 6. Key Exchange (Host receives from guest after approval, or peer-to-peer)
     if (data.type === 'key-exchange') {
+      if (data.username === this.username) {
+        console.warn('[Peer] Detected self-connection, closing:', peerId);
+        const c = getConn();
+        if (c) c.close();
+        this.connections.delete(peerId);
+        return;
+      }
+
+      // Close any older stale connection for this same user
+      for (const [existingId, info] of this.peerPublicKeys.entries()) {
+        if (existingId !== peerId && info.username === data.username) {
+          console.log('[Peer] Closing duplicate/stale connection for:', data.username);
+          const oldConn = this.connections.get(existingId);
+          if (oldConn) oldConn.close();
+          this.connections.delete(existingId);
+          this.sharedKeys.delete(existingId);
+          this.peerPublicKeys.delete(existingId);
+        }
+      }
+
       const theirPublicKey = await importPublicKey(data.publicKey);
       this.peerPublicKeys.set(peerId, {
         key: theirPublicKey,
@@ -452,12 +472,17 @@ export class PeerManager {
         this.onEncryptionReady(peerId, data.username);
       }
 
-      // Host acts as coordinator: introduce new guest to existing guests
+      // Host acts as coordinator: introduce new guest to existing guests (excluding self and same user)
       if (this.isHost) {
-        const otherPeerIds = Array.from(this.connections.keys()).filter(id => id !== peerId);
+        const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
+          if (id === peerId) return false;
+          const pInfo = this.peerPublicKeys.get(id);
+          if (!pInfo || pInfo.username === data.username || pInfo.username === this.username) return false;
+          return true;
+        });
         if (otherPeerIds.length > 0) {
           const conn = this.connections.get(peerId);
-          if (conn) {
+          if (conn && conn.open) {
             console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
             conn.send({
               type: 'peer-list',
@@ -473,7 +498,7 @@ export class PeerManager {
     if (data.type === 'peer-list') {
       console.log('[Peer] Received peer list from host:', data.peers);
       data.peers.forEach(id => {
-        if (id !== this.peer.id && !this.connections.has(id)) {
+        if (id !== this.peer?.id && !this.connections.has(id)) {
           console.log('[Peer] Connecting to mesh peer:', id);
           this.connectToPeer(id);
         }
@@ -584,6 +609,10 @@ export class PeerManager {
    */
   async sendMessage(messageObj) {
     for (const [peerId, conn] of this.connections) {
+      if (!conn || !conn.open) continue;
+      const peerInfo = this.peerPublicKeys.get(peerId);
+      if (peerInfo?.username === this.username) continue;
+
       const sharedKey = this.sharedKeys.get(peerId);
       if (!sharedKey) continue;
 
@@ -812,19 +841,22 @@ export class PeerManager {
   }
 
   /**
-   * Get connected peer info
+   * Get connected peer info (deduplicated by username, excluding self)
    */
   getConnectedPeers() {
-    const peers = [];
-    for (const [peerId] of this.connections) {
+    const peersMap = new Map();
+    for (const [peerId, conn] of this.connections) {
+      if (conn && conn.open === false) continue;
       const peerInfo = this.peerPublicKeys.get(peerId);
-      peers.push({
+      const uname = peerInfo?.username;
+      if (!uname || uname === this.username) continue;
+      peersMap.set(uname, {
         peerId,
-        username: peerInfo?.username || 'Unknown',
+        username: uname,
         encrypted: this.sharedKeys.has(peerId),
       });
     }
-    return peers;
+    return Array.from(peersMap.values());
   }
 
   /**
@@ -832,6 +864,20 @@ export class PeerManager {
    */
   async acceptGuest(peerId, guestUsername) {
     if (!this.isHost) return;
+
+    // Clean up any old duplicate connection from the same guest
+    if (guestUsername) {
+      for (const [existingId, info] of this.peerPublicKeys.entries()) {
+        if (existingId !== peerId && info.username === guestUsername) {
+          console.log('[Host] Closing stale connection for guest:', guestUsername);
+          const oldConn = this.connections.get(existingId);
+          if (oldConn) oldConn.close();
+          this.connections.delete(existingId);
+          this.sharedKeys.delete(existingId);
+          this.peerPublicKeys.delete(existingId);
+        }
+      }
+    }
 
     // Get connection from lobby queue OR from pendingConns (direct admit without approval)
     const lobbyItem = this.waitingGuests.get(peerId);
