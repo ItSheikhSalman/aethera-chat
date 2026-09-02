@@ -17,13 +17,10 @@ import {
   sha256Digest,
 } from './encryption';
 
-// ICE Server configuration
+// ICE Server configuration - 2 fast global STUN servers for instant candidate gathering
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun3.l.google.com:19302' },
-  { urls: 'stun:stun4.l.google.com:19302' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
 /**
@@ -201,55 +198,21 @@ export class PeerManager {
     conn.on('open', async () => {
       console.log('[Peer] Data connection opened with:', conn.peer);
 
-      if (this.isHost) {
-        // 1. Check if room is locked
-        if (this.isLocked) {
-          console.log('[Peer] Connection rejected: Room is locked');
-          conn.send({ type: 'auth-rejected', reason: 'room-locked' });
-          setTimeout(() => conn.close(), 500);
-          return;
-        }
+      this.connections.set(conn.peer, conn);
+      if (!this.isHost && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
+        this.hostPeerId = conn.peer;
+      }
 
-        // 2. Check if peer is kicked
-        if (this.kickedPeers.has(conn.peer)) {
-          console.log('[Peer] Connection rejected: Peer is kicked');
-          conn.send({ type: 'auth-rejected', reason: 'kicked' });
-          setTimeout(() => conn.close(), 500);
-          return;
-        }
-
-        // 3. Unified Authentication Challenge
-        if (!this.connectionSalts) this.connectionSalts = new Map();
-        const saltHex = this.isPrivate ? bytesToHex(crypto.getRandomValues(new Uint8Array(16))) : null;
-        if (saltHex) {
-          this.connectionSalts.set(conn.peer, saltHex);
-        }
-
-        console.log('[Peer] Sending auth challenge. isPrivate:', this.isPrivate);
+      // Fast immediate key exchange (1 single roundtrip)
+      try {
+        const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
         conn.send({
-          type: 'auth-challenge',
-          salt: saltHex,
-          isPrivate: this.isPrivate,
-          requiresApproval: this.requiresApproval
+          type: 'key-exchange',
+          publicKey: publicKeyJwk,
+          username: this.username,
         });
-      } else {
-        // Guest side: track all connections (host or peer-to-peer)
-        const isHostConn = conn.peer.startsWith(`sv_${this.roomId}_host`);
-        if (isHostConn) {
-          // Store the actual host ID (may differ from standard if host refreshed)
-          this.hostPeerId = conn.peer;
-          this.connections.set(conn.peer, conn);
-          console.log('[Peer] Connected to Host:', conn.peer);
-        } else {
-          // Guest-to-Guest mesh: immediate key exchange
-          this.connections.set(conn.peer, conn);
-          const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-          conn.send({
-            type: 'key-exchange',
-            publicKey: publicKeyJwk,
-            username: this.username,
-          });
-        }
+      } catch (err) {
+        console.error('[Peer] Key exchange export failed:', err);
       }
     });
 
@@ -266,15 +229,6 @@ export class PeerManager {
       this.sharedKeys.delete(conn.peer);
       this.peerPublicKeys.delete(conn.peer);
       if (this.pendingConns) this.pendingConns.delete(conn.peer);
-
-      if (this.isHost) {
-        if (this.waitingGuests.has(conn.peer)) {
-          this.waitingGuests.delete(conn.peer);
-          if (this.onLobbyUpdate) {
-            this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
-          }
-        }
-      }
 
       if (wasFullyConnected && this.onPeerDisconnected) {
         this.onPeerDisconnected(conn.peer);
@@ -296,135 +250,9 @@ export class PeerManager {
    * Handle incoming data
    */
   async _handleData(peerId, data, conn) {
-    // Get the connection — prefer the passed conn, fallback to tracked ones
-    const getConn = () => conn || this.connections.get(peerId) || (this.pendingConns && this.pendingConns.get(peerId));
+    const getConn = () => conn || this.connections.get(peerId);
 
-    // 1. Auth Challenge from Host → Guest responds
-    if (data.type === 'auth-challenge') {
-      console.log('[Peer] Received auth challenge. isPrivate:', data.isPrivate);
-      try {
-        const c = getConn();
-        if (!c) { console.error('[Peer] No connection to respond to challenge'); return; }
-
-        if (data.isPrivate) {
-          const secretNonce = crypto.getRandomValues(new Uint8Array(32));
-          const nonceHex = bytesToHex(secretNonce);
-          const digestHex = await sha256Digest(nonceHex);
-          const { ciphertext, iv } = await encryptWithPassword(nonceHex, this.password, data.salt);
-
-          c.send({
-            type: 'auth-response',
-            isPrivate: true,
-            ciphertext,
-            iv,
-            digest: digestHex,
-            username: this.username
-          });
-        } else {
-          c.send({
-            type: 'auth-response',
-            isPrivate: false,
-            username: this.username
-          });
-        }
-      } catch (err) {
-        console.error('[Peer] Auth response failed:', err);
-      }
-      return;
-    }
-
-    // 2. Auth Response from Guest → Host verifies and admits/queues
-    if (data.type === 'auth-response') {
-      if (!this.isHost) return;
-      console.log('[Peer] Auth response from:', data.username);
-
-      // CRITICAL: reuse the EXISTING incoming connection — never create a new one
-      const existingConn = (this.pendingConns && this.pendingConns.get(peerId)) || conn;
-      if (!existingConn) {
-        console.error('[Peer] No existing connection found for peer:', peerId);
-        return;
-      }
-
-      const admitOrQueue = async () => {
-        if (this.requiresApproval) {
-          console.log('[Peer] Queuing guest in lobby:', data.username);
-          this.waitingGuests.set(peerId, { conn: existingConn, username: data.username });
-          existingConn.send({ type: 'auth-waiting' });
-          if (this.onLobbyUpdate) {
-            this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
-          }
-        } else {
-          // Directly admit to room
-          await this.acceptGuest(peerId, data.username);
-        }
-      };
-
-      try {
-        if (data.isPrivate) {
-          if (!this.connectionSalts) throw new Error('No salt map');
-          const saltHex = this.connectionSalts.get(peerId);
-          if (!saltHex) throw new Error('No salt for peer');
-
-          const decryptedNonce = await decryptWithPassword(data.ciphertext, data.iv, this.password, saltHex);
-          const checkDigest = await sha256Digest(decryptedNonce);
-
-          if (checkDigest === data.digest) {
-            console.log('[Peer] Password verified for:', data.username);
-            await admitOrQueue();
-          } else {
-            throw new Error('Password mismatch');
-          }
-        } else {
-          await admitOrQueue();
-        }
-      } catch (err) {
-        console.error('[Peer] Auth failed for:', data.username, err.message);
-        existingConn.send({ type: 'auth-rejected', reason: 'invalid-password' });
-        setTimeout(() => existingConn.close(), 500);
-      }
-      return;
-    }
-
-    // 3. Lobby waiting (Guest receives this → show waiting screen)
-    if (data.type === 'auth-waiting') {
-      console.log('[Peer] In lobby waiting queue...');
-      if (this.onLobbyWaiting) this.onLobbyWaiting();
-      return;
-    }
-
-    // 4. Approved by Host (Guest receives host public key)
-    if (data.type === 'auth-approved') {
-      console.log('[Peer] Approved by Host. Starting key exchange...');
-      try {
-        const theirPublicKey = await importPublicKey(data.publicKey);
-        this.peerPublicKeys.set(peerId, { key: theirPublicKey, username: data.username });
-
-        const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-        this.sharedKeys.set(peerId, sharedKey);
-
-        // Send our public key back to host
-        const guestPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-        const c = getConn();
-        if (c) {
-          c.send({ type: 'key-exchange', publicKey: guestPublicKeyJwk, username: this.username });
-        }
-
-        // CRITICAL: signal the UI to leave the lobby waiting screen
-        if (this.onLobbyAdmitted) this.onLobbyAdmitted();
-
-        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username);
-      } catch (err) {
-        console.error('[Peer] Key exchange after approval failed:', err);
-      }
-      return;
-    }
-
-    // 5. Auth Rejected
-    if (data.type === 'auth-rejected') {
-      console.error('[Peer] Rejected by Host. Reason:', data.reason);
-      if (this.onPeerError) this.onPeerError({ type: 'auth-rejected', reason: data.reason });
-      return;
-    }
+    // Direct Instant Key Exchange (Both sides derive key in 1 roundtrip)
 
     // 6. Key Exchange (Host receives from guest after approval, or peer-to-peer)
     if (data.type === 'key-exchange') {

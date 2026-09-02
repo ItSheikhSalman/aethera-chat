@@ -29,38 +29,11 @@ function HomeContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const preflightPeerRef = useRef(null);
-
-  useEffect(() => {
-    return () => {
-      if (preflightPeerRef.current) {
-        preflightPeerRef.current.destroy();
-      }
-    };
-  }, []);
-
-  const getPreflightPeer = async () => {
-    if (preflightPeerRef.current && !preflightPeerRef.current.destroyed && preflightPeerRef.current.open) {
-      return preflightPeerRef.current;
-    }
-    const { default: Peer } = await import('peerjs');
-    return new Promise((resolve) => {
-      const peer = new Peer();
-      preflightPeerRef.current = peer;
-      peer.on('open', () => resolve(peer));
-      peer.on('error', (err) => {
-        console.error('[Preflight Peer] error:', err);
-        resolve(peer);
-      });
-    });
-  };
-
   const [action, setAction] = useState('create');
   const [roomCode, setRoomCode] = useState('');
   const [username, setUsername] = useState('');
   const [generatedCode, setGeneratedCode] = useState(() => generateRoomCode());
   const [error, setError] = useState('');
-  const [checking, setChecking] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
 
   // Prefetch route so navigation is instant
@@ -70,29 +43,16 @@ function HomeContent() {
     }
   }, [generatedCode, router]);
 
-  const roomCheckCache = { code: null, result: null };
-
   useEffect(() => {
     const urlAction = searchParams.get('action');
     const urlRoom = searchParams.get('room');
     const savedName = typeof localStorage !== 'undefined' ? localStorage.getItem('sv_username') : '';
     if (savedName && !username) setUsername(savedName);
 
-    if (urlAction === 'join') {
+    if (urlAction === 'join' || urlRoom) {
       setAction('join');
       if (urlRoom && urlRoom.length === 6) {
-        const code = urlRoom.toUpperCase();
-        setRoomCode(code);
-        setChecking(true);
-        checkRoomActive(code).then(res => {
-          setChecking(false);
-          roomCheckCache.code = code;
-          roomCheckCache.result = res;
-          if (!res.active) {
-            if (res.kicked) setError('You have been removed from this room.');
-            else setError('Room not found. Make sure the Host is online.');
-          }
-        });
+        setRoomCode(urlRoom.toUpperCase());
       }
     } else {
       setAction('create');
@@ -103,64 +63,10 @@ function HomeContent() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  const checkRoomActive = async (targetRoomCode) => {
-    return new Promise(async (resolve) => {
-      try {
-        const peer = await getPreflightPeer();
-        if (!peer || peer.destroyed) {
-          resolve({ active: false });
-          return;
-        }
-        let resolved = false;
-        const timeout = setTimeout(() => {
-          if (!resolved) { resolved = true; resolve({ active: false }); }
-        }, 1800);
-        const doResolve = (result) => {
-          if (!resolved) { resolved = true; clearTimeout(timeout); resolve(result); }
-        };
-        const conn = peer.connect(`sv_${targetRoomCode}_host`, {
-          reliable: true,
-          serialization: 'binary',
-        });
-        conn.on('data', (data) => {
-          if (data.type === 'auth-challenge') {
-            doResolve({ active: true });
-            conn.close();
-          } else if (data.type === 'auth-rejected') {
-            if (data.reason === 'kicked') doResolve({ active: false, kicked: true });
-            else doResolve({ active: true });
-            conn.close();
-          } else {
-            doResolve({ active: true });
-            conn.close();
-          }
-        });
-        conn.on('error', () => doResolve({ active: false }));
-      } catch (e) {
-        console.error('Failed to run pre-flight check:', e);
-        resolve({ active: false });
-      }
-    });
-  };
-
-  const handleRoomCodeChange = async (e) => {
+  const handleRoomCodeChange = (e) => {
     const val = e.target.value.toUpperCase().slice(0, 6);
     setRoomCode(val);
     setError('');
-    roomCheckCache.code = null;
-    roomCheckCache.result = null;
-
-    if (val.length === 6) {
-      setChecking(true);
-      const res = await checkRoomActive(val);
-      setChecking(false);
-      roomCheckCache.code = val;
-      roomCheckCache.result = res;
-      if (!res.active) {
-        if (res.kicked) setError('You have been removed from this room.');
-        else setError('Room not active. Make sure the Host is online.');
-      }
-    }
   };
 
   const handleCreateRoom = () => {
@@ -172,25 +78,14 @@ function HomeContent() {
     router.push(`/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}`);
   };
 
-  const handleJoinRoom = async () => {
+  const handleJoinRoom = () => {
     if (!username.trim()) { setError('Please enter your name'); return; }
-    if (!roomCode.trim()) { setError('Please enter the room code'); return; }
+    if (!roomCode.trim() || roomCode.trim().length < 6) { setError('Please enter a 6-character room code'); return; }
+    setError('');
+    setIsStarting(true);
     const code = roomCode.trim().toUpperCase();
-    let res = (roomCheckCache.code === code && roomCheckCache.result) ? roomCheckCache.result : null;
-    if (!res) {
-      setChecking(true);
-      setError('');
-      res = await checkRoomActive(code);
-      setChecking(false);
-    }
-    if (res.active) {
-      localStorage.setItem('sv_username', username.trim());
-      router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`);
-    } else if (res.kicked) {
-      setError('You have been removed from this room.');
-    } else {
-      setError('Room not active. Make sure the Host is online.');
-    }
+    localStorage.setItem('sv_username', username.trim());
+    router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`);
   };
 
   const regenerateCode = () => setGeneratedCode(generateRoomCode());
@@ -305,11 +200,6 @@ function HomeContent() {
                 style={{ textAlign: 'center', fontSize: '22px', letterSpacing: '6px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
                 autoComplete="off"
               />
-              {checking && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', color: 'var(--text-secondary)', fontSize: '12px' }}>
-                  <div className="spinner spinner-sm" /> Checking room...
-                </div>
-              )}
             </div>
 
             <button
@@ -317,10 +207,10 @@ function HomeContent() {
               style={{ width: '100%' }}
               onClick={handleJoinRoom}
               id="join-btn"
-              disabled={checking || roomCode.length < 6}
+              disabled={isStarting || roomCode.length < 6}
             >
-              {checking ? (
-                <><div className="spinner" /> Verifying...</>
+              {isStarting ? (
+                <><div className="spinner spinner-sm" /> Joining Room...</>
               ) : (
                 <><UsersIcon size={18} /> Join Room</>
               )}
