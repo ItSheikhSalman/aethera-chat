@@ -58,9 +58,17 @@ function HomeContent() {
   const [action, setAction] = useState('create');
   const [roomCode, setRoomCode] = useState('');
   const [username, setUsername] = useState('');
-  const [generatedCode, setGeneratedCode] = useState('');
+  const [generatedCode, setGeneratedCode] = useState(() => generateRoomCode());
   const [error, setError] = useState('');
   const [checking, setChecking] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+
+  // Prefetch route so navigation is instant
+  useEffect(() => {
+    if (generatedCode) {
+      router.prefetch(`/chat/${generatedCode}`);
+    }
+  }, [generatedCode, router]);
 
   const roomCheckCache = { code: null, result: null };
 
@@ -88,7 +96,9 @@ function HomeContent() {
       }
     } else {
       setAction('create');
-      setGeneratedCode(urlRoom || generateRoomCode());
+      if (!generatedCode) {
+        setGeneratedCode(generateRoomCode());
+      }
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
@@ -155,8 +165,11 @@ function HomeContent() {
 
   const handleCreateRoom = () => {
     if (!username.trim()) { setError('Please enter your name'); return; }
+    setError('');
+    setIsStarting(true);
+    const code = generatedCode || generateRoomCode();
     localStorage.setItem('sv_username', username.trim());
-    router.push(`/chat/${generatedCode}?host=true&user=${encodeURIComponent(username.trim())}`);
+    router.push(`/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}`);
   };
 
   const handleJoinRoom = async () => {
@@ -265,9 +278,14 @@ function HomeContent() {
               className="btn btn-primary btn-lg"
               style={{ width: '100%' }}
               onClick={handleCreateRoom}
+              disabled={isStarting}
               id="start-room-btn"
             >
-              <VideoIcon size={18} /> Start Room
+              {isStarting ? (
+                <><div className="spinner spinner-sm" /> Starting Room...</>
+              ) : (
+                <><VideoIcon size={18} /> Start Room</>
+              )}
             </button>
           </>
         ) : (

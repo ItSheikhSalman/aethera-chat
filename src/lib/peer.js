@@ -142,7 +142,7 @@ export class PeerManager {
               this.peer.destroy();
               setTimeout(() => {
                 tryConnect(id);
-              }, 1500);
+              }, 600);
             } else {
               console.error('[Peer] Host ID remains unavailable after maximum retries.');
               if (this.onPeerError) this.onPeerError(err);

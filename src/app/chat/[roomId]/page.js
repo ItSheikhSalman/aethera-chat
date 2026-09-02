@@ -22,48 +22,40 @@ function ChatRoomContent() {
   const params = useParams();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [mounted, setMounted] = useState(false);
-  const [ready, setReady] = useState(false);
-  const [roomId, setRoomId] = useState('');
-  const [username, setUsername] = useState('');
-  const [isHost, setIsHost] = useState(false);
-  const [options, setOptions] = useState({});
+
+  const roomId = params?.roomId;
+  const userParam = searchParams.get('user');
+  const isHost = searchParams.get('host') === 'true';
+
+  const [username, setUsername] = useState(() => {
+    if (userParam) return userParam;
+    if (typeof window !== 'undefined') return localStorage.getItem('sv_username') || '';
+    return '';
+  });
 
   useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  useEffect(() => {
-    if (!mounted) return;
-    const room = params.roomId;
-    const user = searchParams.get('user') || localStorage.getItem('sv_username');
-    const host = searchParams.get('host') === 'true';
-
-    if (!room || !user) {
-      router.push('/chat');
+    if (!roomId) {
+      router.push('/');
       return;
     }
+    if (!username) {
+      const stored = localStorage.getItem('sv_username');
+      if (stored) {
+        setUsername(stored);
+      } else {
+        router.push(`/?room=${roomId}`);
+      }
+    }
+  }, [roomId, username, router]);
 
-    const isPrivate = searchParams.get('private') === 'true';
-    const password = searchParams.get('password') || '';
-    const requiresApproval = searchParams.get('approval') === 'true';
-
-    setRoomId(room);
-    setUsername(user);
-    setIsHost(host);
-    setOptions({ isPrivate, password, requiresApproval });
-    setReady(true);
-  }, [params, searchParams, router, mounted]);
-
-  if (!mounted || !ready) {
+  if (!roomId || !username) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner" />
-        <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading secure room...</p>
       </div>
     );
   }
 
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={options} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} />;
 }
 
