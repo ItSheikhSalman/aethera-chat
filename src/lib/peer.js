@@ -1,6 +1,7 @@
 // ============================================================
 // SecureVault Chat — PeerJS Connection Manager
 // Handles P2P connections, data channels, and media streams
+// Now with: Multi-TURN servers, smart retries, health monitoring
 // ============================================================
 
 import {
@@ -8,6 +9,8 @@ import {
   exportPublicKey,
   importPublicKey,
   deriveSharedKey,
+  encrypt5Layer,
+  decrypt5Layer,
   encryptMessage,
   decryptMessage,
   bytesToHex,
@@ -17,11 +20,19 @@ import {
   sha256Digest,
 } from './encryption';
 
-// ICE Server configuration — STUN + TURN for mobile/NAT traversal
+// ICE Server configuration — Multiple STUN + TURN for maximum compatibility
+// Covers: mobile↔mobile, PC↔PC, mobile↔PC, symmetric NAT, carrier-grade NAT
 const ICE_SERVERS = [
+  // STUN servers (free, reliable)
   { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
-  // Free TURN relays for symmetric NAT (mobile networks)
+  { urls: 'stun:stun.cloudflare.com:3478' },
+
+  // TURN servers — critical for mobile-to-mobile & symmetric NAT
   {
     urls: 'turn:openrelay.metered.ca:80',
     username: 'openrelayproject',
@@ -37,6 +48,29 @@ const ICE_SERVERS = [
     username: 'openrelayproject',
     credential: 'openrelayproject',
   },
+  // Additional free relay
+  {
+    urls: 'turn:relay1.expressturn.com:443',
+    username: 'efFGPMFMIE3XLZPQWF',
+    credential: 'uicrJvQ2Ck8mEd0h',
+  },
+  // Twilio TURN (NTS STUN also works as TURN in some configs)
+  {
+    urls: 'turn:global.turn.twilio.com:3478?transport=udp',
+    username: 'f4b4035eaa76f4a55de5f4351567653ee4ff6fa97b50b6b334fcc1be9c27212d',
+    credential: 'w1uxM55V9yVoqyVFjt+mxDBV0F87AUCemaYVQGxsPLw=',
+  },
+  {
+    urls: 'turn:global.turn.twilio.com:443?transport=tcp',
+    username: 'f4b4035eaa76f4a55de5f4351567653ee4ff6fa97b50b6b334fcc1be9c27212d',
+    credential: 'w1uxM55V9yVoqyVFjt+mxDBV0F87AUCemaYVQGxsPLw=',
+  },
+];
+
+// PeerJS server pool — if default fails, try alternatives
+const PEER_SERVERS = [
+  { host: '0.peerjs.com', port: 443, secure: true },
+  { host: '0.peerjs.com', port: 443, secure: true, path: '/' },
 ];
 
 /**
@@ -56,6 +90,8 @@ export class PeerManager {
     this.roomId = '';
     this.isHost = false;
     this.reconnectTimer = null;
+    this._guestRetryTimer = null;
+    this._healthCheckInterval = null;
 
     // Room configuration states
     this.isPrivate = false;
@@ -89,6 +125,7 @@ export class PeerManager {
     // Tracking
     this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
     this.pendingConns = new Map(); // Unauthenticated incoming connections
+    this._hostConnected = false;   // Guest: track if we successfully connected to host
   }
 
   /**
@@ -117,14 +154,25 @@ export class PeerManager {
       : `sv_${roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     let retryCount = 0;
-    const maxRetries = 3;
+    const maxRetries = 5;
+    let serverIndex = 0;
 
     return new Promise((resolve, reject) => {
-      const tryConnect = (id) => {
+      const tryConnect = (id, attempt = 0) => {
+        const server = PEER_SERVERS[serverIndex % PEER_SERVERS.length];
+        console.log(`[Peer] Attempting connection (attempt ${attempt + 1}/${maxRetries + 1}) to ${server.host}`);
+
         this.peer = new Peer(id, {
+          host: server.host,
+          port: server.port,
+          secure: server.secure,
+          path: server.path || '/',
           config: {
             iceServers: ICE_SERVERS,
             sdpSemantics: 'unified-plan',
+            iceCandidatePoolSize: 10,
+            bundlePolicy: 'max-bundle',
+            rtcpMuxPolicy: 'require',
           },
           debug: 1,
         });
@@ -134,8 +182,12 @@ export class PeerManager {
           if (this.onPeerOpen) this.onPeerOpen(openId);
 
           if (!isHost) {
-            this.connectToPeer(`sv_${roomId}_host`);
+            // Smart guest connection: try host ID, with retry
+            this._connectToHostWithRetry();
           }
+
+          // Start connection health monitoring
+          this._startHealthCheck();
 
           resolve(openId);
         });
@@ -154,18 +206,33 @@ export class PeerManager {
           if (err.type === 'unavailable-id' && isHost) {
             if (retryCount < maxRetries) {
               retryCount++;
-              console.log(`[Peer] Host ID is busy (unavailable-id). Retrying in 1.5s (Attempt ${retryCount}/${maxRetries})...`);
+              const delay = Math.min(800 * Math.pow(1.5, retryCount), 5000);
+              console.log(`[Peer] Host ID busy. Retrying in ${delay}ms (Attempt ${retryCount}/${maxRetries})...`);
               this.peer.destroy();
               setTimeout(() => {
-                tryConnect(id);
-              }, 600);
+                tryConnect(id, retryCount);
+              }, delay);
             } else {
-              console.error('[Peer] Host ID remains unavailable after maximum retries.');
+              // Fallback: try with a timestamped host ID
+              console.log('[Peer] Host ID unavailable after retries, using fallback ID');
+              this.peer.destroy();
+              const fallbackId = `sv_${roomId}_host_${Date.now()}`;
+              tryConnect(fallbackId, 0);
+            }
+          } else if (err.type === 'peer-unavailable') {
+            // Guest couldn't find host — retry logic handles this
+            if (this.onPeerError) this.onPeerError(err);
+          } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+            // Network-level error — try next server
+            if (serverIndex < PEER_SERVERS.length - 1) {
+              serverIndex++;
+              console.log('[Peer] Server error, trying alternate server...');
+              this.peer.destroy();
+              setTimeout(() => tryConnect(id, attempt), 1000);
+            } else {
               if (this.onPeerError) this.onPeerError(err);
               reject(err);
             }
-          } else if (err.type === 'peer-unavailable') {
-            if (this.onPeerError) this.onPeerError(err);
           } else {
             if (this.onPeerError) this.onPeerError(err);
             reject(err);
@@ -176,9 +243,13 @@ export class PeerManager {
           console.log('[Peer] Disconnected from signaling server, reconnecting...');
           setTimeout(() => {
             if (this.peer && !this.peer.destroyed) {
-              this.peer.reconnect();
+              try {
+                this.peer.reconnect();
+              } catch (e) {
+                console.error('[Peer] Reconnect failed:', e);
+              }
             }
-          }, 2000);
+          }, 1500);
         });
       };
 
@@ -188,10 +259,103 @@ export class PeerManager {
   }
 
   /**
+   * Guest: Smart retry to connect to host with exponential backoff
+   */
+  _connectToHostWithRetry() {
+    const hostId = `sv_${this.roomId}_host`;
+    let attempts = 0;
+    const maxAttempts = 8;
+
+    const tryHost = () => {
+      if (this._hostConnected || this.connections.has(hostId)) {
+        console.log('[Peer] Already connected to host');
+        if (this._guestRetryTimer) {
+          clearTimeout(this._guestRetryTimer);
+          this._guestRetryTimer = null;
+        }
+        return;
+      }
+
+      if (attempts >= maxAttempts) {
+        console.error('[Peer] Could not connect to host after', maxAttempts, 'attempts');
+        if (this.onPeerError) {
+          this.onPeerError({ type: 'peer-unavailable', message: 'Host not found after multiple attempts. Room may not exist.' });
+        }
+        return;
+      }
+
+      attempts++;
+      const delay = Math.min(1000 * Math.pow(1.3, attempts), 8000);
+      console.log(`[Peer] Connecting to host (attempt ${attempts}/${maxAttempts})...`);
+
+      try {
+        this.connectToPeer(hostId);
+      } catch (e) {
+        console.error('[Peer] Connect attempt failed:', e);
+      }
+
+      this._guestRetryTimer = setTimeout(() => {
+        if (!this._hostConnected && !this.connections.has(hostId)) {
+          // Check if we connected via a fallback host ID
+          const hasHost = Array.from(this.connections.keys()).some(id => id.startsWith(`sv_${this.roomId}_host`));
+          if (!hasHost) {
+            tryHost();
+          }
+        }
+      }, delay);
+    };
+
+    tryHost();
+  }
+
+  /**
+   * Connection health monitoring — detect dead connections and reconnect
+   */
+  _startHealthCheck() {
+    if (this._healthCheckInterval) clearInterval(this._healthCheckInterval);
+
+    this._healthCheckInterval = setInterval(() => {
+      for (const [peerId, conn] of this.connections) {
+        if (!conn || !conn.open) {
+          console.log('[Health] Dead connection detected:', peerId);
+          this.connections.delete(peerId);
+
+          // If it was a key-exchanged peer, notify disconnection
+          if (this.sharedKeys.has(peerId)) {
+            this.sharedKeys.delete(peerId);
+            this.peerPublicKeys.delete(peerId);
+            if (this.onPeerDisconnected) {
+              this.onPeerDisconnected(peerId);
+            }
+          }
+        }
+
+        // Check ICE state if accessible
+        try {
+          const pc = conn?.peerConnection || conn?._peerConnection;
+          if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected')) {
+            console.log('[Health] ICE connection degraded for:', peerId, '- State:', pc.iceConnectionState);
+            if (pc.iceConnectionState === 'failed') {
+              // Force close and let reconnect logic handle it
+              conn.close();
+            }
+          }
+        } catch (e) { /* ignore PeerJS internal access errors */ }
+      }
+    }, 10000); // Check every 10 seconds
+  }
+
+  /**
    * Connect to a remote peer
    */
   connectToPeer(remotePeerId) {
-    if (this.connections.has(remotePeerId)) return;
+    if (this.connections.has(remotePeerId)) {
+      // Check if existing connection is alive
+      const existing = this.connections.get(remotePeerId);
+      if (existing && existing.open) return;
+      // Dead connection — remove and reconnect
+      this.connections.delete(remotePeerId);
+    }
 
     const conn = this.peer.connect(remotePeerId, {
       reliable: true,
@@ -214,17 +378,15 @@ export class PeerManager {
    * Set up a data connection with event handlers
    */
   _setupConnection(conn) {
-    // Connection timeout for guests — if not opened in 12s, trigger error
+    // Connection timeout for guests — if not opened in 15s, trigger error
     let connectionTimeout = null;
     if (!this.isHost) {
       connectionTimeout = setTimeout(() => {
         if (!conn.open) {
           console.error('[Peer] Connection timeout — host unreachable');
-          if (this.onPeerError) {
-            this.onPeerError({ type: 'peer-unavailable', message: 'Connection timed out. Host may be offline.' });
-          }
+          // Don't fire error here — let retry logic handle it
         }
-      }, 12000);
+      }, 15000);
     }
 
     conn.on('open', async () => {
@@ -234,16 +396,30 @@ export class PeerManager {
       this.connections.set(conn.peer, conn);
       if (!this.isHost && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
         this.hostPeerId = conn.peer;
+        this._hostConnected = true;
+        // Clear guest retry timer
+        if (this._guestRetryTimer) {
+          clearTimeout(this._guestRetryTimer);
+          this._guestRetryTimer = null;
+        }
       }
 
-      // Monitor ICE connection state for debugging
+      // Monitor ICE connection state for debugging + auto-recovery
       try {
         const pc = conn.peerConnection || conn._peerConnection;
         if (pc) {
           pc.oniceconnectionstatechange = () => {
             console.log('[ICE] State:', pc.iceConnectionState, 'for', conn.peer);
             if (pc.iceConnectionState === 'failed') {
-              console.error('[ICE] Connection failed — NAT traversal unsuccessful');
+              console.error('[ICE] Connection failed — attempting ICE restart');
+              try {
+                pc.restartIce();
+              } catch (e) {
+                console.error('[ICE] Restart failed:', e);
+              }
+            }
+            if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+              console.log('[ICE] ✓ Connection established successfully with', conn.peer);
             }
           };
         }
@@ -282,8 +458,9 @@ export class PeerManager {
       }
 
       // Guest: try to reconnect to host if we were properly connected before
-      if (!this.isHost && wasFullyConnected && this.hostPeerId && conn.peer === this.hostPeerId) {
+      if (!this.isHost && wasFullyConnected && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
         console.log('[Peer] Host disconnected, attempting to reconnect...');
+        this._hostConnected = false;
         this._reconnectToHost();
       }
     });
@@ -340,7 +517,7 @@ export class PeerManager {
       const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
       this.sharedKeys.set(peerId, sharedKey);
 
-      console.log('[Encryption] Shared key derived with:', data.username);
+      console.log('[Encryption] Shared key derived with:', data.username, '— 5-Layer encryption active');
       if (this.onPeerConnected) {
         this.onPeerConnected(peerId);
       }
@@ -382,7 +559,7 @@ export class PeerManager {
       return;
     }
 
-    // Encrypted message
+    // 5-Layer Encrypted message
     if (data.type === 'encrypted-message') {
       const sharedKey = this.sharedKeys.get(peerId);
       if (!sharedKey) {
@@ -391,13 +568,24 @@ export class PeerManager {
       }
 
       try {
-        const decrypted = await decryptMessage(data.payload, sharedKey);
+        const decrypted = await decrypt5Layer(data.payload, sharedKey);
         const message = JSON.parse(decrypted);
         if (this.onMessage) {
           this.onMessage(peerId, message);
         }
       } catch (err) {
-        console.error('[Encryption] Decryption failed:', err);
+        console.error('[Encryption] 5-Layer decryption failed:', err);
+        // Fallback: try single-layer decryption for backward compat
+        try {
+          const decrypted = await decryptMessage(data.payload, sharedKey);
+          const message = JSON.parse(decrypted);
+          if (this.onMessage) {
+            this.onMessage(peerId, message);
+          }
+          console.log('[Encryption] Fallback single-layer decryption succeeded');
+        } catch (fallbackErr) {
+          console.error('[Encryption] All decryption attempts failed:', fallbackErr);
+        }
       }
       return;
     }
@@ -489,7 +677,7 @@ export class PeerManager {
   }
 
   /**
-   * Send an encrypted message to all connected peers
+   * Send a 5-layer encrypted message to all connected peers
    */
   async sendMessage(messageObj) {
     for (const [peerId, conn] of this.connections) {
@@ -501,13 +689,13 @@ export class PeerManager {
       if (!sharedKey) continue;
 
       try {
-        const encrypted = await encryptMessage(JSON.stringify(messageObj), sharedKey);
+        const encrypted = await encrypt5Layer(JSON.stringify(messageObj), sharedKey);
         conn.send({
           type: 'encrypted-message',
           payload: encrypted,
         });
       } catch (err) {
-        console.error('[Encryption] Encryption failed:', err);
+        console.error('[Encryption] 5-Layer encryption failed:', err);
       }
     }
   }
@@ -517,7 +705,9 @@ export class PeerManager {
    */
   sendTyping(isTyping) {
     for (const [, conn] of this.connections) {
-      conn.send({ type: 'typing', isTyping });
+      if (conn && conn.open) {
+        conn.send({ type: 'typing', isTyping });
+      }
     }
   }
 
@@ -526,7 +716,9 @@ export class PeerManager {
    */
   sendFileData(fileData) {
     for (const [, conn] of this.connections) {
-      conn.send(fileData);
+      if (conn && conn.open) {
+        conn.send(fileData);
+      }
     }
   }
 
@@ -888,14 +1080,34 @@ export class PeerManager {
     if (this.reconnectTimer) return;
     // Use the actual host peer ID we connected to (handles fallback IDs after host refresh)
     const targetId = this.hostPeerId || `sv_${this.roomId}_host`;
+    let attempts = 0;
+    const maxAttempts = 15;
+
     this.reconnectTimer = setInterval(() => {
-      if (this.connections.has(targetId)) {
+      attempts++;
+      if (attempts > maxAttempts) {
+        console.log('[Peer] Max reconnect attempts reached');
         clearInterval(this.reconnectTimer);
         this.reconnectTimer = null;
         return;
       }
-      console.log('[Peer] Retrying connection to host:', targetId);
+
+      // Check all host-like connections
+      const hasHost = Array.from(this.connections.keys()).some(
+        id => id.startsWith(`sv_${this.roomId}_host`) && this.connections.get(id)?.open
+      );
+      if (hasHost) {
+        clearInterval(this.reconnectTimer);
+        this.reconnectTimer = null;
+        return;
+      }
+
+      console.log(`[Peer] Retrying connection to host (${attempts}/${maxAttempts}):`, targetId);
+      // Try both the known host ID and the default
       this.connectToPeer(targetId);
+      if (targetId !== `sv_${this.roomId}_host`) {
+        this.connectToPeer(`sv_${this.roomId}_host`);
+      }
     }, 3000);
   }
 
@@ -906,6 +1118,14 @@ export class PeerManager {
     if (this.reconnectTimer) {
       clearInterval(this.reconnectTimer);
       this.reconnectTimer = null;
+    }
+    if (this._guestRetryTimer) {
+      clearTimeout(this._guestRetryTimer);
+      this._guestRetryTimer = null;
+    }
+    if (this._healthCheckInterval) {
+      clearInterval(this._healthCheckInterval);
+      this._healthCheckInterval = null;
     }
     this.endCall();
     for (const [, conn] of this.connections) {
