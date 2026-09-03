@@ -135,13 +135,19 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
       }
     };
     const onEnded = () => { setIsPlaying(false); setCurrentTime(0); };
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
     return () => {
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onLoadedMetadata);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
     };
   }, [audioUrl]);
 
@@ -149,8 +155,17 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
     e.stopPropagation();
     const audio = audioRef.current;
     if (!audio) return;
-    if (isPlaying) { audio.pause(); setIsPlaying(false); }
-    else { audio.play().catch(err => console.error('Audio play failed:', err)); setIsPlaying(true); }
+    if (isPlaying || !audio.paused) {
+      audio.pause();
+      setIsPlaying(false);
+    } else {
+      audio.play().then(() => {
+        setIsPlaying(true);
+      }).catch(err => {
+        console.error('Audio play failed:', err);
+        setIsPlaying(false);
+      });
+    }
   };
 
   const handleProgressClick = (e) => {
