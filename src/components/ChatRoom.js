@@ -299,11 +299,28 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     return {};
   });
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId && Object.keys(messageReactions).length > 0) {
-      localStorage.setItem(`aethera_reactions_${roomId}`, JSON.stringify(messageReactions));
+  // Track which reactions THIS user has made (for toggle/unreact)
+  const [myReactions, setMyReactions] = useState(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const saved = localStorage.getItem(`aethera_myreactions_${roomId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') return parsed;
+        } catch (e) { /* ignore */ }
+      }
     }
-  }, [messageReactions, roomId]);
+    return {};
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      if (Object.keys(messageReactions).length > 0) {
+        localStorage.setItem(`aethera_reactions_${roomId}`, JSON.stringify(messageReactions));
+      }
+      localStorage.setItem(`aethera_myreactions_${roomId}`, JSON.stringify(myReactions));
+    }
+  }, [messageReactions, myReactions, roomId]);
 
   const [hoveredMsgId, setHoveredMsgId] = useState(null);
   const [reactingMsgId, setReactingMsgId] = useState(null);
@@ -529,17 +546,25 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     };
     peer.onLobbyUpdate = () => {};
     peer.onHandRaise = () => {};
-    peer.onReaction = (peerId, emoji, messageId) => {
+    peer.onReaction = (peerId, emoji, messageId, action) => {
       if (messageId && emoji) {
         setMessageReactions(prev => {
           const current = prev[messageId] || {};
-          return {
-            ...prev,
-            [messageId]: {
-              ...current,
-              [emoji]: (current[emoji] || 0) + 1,
-            },
-          };
+          const currentCount = current[emoji] || 0;
+          const newCount = action === 'remove' ? Math.max(0, currentCount - 1) : currentCount + 1;
+          const updated = { ...current };
+          if (newCount <= 0) {
+            delete updated[emoji];
+          } else {
+            updated[emoji] = newCount;
+          }
+          // Clean up empty reaction objects
+          if (Object.keys(updated).length === 0) {
+            const next = { ...prev };
+            delete next[messageId];
+            return next;
+          }
+          return { ...prev, [messageId]: updated };
         });
       }
     };
@@ -851,19 +876,44 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   };
 
   const handleAddReaction = (msgId, emoji) => {
+    const reactionKey = `${msgId}_${emoji}`;
+    const alreadyReacted = myReactions[reactionKey];
+    const action = alreadyReacted ? 'remove' : 'add';
+
+    // Toggle user's own reaction tracking
+    setMyReactions(prev => {
+      const next = { ...prev };
+      if (alreadyReacted) {
+        delete next[reactionKey];
+      } else {
+        next[reactionKey] = true;
+      }
+      return next;
+    });
+
+    // Update reaction counts
     setMessageReactions(prev => {
       const current = prev[msgId] || {};
-      return {
-        ...prev,
-        [msgId]: {
-          ...current,
-          [emoji]: (current[emoji] || 0) + 1,
-        },
-      };
+      const currentCount = current[emoji] || 0;
+      const newCount = action === 'remove' ? Math.max(0, currentCount - 1) : currentCount + 1;
+      const updated = { ...current };
+      if (newCount <= 0) {
+        delete updated[emoji];
+      } else {
+        updated[emoji] = newCount;
+      }
+      // Clean up empty reaction objects
+      if (Object.keys(updated).length === 0) {
+        const next = { ...prev };
+        delete next[msgId];
+        return next;
+      }
+      return { ...prev, [msgId]: updated };
     });
+
     setReactingMsgId(null);
     setActiveMenuMsgId(null);
-    peerRef.current?.sendReaction(emoji, msgId);
+    peerRef.current?.sendReaction(emoji, msgId, action);
   };
 
   const handleMessageTap = (msg, e) => {

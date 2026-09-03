@@ -534,13 +534,26 @@ export class PeerManager {
           return true;
         });
         if (otherPeerIds.length > 0) {
-          const conn = this.connections.get(peerId);
-          if (conn && conn.open) {
+          // Send existing peers to the new guest
+          const newGuestConn = this.connections.get(peerId);
+          if (newGuestConn && newGuestConn.open) {
             console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
-            conn.send({
+            newGuestConn.send({
               type: 'peer-list',
               peers: otherPeerIds,
             });
+          }
+
+          // ALSO notify existing guests about the new guest (bidirectional introduction)
+          for (const otherId of otherPeerIds) {
+            const otherConn = this.connections.get(otherId);
+            if (otherConn && otherConn.open) {
+              console.log('[Peer] Notifying existing guest about new peer:', peerId);
+              otherConn.send({
+                type: 'peer-list',
+                peers: [peerId],
+              });
+            }
           }
         }
       }
@@ -660,9 +673,9 @@ export class PeerManager {
 
     // Collaborative: Live Reactions
     if (data.type === 'reaction') {
-      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji, data.messageId);
+      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji, data.messageId, data.action);
       if (this.onReaction) {
-        this.onReaction(peerId, data.emoji, data.messageId);
+        this.onReaction(peerId, data.emoji, data.messageId, data.action || 'add');
       }
       if (this.isHost) {
         // Forward reaction to other connected peers in mesh
@@ -1064,11 +1077,11 @@ export class PeerManager {
     }
   }
 
-  sendReaction(emoji, messageId) {
-    console.log('[Interaction] Sending emoji reaction:', emoji, messageId);
+  sendReaction(emoji, messageId, action = 'add') {
+    console.log('[Interaction] Sending emoji reaction:', emoji, messageId, action);
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
-        conn.send({ type: 'reaction', emoji, messageId });
+        conn.send({ type: 'reaction', emoji, messageId, action });
       }
     }
   }
