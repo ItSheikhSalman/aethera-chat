@@ -1172,8 +1172,6 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       <div
         key={msg.id}
         className={`message-wrapper ${isSent ? 'sent' : 'received'}`}
-        onMouseEnter={() => setHoveredMsgId(msg.id)}
-        onMouseLeave={() => { setHoveredMsgId(null); setReactingMsgId(null); }}
       >
         {!isSent && (
           <div className="user-avatar" style={{ background: msg.color || getUserColor(msg.sender), width: 30, height: 30, fontSize: '11px' }}>
@@ -1181,49 +1179,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         )}
 
-        {/* Hover Toolbar */}
-        <div className="message-hover-toolbar">
-          <button
-            onClick={(e) => { e.stopPropagation(); setReplyTo(msg); }}
-            title="Reply"
-          >
-            <ReplyIcon size={13} />
-          </button>
-          {msg.text && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                navigator.clipboard.writeText(msg.text);
-                addToast('Copied to clipboard', 'info');
-              }}
-              title="Copy"
-            >
-              <CopyIcon size={13} />
-            </button>
-          )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setReactingMsgId(isReacting ? null : msg.id);
-            }}
-            title="React"
-          >
-            <SmileIcon size={13} />
-          </button>
-        </div>
-
-        {/* Quick Reaction Picker */}
-        {isReacting && (
-          <div className="quick-react-picker" onClick={(e) => e.stopPropagation()}>
-            {['👍', '❤️', '😂', '🔥', '👏', '🚀'].map(emoji => (
-              <button key={emoji} onClick={() => handleAddReaction(msg.id, emoji)}>
-                {emoji}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Message Action Sheet with Edit, Delete, Reply, Copy, React */}
+        {/* Message Action Sheet (2 Lines: Emojis on top, Actions below - Only on Click/Press) */}
         {activeMenuMsgId === msg.id && (
           <div className="message-action-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="action-sheet-reactions">
