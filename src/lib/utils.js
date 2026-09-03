@@ -118,9 +118,25 @@ export function generateMessageId() {
  */
 export function getFileCategory(mimeType, fileName = '') {
   const ext = fileName ? fileName.split('.').pop()?.toLowerCase() : '';
-  if (mimeType?.startsWith('image/') || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) return 'image';
-  if (mimeType?.startsWith('video/') || ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'avi'].includes(ext)) return 'video';
-  if (mimeType?.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'webm', 'flac'].includes(ext)) return 'audio';
+
+  // 1. Explicit MIME checks
+  if (mimeType?.startsWith('image/')) return 'image';
+  if (mimeType?.startsWith('audio/')) return 'audio';
+  if (mimeType?.startsWith('video/')) return 'video';
+
+  // 2. Voice notes are always audio
+  if (fileName.toLowerCase().startsWith('voice-note-')) return 'audio';
+
+  // 3. File extension checks
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'ico'].includes(ext)) return 'image';
+  if (['mp3', 'wav', 'm4a', 'aac', 'flac', 'opus', 'weba'].includes(ext)) return 'audio';
+  if (['mp4', 'mov', 'mkv', 'avi', 'wmv', 'flv'].includes(ext)) return 'video';
+
+  // 4. Ambiguous container extensions (webm, ogg)
+  if (ext === 'webm' || ext === 'ogg') {
+    return mimeType?.includes('video') ? 'video' : 'audio';
+  }
+
   return 'document';
 }
 

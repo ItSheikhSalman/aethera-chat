@@ -861,6 +861,46 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     setFilePreviewUrls(prev => prev.filter((_, i) => i !== index));
   };
 
+  const handleFileDownload = (fileUrl, fileName) => {
+    if (!fileUrl) return;
+    try {
+      if (fileUrl.startsWith('data:')) {
+        const parts = fileUrl.split(',');
+        const mime = parts[0].match(/:(.*?);/)?.[1] || 'application/octet-stream';
+        const b64 = parts[1];
+        const binary = atob(b64);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const blob = new Blob([bytes], { type: mime });
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fileName || 'download';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+          document.body.removeChild(a);
+          URL.revokeObjectURL(blobUrl);
+        }, 500);
+        return;
+      }
+    } catch (e) {
+      console.error('Download conversion failed, falling back:', e);
+    }
+
+    const a = document.createElement('a');
+    a.href = fileUrl;
+    a.download = fileName || 'download';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => document.body.removeChild(a), 500);
+  };
+
   // Call functions
   const getUserMediaSafe = async (constraints) => {
     try {
@@ -1194,7 +1234,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 ) : getFileCategory(msg.fileType, msg.fileName) === 'audio' ? (
                   <VoiceMessagePlayer audioUrl={msg.fileUrl} fileName={msg.fileName} fileSize={msg.fileSize} />
                 ) : (
-                  <div className="message-file-doc" onClick={() => { const a = document.createElement('a'); a.href = msg.fileUrl; a.download = msg.fileName; a.click(); }}>
+                  <div className="message-file-doc" onClick={() => handleFileDownload(msg.fileUrl, msg.fileName)}>
                     <RenderFileIcon mimeType={msg.fileType} fileName={msg.fileName} />
                     <div className="file-info">
                       <div className="file-name">{msg.fileName}</div>
