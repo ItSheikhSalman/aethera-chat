@@ -105,15 +105,21 @@ function HomeContent() {
   return (
     <div className="home-page">
       <div className="bg-gradient" />
+      <div className="orb-container">
+        <div className="orb orb-1" />
+        <div className="orb orb-2" />
+        <div className="orb orb-3" />
+      </div>
 
       <div className="home-card">
         {/* Logo */}
         <div className="home-logo">
           <div className="logo-icon">
-            <AetheraLogo size={20} />
+            <AetheraLogo size={24} />
           </div>
           <span className="logo-text">Aethera</span>
         </div>
+        <p className="home-tagline">Private · Encrypted · Instant</p>
 
         {/* Name Input */}
         <div className="input-group">

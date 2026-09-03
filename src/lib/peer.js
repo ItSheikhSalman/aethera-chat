@@ -17,10 +17,26 @@ import {
   sha256Digest,
 } from './encryption';
 
-// ICE Server configuration - 2 fast global STUN servers for instant candidate gathering
+// ICE Server configuration — STUN + TURN for mobile/NAT traversal
 const ICE_SERVERS = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:global.stun.twilio.com:3478' },
+  // Free TURN relays for symmetric NAT (mobile networks)
+  {
+    urls: 'turn:openrelay.metered.ca:80',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
 ];
 
 /**
@@ -106,8 +122,11 @@ export class PeerManager {
     return new Promise((resolve, reject) => {
       const tryConnect = (id) => {
         this.peer = new Peer(id, {
-          config: { iceServers: ICE_SERVERS },
-          debug: 0,
+          config: {
+            iceServers: ICE_SERVERS,
+            sdpSemantics: 'unified-plan',
+          },
+          debug: 1,
         });
 
         this.peer.on('open', (openId) => {
@@ -176,7 +195,7 @@ export class PeerManager {
 
     const conn = this.peer.connect(remotePeerId, {
       reliable: true,
-      serialization: 'binary',
+      serialization: 'json',
     });
 
     this._setupConnection(conn);
@@ -195,13 +214,40 @@ export class PeerManager {
    * Set up a data connection with event handlers
    */
   _setupConnection(conn) {
+    // Connection timeout for guests — if not opened in 12s, trigger error
+    let connectionTimeout = null;
+    if (!this.isHost) {
+      connectionTimeout = setTimeout(() => {
+        if (!conn.open) {
+          console.error('[Peer] Connection timeout — host unreachable');
+          if (this.onPeerError) {
+            this.onPeerError({ type: 'peer-unavailable', message: 'Connection timed out. Host may be offline.' });
+          }
+        }
+      }, 12000);
+    }
+
     conn.on('open', async () => {
       console.log('[Peer] Data connection opened with:', conn.peer);
+      if (connectionTimeout) clearTimeout(connectionTimeout);
 
       this.connections.set(conn.peer, conn);
       if (!this.isHost && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
         this.hostPeerId = conn.peer;
       }
+
+      // Monitor ICE connection state for debugging
+      try {
+        const pc = conn.peerConnection || conn._peerConnection;
+        if (pc) {
+          pc.oniceconnectionstatechange = () => {
+            console.log('[ICE] State:', pc.iceConnectionState, 'for', conn.peer);
+            if (pc.iceConnectionState === 'failed') {
+              console.error('[ICE] Connection failed — NAT traversal unsuccessful');
+            }
+          };
+        }
+      } catch (e) { /* PeerJS internals may vary */ }
 
       // Fast immediate key exchange (1 single roundtrip)
       try {
@@ -222,6 +268,7 @@ export class PeerManager {
 
     conn.on('close', () => {
       console.log('[Peer] Connection closed with:', conn.peer);
+      if (connectionTimeout) clearTimeout(connectionTimeout);
 
       const wasFullyConnected = this.sharedKeys.has(conn.peer);
 
@@ -243,6 +290,7 @@ export class PeerManager {
 
     conn.on('error', (err) => {
       console.error('[Peer] Connection error:', err);
+      if (connectionTimeout) clearTimeout(connectionTimeout);
     });
   }
 
