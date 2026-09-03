@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PeerManager } from '@/lib/peer';
-import { FileReceiver, sendFile } from '@/lib/fileTransfer';
+import { FileReceiver, sendFile, sendFileToPeers } from '@/lib/fileTransfer';
 import {
   formatTime,
   formatDuration,
@@ -120,7 +120,20 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
     const audio = audioRef.current;
     if (!audio) return;
     const onTimeUpdate = () => setCurrentTime(audio.currentTime);
-    const onLoadedMetadata = () => setDuration(audio.duration);
+    const onLoadedMetadata = () => {
+      if (audio.duration === Infinity) {
+        audio.currentTime = 1e101;
+        audio.ontimeupdate = () => {
+          audio.ontimeupdate = onTimeUpdate;
+          if (isFinite(audio.duration)) {
+            setDuration(audio.duration);
+          }
+          audio.currentTime = 0;
+        };
+      } else if (isFinite(audio.duration)) {
+        setDuration(audio.duration || 0);
+      }
+    };
     const onEnded = () => { setIsPlaying(false); setCurrentTime(0); };
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onLoadedMetadata);
@@ -191,8 +204,8 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
 }
 
 // File icon helper
-const RenderFileIcon = ({ mimeType, size = 20 }) => {
-  const category = getFileCategory(mimeType);
+const RenderFileIcon = ({ mimeType, fileName = '', size = 20 }) => {
+  const category = getFileCategory(mimeType, fileName);
   if (category === 'image') return <FileImageIcon size={size} />;
   if (category === 'video') return <FileVideoIcon size={size} />;
   return <FileIcon size={size} />;
@@ -449,7 +462,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       if (message.sender === username) return;
 
       setMessages(prev => {
-        if (prev.some(m => m.id === message.id)) return prev;
+        const existingIdx = prev.findIndex(m => m.id === message.id);
+        if (existingIdx !== -1) {
+          const existing = prev[existingIdx];
+          const merged = {
+            ...message,
+            ...existing,
+            fileUrl: existing.fileUrl || message.fileUrl,
+            fileReady: existing.fileReady || message.fileReady,
+            received: true,
+          };
+          const next = [...prev];
+          next[existingIdx] = merged;
+          return next;
+        }
         return [...prev, { ...message, received: true }];
       });
       playMessageSound();
@@ -467,11 +493,29 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     fileReceiver.onFileComplete = (result) => {
       if (result.messageId && result.blob) storeFileBlob(result.messageId, result.blob);
       setTransferProgress(prev => { const next = { ...prev }; delete next[result.fileId]; return next; });
-      setMessages(prev => prev.map(msg =>
-        msg.id === result.messageId
-          ? { ...msg, fileUrl: result.url, fileName: result.fileName, fileSize: result.fileSize, fileType: result.fileType, fileReady: true }
-          : msg
-      ));
+      setMessages(prev => {
+        const exists = prev.some(msg => msg.id === result.messageId);
+        if (exists) {
+          return prev.map(msg =>
+            msg.id === result.messageId
+              ? { ...msg, fileUrl: result.url, fileName: result.fileName, fileSize: result.fileSize, fileType: result.fileType, fileReady: true }
+              : msg
+          );
+        }
+        return [...prev, {
+          id: result.messageId,
+          type: 'file',
+          text: '',
+          sender: 'Peer',
+          fileName: result.fileName,
+          fileSize: result.fileSize,
+          fileType: result.fileType,
+          fileUrl: result.url,
+          fileReady: true,
+          timestamp: Date.now(),
+          received: true,
+        }];
+      });
     };
 
     peer.onCallIncoming = async (call) => {
@@ -670,14 +714,23 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
-          fileName: file.name, fileSize: file.size, fileType: file.type,
+          fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
           fileUrl: URL.createObjectURL(file), fileReady: true,
         };
         storeFileBlob(fileMessageId, file);
         setMessages(prev => [...prev, fileMessage]);
         await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
-        const conn = peerRef.current?.connections.values().next().value;
-        if (conn) sendFile(conn, file, (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })), fileMessageId);
+
+        if (peerRef.current) {
+          sendFileToPeers(
+            peerRef.current.connections,
+            peerRef.current.peerPublicKeys,
+            username,
+            file,
+            (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
+            fileMessageId
+          );
+        }
       }
       setSelectedFiles([]);
       filePreviewUrls.forEach(url => URL.revokeObjectURL(url));
@@ -696,14 +749,30 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
-      const mediaRecorder = new MediaRecorder(stream);
+
+      let mimeType = 'audio/webm';
+      if (typeof MediaRecorder.isTypeSupported === 'function') {
+        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+          mimeType = 'audio/webm;codecs=opus';
+        } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+          mimeType = 'audio/webm';
+        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+          mimeType = 'audio/mp4';
+        } else if (MediaRecorder.isTypeSupported('audio/ogg')) {
+          mimeType = 'audio/ogg';
+        }
+      }
+
+      const mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       mediaRecorder.ondataavailable = (event) => {
-        if (event.data.size > 0) audioChunksRef.current.push(event.data);
+        if (event.data && event.data.size > 0) audioChunksRef.current.push(event.data);
       };
       mediaRecorder.onstop = async () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-        const file = new File([audioBlob], `voice-note-${Date.now()}.webm`, { type: 'audio/webm' });
+        const actualMime = mediaRecorder.mimeType || mimeType || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: actualMime });
+        const ext = actualMime.includes('mp4') ? 'mp4' : actualMime.includes('ogg') ? 'ogg' : 'webm';
+        const file = new File([audioBlob], `voice-note-${Date.now()}.${ext}`, { type: actualMime });
         stream.getTracks().forEach(track => track.stop());
         const fileMessageId = generateMessageId();
         const fileMessage = {
@@ -715,8 +784,17 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         storeFileBlob(fileMessageId, file);
         setMessages(prev => [...prev, fileMessage]);
         await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
-        const conn = peerRef.current?.connections.values().next().value;
-        if (conn) sendFile(conn, file, (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })), fileMessageId);
+
+        if (peerRef.current) {
+          sendFileToPeers(
+            peerRef.current.connections,
+            peerRef.current.peerPublicKeys,
+            username,
+            file,
+            (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
+            fileMessageId
+          );
+        }
       };
       mediaRecorder.start();
       setIsRecording(true);
@@ -1089,15 +1167,15 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           {msg.fileName && (
             <div className="message-file">
               {msg.fileReady && msg.fileUrl ? (
-                getFileCategory(msg.fileType) === 'image' ? (
+                getFileCategory(msg.fileType, msg.fileName) === 'image' ? (
                   <img src={msg.fileUrl} alt={msg.fileName} onClick={() => setLightboxMedia({ url: msg.fileUrl, type: 'image', name: msg.fileName })} />
-                ) : getFileCategory(msg.fileType) === 'video' ? (
+                ) : getFileCategory(msg.fileType, msg.fileName) === 'video' ? (
                   <video src={msg.fileUrl} controls />
-                ) : getFileCategory(msg.fileType) === 'audio' ? (
+                ) : getFileCategory(msg.fileType, msg.fileName) === 'audio' ? (
                   <VoiceMessagePlayer audioUrl={msg.fileUrl} fileName={msg.fileName} fileSize={msg.fileSize} />
                 ) : (
                   <div className="message-file-doc" onClick={() => { const a = document.createElement('a'); a.href = msg.fileUrl; a.download = msg.fileName; a.click(); }}>
-                    <RenderFileIcon mimeType={msg.fileType} />
+                    <RenderFileIcon mimeType={msg.fileType} fileName={msg.fileName} />
                     <div className="file-info">
                       <div className="file-name">{msg.fileName}</div>
                       <div className="file-size">{formatFileSize(msg.fileSize)}</div>
@@ -1109,7 +1187,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 <div className="transfer-progress">
                   <div className="progress-text">
                     <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <RenderFileIcon mimeType={msg.fileType} size={14} />
+                      <RenderFileIcon mimeType={msg.fileType} fileName={msg.fileName} size={14} />
                       {msg.fileName}
                     </span>
                     <span>{transferProgress[msg.id] || 0}%</span>

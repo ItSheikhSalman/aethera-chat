@@ -66,10 +66,14 @@ export function formatFileSize(bytes) {
 /**
  * Format call duration
  */
+/**
+ * Format call duration
+ */
 export function formatDuration(seconds) {
+  if (!seconds || isNaN(seconds) || !isFinite(seconds) || seconds < 0) return '00:00';
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
+  const s = Math.floor(seconds % 60);
   if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
@@ -110,13 +114,13 @@ export function generateMessageId() {
 }
 
 /**
- * Detect file type from MIME
+ * Detect file type from MIME and fileName extension
  */
-export function getFileCategory(mimeType) {
-  if (!mimeType) return 'document';
-  if (mimeType.startsWith('image/')) return 'image';
-  if (mimeType.startsWith('video/')) return 'video';
-  if (mimeType.startsWith('audio/')) return 'audio';
+export function getFileCategory(mimeType, fileName = '') {
+  const ext = fileName ? fileName.split('.').pop()?.toLowerCase() : '';
+  if (mimeType?.startsWith('image/') || ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'].includes(ext)) return 'image';
+  if (mimeType?.startsWith('video/') || ['mp4', 'webm', 'ogg', 'mov', 'mkv', 'avi'].includes(ext)) return 'video';
+  if (mimeType?.startsWith('audio/') || ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'webm', 'flac'].includes(ext)) return 'audio';
   return 'document';
 }
 
