@@ -49,6 +49,10 @@ import {
   PauseIcon,
   StopIcon,
   LinkIcon,
+  TrashIcon,
+  EditIcon,
+  MoreDotsIcon,
+  UserXIcon,
 } from './Icons';
 
 
@@ -341,6 +345,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     return {};
   });
 
+  // Message editing state
+  const [editingMsgId, setEditingMsgId] = useState(null);
+
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
       if (Object.keys(messageReactions).length > 0) {
@@ -627,10 +634,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         });
       }
     };
+    peer.onMessageEdit = (peerId, id, newText) => {
+      setMessages(prev => prev.map(m => m.id === id ? { ...m, text: newText, edited: true } : m));
+    };
+
+    peer.onMessageDelete = (peerId, id) => {
+      setMessages(prev => prev.filter(m => m.id !== id));
+      addToast('A message was deleted', 'info');
+    };
+
     peer.onRemoteMute = () => {};
     peer.onRemoteCamOff = () => {};
     peer.onKicked = () => {
-      addToast('You have been removed from this room.', 'error');
+      addToast('You have been removed from this room by the host.', 'error');
       setTimeout(() => router.push('/'), 2000);
     };
 
@@ -714,6 +730,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
   // Send message
   const sendMessage = async () => {
+    // If editing an existing message:
+    if (editingMsgId) {
+      const trimmed = inputText.trim();
+      if (!trimmed) return;
+      setMessages(prev => prev.map(m => m.id === editingMsgId ? { ...m, text: trimmed, edited: true } : m));
+      peerRef.current?.sendEditMessage(editingMsgId, trimmed);
+      setEditingMsgId(null);
+      setInputText('');
+      addToast('Message edited', 'success');
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      return;
+    }
+
     const text = inputText.trim();
     if (!text && selectedFiles.length === 0) return;
 
@@ -1054,6 +1083,38 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     peerRef.current?.sendReaction(emoji, msgId, action);
   };
 
+  const handleStartEdit = (msg) => {
+    setEditingMsgId(msg.id);
+    setInputText(msg.text || '');
+    setActiveMenuMsgId(null);
+    setReplyTo(null);
+    setTimeout(() => textareaRef.current?.focus(), 50);
+  };
+
+  const cancelEdit = () => {
+    setEditingMsgId(null);
+    setInputText('');
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+  };
+
+  const handleDeleteMessage = (msgId) => {
+    if (confirm('Delete this message for everyone?')) {
+      setMessages(prev => prev.filter(m => m.id !== msgId));
+      peerRef.current?.sendDeleteMessage(msgId);
+      setActiveMenuMsgId(null);
+      addToast('Message deleted', 'info');
+    }
+  };
+
+  const handleKickUser = (peerId, peerUsername) => {
+    if (confirm(`Remove ${peerUsername} from this room?`)) {
+      peerRef.current?.kickPeer(peerId);
+      setPeers(prev => prev.filter(p => p.peerId !== peerId));
+      addToast(`Removed ${peerUsername}`, 'info');
+      addSystemMessage(`Host removed ${peerUsername} from the room.`);
+    }
+  };
+
   const handleMessageTap = (msg, e) => {
     const now = Date.now();
     const DOUBLE_TAP_DELAY = 320;
@@ -1162,7 +1223,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         )}
 
-        {/* Double Click / Tap Action Sheet for Mobile & Desktop */}
+        {/* Message Action Sheet with Edit, Delete, Reply, Copy, React */}
         {activeMenuMsgId === msg.id && (
           <div className="message-action-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="action-sheet-reactions">
@@ -1190,6 +1251,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 <ReplyIcon size={13} />
                 <span>Reply</span>
               </button>
+
+              {/* Edit (for sender's text messages) */}
+              {isSent && msg.type === 'text' && (
+                <button
+                  className="action-btn"
+                  onClick={() => handleStartEdit(msg)}
+                  title="Edit"
+                >
+                  <EditIcon size={13} />
+                  <span>Edit</span>
+                </button>
+              )}
+
+              {/* Copy */}
               {msg.text && (
                 <button
                   className="action-btn"
@@ -1204,6 +1279,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   <span>Copy</span>
                 </button>
               )}
+
+              {/* Delete for everyone (sender or host) */}
+              {(isSent || isHost) && (
+                <button
+                  className="action-btn"
+                  style={{ color: '#f87171' }}
+                  onClick={() => handleDeleteMessage(msg.id)}
+                  title="Delete for everyone"
+                >
+                  <TrashIcon size={13} />
+                  <span>Delete</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1216,7 +1304,37 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
           }}
         >
-          {!isSent && <div className="message-sender">{msg.sender}</div>}
+          {/* Header Row: Sender Name + 3-Dots Button */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '2px', gap: '8px' }}>
+            {!isSent ? (
+              <div className="message-sender" style={{ margin: 0 }}>{msg.sender}</div>
+            ) : (
+              <div />
+            )}
+            <button
+              className="msg-dots-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
+              }}
+              title="Message options"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'currentColor',
+                opacity: 0.65,
+                cursor: 'pointer',
+                padding: '2px 4px',
+                borderRadius: '4px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                lineHeight: 1,
+              }}
+            >
+              <MoreDotsIcon size={14} />
+            </button>
+          </div>
 
           {msg.replyTo && (
             <div className="reply-preview">
@@ -1263,6 +1381,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           {msg.text && <div className="message-text">{msg.text}</div>}
 
           <div className="message-meta">
+            {msg.edited && <span style={{ fontSize: '9px', opacity: 0.65, fontStyle: 'italic', marginRight: '4px' }}>edited</span>}
             <span className="message-time">{formatTime(msg.timestamp)}</span>
             {isSent && <DoubleCheckIcon size={14} className="message-status-svg" />}
           </div>
@@ -1337,21 +1456,43 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               </div>
             </div>
             {peers.map((peer) => (
-              <div key={peer.peerId} className="user-item">
-                <div className="user-avatar" style={{ background: getUserColor(peer.username) }}>
-                  {getInitials(peer.username)}
-                  <div className="status-dot online" />
-                </div>
-                <div>
-                  <div className="user-name">{peer.username}</div>
-                  <div className="user-status-text">
-                    {peer.encrypted ? (
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
-                        <LockIcon size={9} /> Encrypted
-                      </span>
-                    ) : 'Connecting...'}
+              <div key={peer.peerId} className="user-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <div className="user-avatar" style={{ background: getUserColor(peer.username) }}>
+                    {getInitials(peer.username)}
+                    <div className="status-dot online" />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <div className="user-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{peer.username}</div>
+                    <div className="user-status-text">
+                      {peer.encrypted ? (
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
+                          <LockIcon size={9} /> Encrypted
+                        </span>
+                      ) : 'Connecting...'}
+                    </div>
                   </div>
                 </div>
+                {isHost && (
+                  <button
+                    className="btn btn-sm"
+                    style={{
+                      background: 'rgba(239, 68, 68, 0.15)',
+                      border: '1px solid rgba(239, 68, 68, 0.35)',
+                      color: '#f87171',
+                      padding: '3px 8px',
+                      fontSize: '11px',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      marginLeft: '6px',
+                    }}
+                    onClick={() => handleKickUser(peer.peerId, peer.username)}
+                    title={`Remove ${peer.username} from room`}
+                  >
+                    Kick
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -1449,6 +1590,22 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                     <button className="remove-file" onClick={() => removeSelectedFile(i)}><CloseIcon size={10} /></button>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* Message Editing Banner */}
+            {editingMsgId && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 14px', background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '8px', margin: '0 0 6px 0', fontSize: '12px', color: '#a5b4fc' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <EditIcon size={14} /> Editing message...
+                </span>
+                <button
+                  style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px' }}
+                  onClick={cancelEdit}
+                  title="Cancel edit"
+                >
+                  <CloseIcon size={14} />
+                </button>
               </div>
             )}
 

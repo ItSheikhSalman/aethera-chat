@@ -611,6 +611,36 @@ export class PeerManager {
       return;
     }
 
+    // Message Edit (sender edited their message)
+    if (data.type === 'edit-message') {
+      if (this.onMessageEdit) {
+        this.onMessageEdit(peerId, data.id, data.newText);
+      }
+      if (this.isHost) {
+        for (const [otherId, otherConn] of this.connections) {
+          if (otherId !== peerId && otherConn && otherConn.open) {
+            otherConn.send(data);
+          }
+        }
+      }
+      return;
+    }
+
+    // Message Delete (sender or host deleted message)
+    if (data.type === 'delete-message') {
+      if (this.onMessageDelete) {
+        this.onMessageDelete(peerId, data.id);
+      }
+      if (this.isHost) {
+        for (const [otherId, otherConn] of this.connections) {
+          if (otherId !== peerId && otherConn && otherConn.open) {
+            otherConn.send(data);
+          }
+        }
+      }
+      return;
+    }
+
     // File transfer data
     if (data.type === 'file-start' || data.type === 'file-chunk' || data.type === 'file-end') {
       if (this.onFileData) {
@@ -1082,6 +1112,24 @@ export class PeerManager {
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
         conn.send({ type: 'reaction', emoji, messageId, action });
+      }
+    }
+  }
+
+  sendEditMessage(id, newText) {
+    console.log('[Message] Sending edit for message:', id);
+    for (const [, conn] of this.connections) {
+      if (conn && conn.open) {
+        conn.send({ type: 'edit-message', id, newText });
+      }
+    }
+  }
+
+  sendDeleteMessage(id) {
+    console.log('[Message] Sending delete for message:', id);
+    for (const [, conn] of this.connections) {
+      if (conn && conn.open) {
+        conn.send({ type: 'delete-message', id });
       }
     }
   }
