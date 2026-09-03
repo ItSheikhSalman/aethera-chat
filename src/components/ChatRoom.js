@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PeerManager } from '@/lib/peer';
-import { FileReceiver, sendFile, sendFileToPeers } from '@/lib/fileTransfer';
+import { FileReceiver, sendFile, sendFileToPeers, fileToDataUrl } from '@/lib/fileTransfer';
 import {
   formatTime,
   formatDuration,
@@ -506,7 +506,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     };
 
     fileReceiver.onFileComplete = (result) => {
-      if (result.messageId && result.blob) storeFileBlob(result.messageId, result.blob);
+      if (result.messageId && result.url) storeFileBlob(result.messageId, result.url);
       setTransferProgress(prev => { const next = { ...prev }; delete next[result.fileId]; return next; });
       setMessages(prev => {
         const exists = prev.some(msg => msg.id === result.messageId);
@@ -657,8 +657,11 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             const restoreUrls = async () => {
               const restored = await Promise.all(parsed.map(async (msg) => {
                 if (msg.fileReady && msg.id) {
-                  const blob = await getFileBlob(msg.id);
-                  if (blob) return { ...msg, fileUrl: URL.createObjectURL(blob) };
+                  const stored = await getFileBlob(msg.id);
+                  if (stored) {
+                    const url = typeof stored === 'string' ? stored : URL.createObjectURL(stored);
+                    return { ...msg, fileUrl: url };
+                  }
                 }
                 return msg;
               }));
@@ -671,10 +674,10 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }
   }, [roomId]);
 
-  // Persist messages
+  // Persist messages (strip data and blob URLs from localStorage)
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
-      const cleaned = messages.map(msg => msg.fileUrl?.startsWith('blob:') ? { ...msg, fileUrl: null } : msg);
+      const cleaned = messages.map(msg => (msg.fileUrl?.startsWith('blob:') || msg.fileUrl?.startsWith('data:')) ? { ...msg, fileUrl: null } : msg);
       localStorage.setItem(`aethera_history_${roomId}`, JSON.stringify(cleaned));
     }
   }, [messages, roomId]);
@@ -726,13 +729,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (selectedFiles.length > 0) {
       for (const file of selectedFiles) {
         const fileMessageId = generateMessageId();
+        const fileDataUrl = await fileToDataUrl(file);
+        storeFileBlob(fileMessageId, fileDataUrl);
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
           fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
-          fileUrl: URL.createObjectURL(file), fileReady: true,
+          fileUrl: fileDataUrl, fileReady: true,
         };
-        storeFileBlob(fileMessageId, file);
         setMessages(prev => [...prev, fileMessage]);
         await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
 
@@ -790,13 +794,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const file = new File([audioBlob], `voice-note-${Date.now()}.${ext}`, { type: actualMime });
         stream.getTracks().forEach(track => track.stop());
         const fileMessageId = generateMessageId();
+        const fileDataUrl = await fileToDataUrl(file);
+        storeFileBlob(fileMessageId, fileDataUrl);
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
           fileName: file.name, fileSize: file.size, fileType: file.type,
-          fileUrl: URL.createObjectURL(file), fileReady: true,
+          fileUrl: fileDataUrl, fileReady: true,
         };
-        storeFileBlob(fileMessageId, file);
         setMessages(prev => [...prev, fileMessage]);
         await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
 
