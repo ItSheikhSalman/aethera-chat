@@ -1,9 +1,40 @@
 // ============================================================
 // SecureVault Chat — File Transfer Engine
-// Chunked file transfer over WebRTC DataChannel (Base64 Safe)
+// 16KB Base64-Safe Chunked File Transfer over WebRTC DataChannel
 // ============================================================
 
-const CHUNK_SIZE = 64 * 1024; // 64KB raw chunk size
+// 16KB raw = ~21.8KB Base64 (well under WebRTC 64KB SCTP message limit)
+const CHUNK_SIZE = 16 * 1024;
+
+/**
+ * Determine proper MIME type from fileName and fallback fileType
+ */
+export function getProperMimeType(fileName, fallbackType) {
+  if (fallbackType && fallbackType !== 'application/octet-stream' && fallbackType.includes('/')) {
+    return fallbackType;
+  }
+  const ext = fileName ? fileName.split('.').pop()?.toLowerCase() : '';
+  const mimeMap = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    m4a: 'audio/mp4',
+    pdf: 'application/pdf',
+    txt: 'text/plain',
+    zip: 'application/zip',
+  };
+  return mimeMap[ext] || fallbackType || 'application/octet-stream';
+}
 
 /**
  * Convert ArrayBuffer to Base64 string safely without stack overflow
@@ -33,12 +64,13 @@ export function base64ToArrayBuffer(base64) {
 }
 
 /**
- * Split a file into Base64-safe chunks for transfer over PeerJS JSON DataChannel
+ * Split a file into 16KB Base64-safe chunks for transfer over PeerJS JSON DataChannel
  */
 export async function chunkFile(file) {
   const arrayBuffer = await file.arrayBuffer();
   const totalChunks = Math.ceil(arrayBuffer.byteLength / CHUNK_SIZE) || 1;
   const chunks = [];
+  const properType = getProperMimeType(file.name, file.type);
 
   for (let i = 0; i < totalChunks; i++) {
     const start = i * CHUNK_SIZE;
@@ -55,16 +87,17 @@ export async function chunkFile(file) {
     fileId: `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
     fileName: file.name,
     fileSize: file.size,
-    fileType: file.type || 'application/octet-stream',
+    fileType: properType,
     totalChunks,
     chunks,
   };
 }
 
 /**
- * Reassemble chunks into a real binary Blob
+ * Reassemble chunks into a real binary Blob with proper MIME type
  */
-export function assembleChunks(chunksMap, fileType) {
+export function assembleChunks(chunksMap, fileType, fileName = '') {
+  const properType = getProperMimeType(fileName, fileType);
   const sortedChunks = Object.keys(chunksMap)
     .sort((a, b) => parseInt(a) - parseInt(b))
     .map(key => {
@@ -75,7 +108,7 @@ export function assembleChunks(chunksMap, fileType) {
       return chunk;
     });
 
-  return new Blob(sortedChunks, { type: fileType || 'application/octet-stream' });
+  return new Blob(sortedChunks, { type: properType });
 }
 
 /**
@@ -95,7 +128,7 @@ export function revokePreviewUrl(url) {
 }
 
 /**
- * Send a file to ALL connected peers with progress tracking
+ * Send a file to ALL connected peers with progress tracking & buffer backpressure
  */
 export async function sendFileToPeers(connections, peerPublicKeys, myUsername, file, onProgress, messageId) {
   const chunked = await chunkFile(file);
@@ -124,7 +157,7 @@ export async function sendFileToPeers(connections, peerPublicKeys, myUsername, f
     try { conn.send(startMsg); } catch (e) { console.error('[FileTransfer] file-start error:', e); }
   }
 
-  // Send chunks with small pause to prevent DataChannel buffer overflows
+  // Send 16KB chunks with pacing to prevent DataChannel buffer overflows
   for (let i = 0; i < chunked.chunks.length; i++) {
     const chunk = chunked.chunks[i];
     const chunkMsg = {
@@ -138,6 +171,14 @@ export async function sendFileToPeers(connections, peerPublicKeys, myUsername, f
 
     for (const conn of targetConnections) {
       if (conn.open) {
+        // Check buffer backpressure
+        try {
+          const dc = conn._dc || conn.dataChannel;
+          if (dc && dc.bufferedAmount > 48 * 1024) {
+            await new Promise(r => setTimeout(r, 30));
+          }
+        } catch (e) {}
+
         try { conn.send(chunkMsg); } catch (e) { console.error('[FileTransfer] file-chunk error:', e); }
       }
     }
@@ -145,10 +186,14 @@ export async function sendFileToPeers(connections, peerPublicKeys, myUsername, f
     const progress = Math.round(((i + 1) / chunked.totalChunks) * 100);
     if (onProgress) onProgress(progress);
 
-    if (i % 4 === 3) {
+    // Yield every 2 chunks to avoid freezing the UI thread or clogging SCTP
+    if (i % 2 === 1) {
       await new Promise(resolve => setTimeout(resolve, 15));
     }
   }
+
+  // Small delay before completion signal to ensure all chunks are flushed
+  await new Promise(resolve => setTimeout(resolve, 60));
 
   // Send file-end completion signal
   const endMsg = {
@@ -195,10 +240,12 @@ export async function sendFile(connection, file, onProgress, messageId) {
     const progress = Math.round(((i + 1) / chunked.totalChunks) * 100);
     if (onProgress) onProgress(progress);
 
-    if (i % 4 === 3) {
+    if (i % 2 === 1) {
       await new Promise(resolve => setTimeout(resolve, 15));
     }
   }
+
+  await new Promise(resolve => setTimeout(resolve, 60));
 
   if (connection.open) {
     connection.send({
@@ -266,7 +313,7 @@ export class FileReceiver {
       const pending = this.pendingFiles.get(data.fileId);
       if (!pending) return null;
 
-      const blob = assembleChunks(pending.receivedChunks, pending.fileType);
+      const blob = assembleChunks(pending.receivedChunks, pending.fileType, pending.fileName);
       const url = createPreviewUrl(blob);
 
       this.pendingFiles.delete(data.fileId);
