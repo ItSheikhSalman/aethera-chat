@@ -285,10 +285,30 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [isSwapped, setIsSwapped] = useState(false); // PiP view swap
   const rawStreamRef = useRef(null);
 
-  // Message Reactions & Hover State
-  const [messageReactions, setMessageReactions] = useState({});
+  // Message Reactions, Hover State & Action Sheet
+  const [messageReactions, setMessageReactions] = useState(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const saved = localStorage.getItem(`aethera_reactions_${roomId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') return parsed;
+        } catch (e) { console.error('Failed to parse reactions:', e); }
+      }
+    }
+    return {};
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId && Object.keys(messageReactions).length > 0) {
+      localStorage.setItem(`aethera_reactions_${roomId}`, JSON.stringify(messageReactions));
+    }
+  }, [messageReactions, roomId]);
+
   const [hoveredMsgId, setHoveredMsgId] = useState(null);
   const [reactingMsgId, setReactingMsgId] = useState(null);
+  const [activeMenuMsgId, setActiveMenuMsgId] = useState(null);
+  const lastTapRef = useRef({ time: 0, id: null });
 
   // Audio Recording
   const [isRecording, setIsRecording] = useState(false);
@@ -842,12 +862,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       };
     });
     setReactingMsgId(null);
-    if (peerRef.current?.connections) {
-      for (const [, conn] of peerRef.current.connections) {
-        if (conn && conn.open) {
-          conn.send({ type: 'reaction', emoji, messageId: msgId });
-        }
-      }
+    setActiveMenuMsgId(null);
+    peerRef.current?.sendReaction(emoji, msgId);
+  };
+
+  const handleMessageTap = (msg, e) => {
+    const now = Date.now();
+    const DOUBLE_TAP_DELAY = 320;
+    if (lastTapRef.current.id === msg.id && (now - lastTapRef.current.time) < DOUBLE_TAP_DELAY) {
+      e.stopPropagation();
+      setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
+      lastTapRef.current = { time: 0, id: null };
+    } else {
+      lastTapRef.current = { time: now, id: msg.id };
     }
   };
 
@@ -947,7 +974,60 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         )}
 
-        <div className="message-bubble" onDoubleClick={() => setReplyTo(msg)}>
+        {/* Double Click / Tap Action Sheet for Mobile & Desktop */}
+        {activeMenuMsgId === msg.id && (
+          <div className="message-action-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="action-sheet-reactions">
+              {['👍', '❤️', '😂', '🔥', '👏', '🚀'].map(emoji => (
+                <button
+                  key={emoji}
+                  onClick={() => handleAddReaction(msg.id, emoji)}
+                  title={`React ${emoji}`}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+            <div className="action-sheet-divider" />
+            <div className="action-sheet-actions">
+              <button
+                className="action-btn"
+                onClick={() => {
+                  setReplyTo(msg);
+                  setActiveMenuMsgId(null);
+                  textareaRef.current?.focus();
+                }}
+                title="Reply"
+              >
+                <ReplyIcon size={13} />
+                <span>Reply</span>
+              </button>
+              {msg.text && (
+                <button
+                  className="action-btn"
+                  onClick={() => {
+                    navigator.clipboard.writeText(msg.text);
+                    addToast('Copied to clipboard', 'info');
+                    setActiveMenuMsgId(null);
+                  }}
+                  title="Copy"
+                >
+                  <CopyIcon size={13} />
+                  <span>Copy</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div
+          className="message-bubble"
+          onClick={(e) => handleMessageTap(msg, e)}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
+          }}
+        >
           {!isSent && <div className="message-sender">{msg.sender}</div>}
 
           {msg.replyTo && (
@@ -1130,7 +1210,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
 
           {/* Messages */}
-          <div className="messages-area" style={{ flex: 1, overflowY: 'auto' }}>
+          <div
+            className="messages-area"
+            style={{ flex: 1, overflowY: 'auto' }}
+            onClick={() => {
+              setActiveMenuMsgId(null);
+              setReactingMsgId(null);
+            }}
+          >
             {messages.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-icon"><LockIcon size={28} /></div>

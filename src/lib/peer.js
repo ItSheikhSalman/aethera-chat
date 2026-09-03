@@ -472,9 +472,17 @@ export class PeerManager {
 
     // Collaborative: Live Reactions
     if (data.type === 'reaction') {
-      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji);
+      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji, data.messageId);
       if (this.onReaction) {
-        this.onReaction(peerId, data.emoji);
+        this.onReaction(peerId, data.emoji, data.messageId);
+      }
+      if (this.isHost) {
+        // Forward reaction to other connected peers in mesh
+        for (const [otherId, otherConn] of this.connections) {
+          if (otherId !== peerId && otherConn && otherConn.open) {
+            otherConn.send(data);
+          }
+        }
       }
       return;
     }
@@ -864,10 +872,12 @@ export class PeerManager {
     }
   }
 
-  sendReaction(emoji) {
-    console.log('[Interaction] Sending emoji reaction:', emoji);
+  sendReaction(emoji, messageId) {
+    console.log('[Interaction] Sending emoji reaction:', emoji, messageId);
     for (const [, conn] of this.connections) {
-      conn.send({ type: 'reaction', emoji });
+      if (conn && conn.open) {
+        conn.send({ type: 'reaction', emoji, messageId });
+      }
     }
   }
 
