@@ -663,22 +663,22 @@ img, video { max-width: 100%; display: block; }
   position: absolute;
   bottom: calc(100% + 12px);
   left: 0;
-  z-index: 1000;
+  z-index: 10000 !important;
   animation: emojiSlideIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .emoji-picker-container {
-  width: 340px;
+  width: 360px;
   max-width: calc(100vw - 20px);
-  max-height: 380px;
-  background: #0d0d18 !important;
+  max-height: 420px;
+  background: #0b0b14 !important;
   border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  border-radius: 18px !important;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.9), 0 0 24px rgba(99, 102, 241, 0.15) !important;
+  border-radius: 20px !important;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.95), 0 0 30px rgba(99, 102, 241, 0.2) !important;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  z-index: 1000 !important;
+  z-index: 10000 !important;
 }
 
 @keyframes emojiSlideIn {
@@ -851,14 +851,125 @@ img, video { max-width: 100%; display: block; }
   color: #64748b;
 }
 
-/* Stickers Grid */
+/* ============================================================
+   TELEGRAM-STYLE ANIMATED STICKERS & PACKS
+   ============================================================ */
+.tab-badge {
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #f59e0b, #ef4444);
+  color: #fff;
+  margin-left: 4px;
+  letter-spacing: 0.5px;
+}
+
+/* Sticker Packs Navigation Bar */
+.sticker-packs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  overflow-x: auto;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.25);
+  scrollbar-width: none;
+}
+.sticker-packs-bar::-webkit-scrollbar {
+  display: none;
+}
+.sticker-pack-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 140ms ease;
+  flex-shrink: 0;
+}
+.sticker-pack-btn:hover {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.08);
+}
+.sticker-pack-btn.active {
+  color: #fff;
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 12px rgba(99, 102, 241, 0.25);
+}
+
+/* Animated Stickers Grid */
+.stickers-grid-animated {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding: 12px;
+  overflow-y: auto;
+  max-height: 270px;
+}
+
+.sticker-card-anim {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 6px 8px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  overflow: hidden;
+}
+
+.sticker-card-anim:hover {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.45);
+  transform: translateY(-3px) scale(1.05);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 16px rgba(99, 102, 241, 0.2);
+}
+
+.sticker-card-anim:active {
+  transform: scale(0.95);
+}
+
+.sticker-graphic-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 68px;
+  height: 68px;
+}
+
+.sticker-card-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-top: 6px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Legacy Stickers Grid fallback */
 .stickers-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 8px;
   padding: 10px;
   overflow-y: auto;
-  max-height: 220px;
+  max-height: 240px;
 }
 
 .sticker-card {
@@ -902,46 +1013,62 @@ img, video { max-width: 100%; display: block; }
   max-width: 100%;
 }
 
-/* In-Chat Sticker Display */
+/* In-Chat Telegram-Style Animated Sticker Display */
 .message-sticker-wrap {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 4px 2px;
+  padding: 6px;
+  transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.55));
+  animation: stickerDropIn 350ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-.sticker-big-emoji {
-  font-size: 58px;
-  line-height: 1.1;
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45));
-  animation: stickerBounce 300ms cubic-bezier(0.16, 1, 0.3, 1);
+.message-sticker-wrap:hover {
+  transform: scale(1.08) translateY(-2px);
 }
 
-@keyframes stickerBounce {
-  0% { transform: scale(0.6); opacity: 0; }
-  70% { transform: scale(1.15); }
-  100% { transform: scale(1); opacity: 1; }
+@keyframes stickerDropIn {
+  0% { opacity: 0; transform: scale(0.6) translateY(10px); }
+  70% { transform: scale(1.08) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .sticker-badge-tag {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #a5b4fc;
-  background: rgba(99, 102, 241, 0.18);
-  padding: 2px 8px;
+  color: #c7d2fe;
+  background: rgba(99, 102, 241, 0.25);
+  padding: 2px 10px;
   border-radius: 9999px;
-  margin-top: 4px;
+  margin-top: 6px;
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(99, 102, 241, 0.3);
 }
 
 .message-wrapper:has(.message-sticker-wrap) .message-bubble {
   background: transparent !important;
   border: none !important;
   box-shadow: none !important;
+  padding: 4px !important;
 }
 
 .message-wrapper:has(.message-sticker-wrap) .message-bubble::after {
   display: none !important;
+}
+
+.message-wrapper:has(.message-sticker-wrap) .message-meta {
+  background: rgba(0, 0, 0, 0.6) !important;
+  backdrop-filter: blur(10px) !important;
+  padding: 2px 8px !important;
+  border-radius: 9999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  align-self: flex-end !important;
+  margin-top: -8px !important;
+  position: relative !important;
+  z-index: 5 !important;
 }
 
 /* ============================================================
@@ -1417,7 +1544,7 @@ img, video { max-width: 100%; display: block; }
   max-width: 900px;
   margin: 0 auto;
   position: relative;
-  z-index: 100;
+  z-index: 5000;
 }
 .floating-input-pill {
   display: flex;
@@ -2175,7 +2302,7 @@ img, video { max-width: 100%; display: block; }
     max-width: 100% !important;
     flex-shrink: 0 !important;
     position: relative !important;
-    z-index: 100 !important;
+    z-index: 5000 !important;
     touch-action: manipulation !important;
   }
 
@@ -2283,25 +2410,25 @@ img, video { max-width: 100%; display: block; }
     border-radius: 16px !important;
   }
 
-  /* Emoji & Sticker Picker Mobile Drawer (Fixed above input, high z-index) */
+  /* Emoji & Sticker Picker Mobile Drawer (Fixed above input, ultra high z-index) */
   .emoji-picker-floating-wrap {
     position: fixed !important;
-    bottom: 68px !important;
+    bottom: 66px !important;
     left: 8px !important;
     right: 8px !important;
     width: auto !important;
-    z-index: 1000 !important;
+    z-index: 10000 !important;
   }
 
   .emoji-picker-container {
     width: 100% !important;
     max-width: 100% !important;
-    max-height: 290px !important;
-    background: #0d0d18 !important;
-    border: 1px solid rgba(255, 255, 255, 0.14) !important;
-    border-radius: 16px !important;
-    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.95), 0 0 24px rgba(99, 102, 241, 0.2) !important;
-    z-index: 1000 !important;
+    max-height: 350px !important;
+    background: #0b0b14 !important;
+    border: 1px solid rgba(255, 255, 255, 0.15) !important;
+    border-radius: 18px !important;
+    box-shadow: 0 16px 60px rgba(0, 0, 0, 0.98), 0 0 30px rgba(99, 102, 241, 0.25) !important;
+    z-index: 10000 !important;
   }
 }
 

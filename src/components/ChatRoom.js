@@ -22,6 +22,7 @@ import {
   playCallEndSound,
 } from '@/lib/sounds';
 import EmojiPicker from './EmojiPicker';
+import AnimatedSticker from './AnimatedSticker';
 import {
   AetheraLogo,
   LockIcon,
@@ -810,15 +811,16 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
-  // Send Sticker
+  // Send Animated Sticker
   const sendSticker = async (sticker) => {
-    const stickerEmoji = typeof sticker === 'object' ? sticker.emoji : sticker;
-    const stickerName = typeof sticker === 'object' ? sticker.name : '';
+    const stickerId = typeof sticker === 'object' ? (sticker.id || sticker.emoji) : sticker;
+    const stickerName = typeof sticker === 'object' ? (sticker.name || '') : '';
 
     const messageObj = {
       id: generateMessageId(),
       type: 'sticker',
-      text: stickerEmoji,
+      stickerId: stickerId,
+      text: stickerId,
       stickerName,
       sender: username,
       color: getUserColor(username),
@@ -1400,8 +1402,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           )}
 
           {msg.type === 'sticker' ? (
-            <div className="message-sticker-wrap">
-              <div className="sticker-big-emoji">{msg.text}</div>
+            <div className="message-sticker-wrap" title={msg.stickerName || 'Animated Sticker'}>
+              <AnimatedSticker id={msg.stickerId || msg.text} size={135} />
               {msg.stickerName && <span className="sticker-badge-tag">{msg.stickerName}</span>}
             </div>
           ) : (
@@ -1859,6 +1861,24 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
           {/* Floating Rounded Input Pill */}
           <div className="floating-input-wrap">
+            {showEmoji && (
+              <div
+                className="emoji-picker-floating-wrap"
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+              >
+                <EmojiPicker
+                  onSelect={(emoji) => {
+                    setInputText(prev => prev + emoji);
+                  }}
+                  onSelectSticker={(sticker) => {
+                    sendSticker(sticker);
+                  }}
+                  onClose={() => setShowEmoji(false)}
+                />
+              </div>
+            )}
+
             {replyTo && (
               <div className="reply-bar">
                 <div className="reply-info">
@@ -1960,23 +1980,6 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 >
                   <SendIcon size={16} />
                 </button>
-
-                {showEmoji && (
-                  <div
-                    className="emoji-picker-floating-wrap"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <EmojiPicker
-                      onSelect={(emoji) => {
-                        setInputText(prev => prev + emoji);
-                      }}
-                      onSelectSticker={(sticker) => {
-                        sendSticker(sticker);
-                      }}
-                      onClose={() => setShowEmoji(false)}
-                    />
-                  </div>
-                )}
               </div>
             )}
 
