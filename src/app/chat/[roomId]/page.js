@@ -3,7 +3,17 @@
 import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
-import ChatRoom from '@/components/ChatRoom';
+import dynamic from 'next/dynamic';
+
+const ChatRoom = dynamic(() => import('@/components/ChatRoom'), {
+  ssr: false,
+  loading: () => (
+    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <div className="spinner" />
+      <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading secure room...</p>
+    </div>
+  ),
+});
 
 export default function ChatRoomPage() {
   return (

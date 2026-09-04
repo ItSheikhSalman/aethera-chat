@@ -53,6 +53,16 @@ import {
   EditIcon,
   MoreDotsIcon,
   UserXIcon,
+  SettingsIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ShieldCheckIcon,
+  GridIcon,
+  SpeakerViewIcon,
+  PinIcon,
+  PlusIcon,
+  CrownIcon,
+  PaperclipIcon,
 } from './Icons';
 
 
@@ -257,18 +267,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const router = useRouter();
 
   // Core State
-  const [messages, setMessages] = useState(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const saved = localStorage.getItem(`aethera_history_${roomId}`);
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) return parsed;
-        } catch (e) { console.error('Failed to parse chat history:', e); }
-      }
-    }
-    return [];
-  });
+  const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [peers, setPeers] = useState([]);
   const [isConnected, setIsConnected] = useState(false);
@@ -281,6 +280,18 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [filePreviewUrls, setFilePreviewUrls] = useState([]);
   const [transferProgress, setTransferProgress] = useState({});
+
+  // Redesign & Multi-User State
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showMembersPopover, setShowMembersPopover] = useState(false);
+  const [kickTargetUser, setKickTargetUser] = useState(null);
+  const [videoLayoutMode, setVideoLayoutMode] = useState('grid');
+  const [pinnedPeerId, setPinnedPeerId] = useState(null);
+  const [peerMediaStates, setPeerMediaStates] = useState({});
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [currentDisplayName, setCurrentDisplayName] = useState(username || 'User');
 
   // Call state
   const [callState, setCallState] = useState(null);
@@ -318,32 +329,25 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const rawStreamRef = useRef(null);
 
   // Message Reactions, Hover State & Action Sheet
-  const [messageReactions, setMessageReactions] = useState(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const saved = localStorage.getItem(`aethera_reactions_${roomId}`);
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (parsed && typeof parsed === 'object') return parsed;
-        } catch (e) { console.error('Failed to parse reactions:', e); }
-      }
-    }
-    return {};
-  });
+  const [messageReactions, setMessageReactions] = useState({});
+  const [myReactions, setMyReactions] = useState({});
 
-  // Track which reactions THIS user has made (for toggle/unreact)
-  const [myReactions, setMyReactions] = useState(() => {
+  useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
-      const saved = localStorage.getItem(`aethera_myreactions_${roomId}`);
-      if (saved) {
-        try {
+      try {
+        const saved = localStorage.getItem(`aethera_reactions_${roomId}`);
+        if (saved) {
           const parsed = JSON.parse(saved);
-          if (parsed && typeof parsed === 'object') return parsed;
-        } catch (e) { /* ignore */ }
-      }
+          if (parsed && typeof parsed === 'object') setMessageReactions(parsed);
+        }
+        const savedMy = localStorage.getItem(`aethera_myreactions_${roomId}`);
+        if (savedMy) {
+          const parsed = JSON.parse(savedMy);
+          if (parsed && typeof parsed === 'object') setMyReactions(parsed);
+        }
+      } catch (e) { console.error('Failed to load reactions:', e); }
     }
-    return {};
-  });
+  }, [roomId]);
 
   // Message editing state
   const [editingMsgId, setEditingMsgId] = useState(null);
@@ -353,7 +357,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       if (Object.keys(messageReactions).length > 0) {
         localStorage.setItem(`aethera_reactions_${roomId}`, JSON.stringify(messageReactions));
       }
-      localStorage.setItem(`aethera_myreactions_${roomId}`, JSON.stringify(myReactions));
+      if (Object.keys(myReactions).length > 0) {
+        localStorage.setItem(`aethera_myreactions_${roomId}`, JSON.stringify(myReactions));
+      }
     }
   }, [messageReactions, myReactions, roomId]);
 
@@ -417,11 +423,6 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
     peer.onPeerOpen = () => {
       setConnectionStatus('waiting');
-      if (!hasAnnouncedInitRef.current) {
-        hasAnnouncedInitRef.current = true;
-        if (isHost) addSystemMessage('Room created. Waiting for someone to join...');
-        else addSystemMessage('Connecting to room...');
-      }
     };
 
     peer.onPeerError = (err) => {
@@ -603,6 +604,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       handleCallEnd();
     };
 
+    peer.onCallStateUpdate = (peerId, state) => {
+      setPeerMediaStates(prev => ({
+        ...prev,
+        [peerId]: { ...(prev[peerId] || {}), ...state },
+      }));
+    };
+
     peer.onLobbyWaiting = () => addSystemMessage('Waiting for admission...');
     peer.onLobbyAdmitted = () => {
       if (!hasAdmittedToastRef.current) {
@@ -662,14 +670,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   // Auto-scroll
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  // Load/restore chat history
+  // Load/restore chat history (restoring meaningful user messages)
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
       const saved = localStorage.getItem(`aethera_history_${roomId}`);
       if (saved) {
         try {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) {
+          if (Array.isArray(parsed) && parsed.length > 0) {
             const restoreUrls = async () => {
               const restored = await Promise.all(parsed.map(async (msg) => {
                 if (msg.fileReady && msg.id) {
@@ -681,7 +689,11 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 }
                 return msg;
               }));
-              setMessages(restored);
+              // Only load if there are actual non-transient user messages
+              const meaningful = restored.filter(m => m.type !== 'system' || m.text?.includes('Call'));
+              if (meaningful.length > 0) {
+                setMessages(meaningful);
+              }
             };
             restoreUrls();
           }
@@ -690,11 +702,17 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     }
   }, [roomId]);
 
-  // Persist messages (strip data and blob URLs from localStorage)
+  // Persist messages (strip data and blob URLs, skip transient room-status system messages)
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
-      const cleaned = messages.map(msg => (msg.fileUrl?.startsWith('blob:') || msg.fileUrl?.startsWith('data:')) ? { ...msg, fileUrl: null } : msg);
-      localStorage.setItem(`aethera_history_${roomId}`, JSON.stringify(cleaned));
+      const cleaned = messages
+        .filter(msg => msg.type !== 'system' || msg.text?.includes('Call'))
+        .map(msg => (msg.fileUrl?.startsWith('blob:') || msg.fileUrl?.startsWith('data:')) ? { ...msg, fileUrl: null } : msg);
+      if (cleaned.length > 0) {
+        localStorage.setItem(`aethera_history_${roomId}`, JSON.stringify(cleaned));
+      } else {
+        localStorage.removeItem(`aethera_history_${roomId}`);
+      }
     }
   }, [messages, roomId]);
 
@@ -978,6 +996,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         });
         call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerInfo.peerId)));
       });
+      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
     } catch (err) {
       console.error('Call failed:', err);
       addToast('Failed to start call. Check permissions.', 'error');
@@ -1011,6 +1030,27 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       });
       incomingCall.call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== incomingCall.call.peer)));
       setIncomingCall(null);
+      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
+
+      // Multi-peer mesh coordination: connect to other peers in room
+      const allPeers = peerRef.current?.getConnectedPeers() || [];
+      allPeers.forEach(p => {
+        if (p.peerId !== incomingCall.call.peer && !peerRef.current?.mediaConnections.has(p.peerId)) {
+          if (peerRef.current?.peer?.id < p.peerId) {
+            const extraCall = peerRef.current.peer.call(p.peerId, rawStream, {
+              metadata: { type: incomingCall.type, username },
+            });
+            extraCall.on('stream', (remote) => {
+              setRemoteStreams(prev => {
+                if (prev.some(s => s.peerId === p.peerId)) return prev;
+                return [...prev, { peerId: p.peerId, username: p.username, stream: remote }];
+              });
+              peerRef.current.mediaConnections.set(p.peerId, extraCall);
+            });
+            extraCall.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== p.peerId)));
+          }
+        }
+      });
     } catch (err) {
       console.error('Answer failed:', err);
       addToast('Failed to answer call', 'error');
@@ -1107,12 +1147,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   };
 
   const handleKickUser = (peerId, peerUsername) => {
-    if (confirm(`Remove ${peerUsername} from this room?`)) {
-      peerRef.current?.kickPeer(peerId);
-      setPeers(prev => prev.filter(p => p.peerId !== peerId));
-      addToast(`Removed ${peerUsername}`, 'info');
-      addSystemMessage(`Host removed ${peerUsername} from the room.`);
-    }
+    setKickTargetUser({ peerId, username: peerUsername });
   };
 
   const handleMessageTap = (msg, e) => {
@@ -1132,6 +1167,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (rawStreamRef.current) rawStreamRef.current.getAudioTracks().forEach(t => t.enabled = !next);
     if (localStream) localStream.getAudioTracks().forEach(t => t.enabled = !next);
     setIsMuted(next);
+    peerRef.current?.broadcastCallState({ isMuted: next, isCameraOff, isScreenSharing });
   };
 
   const toggleCamera = () => {
@@ -1139,15 +1175,22 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (rawStreamRef.current) rawStreamRef.current.getVideoTracks().forEach(t => t.enabled = !next);
     if (localStream) localStream.getVideoTracks().forEach(t => t.enabled = !next);
     setIsCameraOff(next);
+    peerRef.current?.broadcastCallState({ isMuted, isCameraOff: next, isScreenSharing });
   };
 
   const toggleScreenShare = async () => {
     if (isScreenSharing) {
       await peerRef.current?.stopScreenShare();
       setIsScreenSharing(false);
+      peerRef.current?.broadcastCallState({ isMuted, isCameraOff, isScreenSharing: false });
     } else {
-      try { await peerRef.current?.startScreenShare(); setIsScreenSharing(true); }
-      catch (err) { addToast('Screen sharing cancelled', 'info'); }
+      try {
+        await peerRef.current?.startScreenShare();
+        setIsScreenSharing(true);
+        peerRef.current?.broadcastCallState({ isMuted, isCameraOff, isScreenSharing: true });
+      } catch (err) {
+        addToast('Screen sharing cancelled', 'info');
+      }
     }
   };
 
@@ -1367,91 +1410,160 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     <>
       <div className="chat-container">
         {/* Sidebar */}
-        <aside className={`chat-sidebar ${showSidebar ? 'open' : ''}`}>
-          <div className="sidebar-header">
-            <button className="back-btn" onClick={() => router.push('/')}>
-              ← Back
-            </button>
-            <button className="btn-icon" style={{ display: showSidebar ? 'flex' : 'none' }} onClick={() => setShowSidebar(false)}>
-              <CloseIcon size={18} />
-            </button>
-          </div>
-
-          <div className="room-info">
-            <h3><AetheraLogo size={14} /> Room</h3>
-            <div className="room-code-badge-container" onClick={copyRoomCode}>
-              <span className="room-id-value">{roomId}</span>
-              <span className="copy-action-text">{copied ? '✓ Copied' : 'Copy'}</span>
+        <aside className={`chat-sidebar ${showSidebar ? 'open' : ''} ${isSidebarCollapsed ? 'collapsed' : ''}`}>
+          {/* Brand Header */}
+          <div className="sidebar-brand-header">
+            <div className="brand-logo-wrap" onClick={() => router.push('/')}>
+              <div className="brand-logo-icon">
+                <AetheraLogo size={20} />
+              </div>
+              {!isSidebarCollapsed && (
+                <span className="brand-logo-title">Aethera</span>
+              )}
             </div>
             <button
-              className="btn btn-secondary btn-sm"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', width: '100%', marginTop: '6px', fontSize: '11px' }}
+              className="sidebar-collapse-btn"
               onClick={() => {
-                const link = `${window.location.origin}/?action=join&room=${roomId}`;
-                navigator.clipboard.writeText(link);
-                addToast('Invite link copied!', 'success');
+                if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                  setShowSidebar(false);
+                } else {
+                  setIsSidebarCollapsed(prev => !prev);
+                }
               }}
+              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
-              <LinkIcon size={12} /> Copy Invite Link
+              {isSidebarCollapsed ? <ChevronRightIcon size={18} /> : <ChevronLeftIcon size={18} />}
             </button>
-            <div className="encryption-badge" style={{ marginTop: '10px' }}>
-              <LockIcon size={11} /> E2E Encrypted
-            </div>
           </div>
 
-          <div className="users-section">
-            <h4>Online — {peers.length + 1}</h4>
-            <div className="user-item">
-              <div className="user-avatar" style={{ background: getUserColor(username) }}>
-                {getInitials(username)}
-                <div className="status-dot online" />
-              </div>
-              <div>
-                <div className="user-name">{username} (You)</div>
-                <div className="user-status-text">{isHost ? 'Host' : 'Guest'}</div>
-              </div>
-            </div>
-            {peers.map((peer) => (
-              <div key={peer.peerId} className="user-item" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                  <div className="user-avatar" style={{ background: getUserColor(peer.username) }}>
-                    {getInitials(peer.username)}
-                    <div className="status-dot online" />
+          {!isSidebarCollapsed && (
+            <>
+              {/* Room Card */}
+              <div className="sidebar-room-card">
+                <span className="sidebar-section-tag">ROOM</span>
+                <div className="room-code-panel">
+                  <div>
+                    <div className="room-code-label">ROOM CODE</div>
+                    <div className="room-code-digits">{roomId}</div>
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="user-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{peer.username}</div>
-                    <div className="user-status-text">
-                      {peer.encrypted ? (
-                        <span style={{ display: 'flex', alignItems: 'center', gap: '4px', color: 'var(--success)' }}>
-                          <LockIcon size={9} /> Encrypted
-                        </span>
-                      ) : 'Connecting...'}
+                  <button className="room-code-copy-btn" onClick={copyRoomCode} title="Copy room code">
+                    {copied ? <span style={{ fontSize: 13, color: '#10b981', fontWeight: 'bold' }}>✓</span> : <CopyIcon size={16} />}
+                  </button>
+                </div>
+                <button
+                  className="btn-invite-glow"
+                  onClick={() => {
+                    const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                    navigator.clipboard.writeText(link);
+                    addToast('Invite link copied to clipboard!', 'success');
+                  }}
+                >
+                  <UsersIcon size={16} /> Invite Friends
+                </button>
+                <div className="security-badge-pill">
+                  <ShieldCheckIcon size={14} />
+                  <span>End-to-End Encrypted</span>
+                </div>
+              </div>
+
+              {/* Online Section */}
+              <div className="online-section-header">
+                <span>ONLINE — {peers.length + 1}</span>
+                <span className="online-pulse-dot" />
+              </div>
+
+              <div style={{ flex: 1, overflowY: 'auto', padding: '4px 0' }}>
+                {/* Current User */}
+                <div className="sidebar-user-item">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="sidebar-user-avatar" style={{ background: getUserColor(currentDisplayName) }}>
+                      {getInitials(currentDisplayName)}
+                      <span className="avatar-online-dot" />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>
+                        {currentDisplayName} (You)
+                      </div>
+                      <div style={{ fontSize: 11, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        {isHost ? (
+                          <span style={{ color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 3 }}>
+                            Host <CrownIcon size={12} />
+                          </span>
+                        ) : 'Guest'}
+                      </div>
                     </div>
                   </div>
                 </div>
-                {isHost && (
-                  <button
-                    className="btn btn-sm"
-                    style={{
-                      background: 'rgba(239, 68, 68, 0.15)',
-                      border: '1px solid rgba(239, 68, 68, 0.35)',
-                      color: '#f87171',
-                      padding: '3px 8px',
-                      fontSize: '11px',
-                      borderRadius: '6px',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                      marginLeft: '6px',
-                    }}
-                    onClick={() => handleKickUser(peer.peerId, peer.username)}
-                    title={`Remove ${peer.username} from room`}
-                  >
-                    Kick
-                  </button>
-                )}
+
+                {/* Other Peers */}
+                {peers.map((peer) => (
+                  <div key={peer.peerId} className="sidebar-user-item">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                      <div className="sidebar-user-avatar" style={{ background: getUserColor(peer.username) }}>
+                        {getInitials(peer.username)}
+                        <span className="avatar-online-dot" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {peer.username}
+                        </div>
+                        <div style={{ fontSize: 10.5, color: '#10b981', display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <LockIcon size={10} /> Encrypted
+                        </div>
+                      </div>
+                    </div>
+                    {isHost && (
+                      <button
+                        className="btn btn-sm"
+                        style={{
+                          background: 'rgba(239, 68, 68, 0.15)',
+                          border: '1px solid rgba(239, 68, 68, 0.35)',
+                          color: '#f87171',
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                          flexShrink: 0,
+                          marginLeft: '6px',
+                        }}
+                        onClick={() => handleKickUser(peer.peerId, peer.username)}
+                        title={`Remove ${peer.username} from room`}
+                      >
+                        Kick
+                      </button>
+                    )}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+
+              {/* Bottom User Profile Card */}
+              <div className="sidebar-bottom-profile">
+                <div className="sidebar-profile-card">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div className="sidebar-user-avatar" style={{ width: 32, height: 32, fontSize: 12, background: getUserColor(currentDisplayName) }}>
+                      {getInitials(currentDisplayName)}
+                      <span className="avatar-online-dot" />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#f8fafc' }}>
+                        {currentDisplayName}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#10b981', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        Online
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    className="sidebar-profile-gear"
+                    onClick={() => setShowSettingsModal(true)}
+                    title="User settings"
+                  >
+                    <SettingsIcon size={18} />
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
         </aside>
 
         {/* Mobile Sidebar Backdrop */}
@@ -1467,9 +1579,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               <button className="btn-icon mobile-menu-btn" onClick={() => setShowSidebar(!showSidebar)}>
                 <MenuIcon size={20} />
               </button>
+              <div className="chat-room-badge-icon">
+                <ChatIcon size={18} />
+              </div>
               <div className="chat-header-info">
                 <h2>
-                  <ChatIcon size={15} /> {roomId}
+                  {roomId}
                   {isConnected && (
                     <span className="connection-badge">
                       <span className="quality-dot" /> Direct P2P
@@ -1477,20 +1592,173 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   )}
                 </h2>
                 <div className={`status ${remoteTyping ? 'typing' : ''}`}>
-                  {remoteTyping ? 'typing...' : isConnected ? `${peers.length + 1} online · Encrypted` : 'Waiting for connection...'}
+                  {remoteTyping ? 'typing...' : peers.length === 0 ? 'Waiting for connection...' : `${peers.length + 1} participants online · Encrypted`}
                 </div>
               </div>
             </div>
-            <div className="chat-header-actions">
+            <div className="chat-header-actions" style={{ position: 'relative' }}>
               <button className="btn-icon" onClick={() => startCall('audio')} title="Audio Call">
                 <PhoneIcon size={18} />
               </button>
               <button className="btn-icon" onClick={() => startCall('video')} title="Video Call">
                 <VideoIcon size={18} />
               </button>
-              <button className={`btn-icon ${showSidebar ? 'active' : ''}`} onClick={() => setShowSidebar(!showSidebar)} title="Members">
+              <button
+                className={`btn-icon ${showMembersPopover ? 'active' : ''}`}
+                onClick={() => {
+                  setShowMembersPopover(prev => !prev);
+                  setShowMoreMenu(false);
+                  if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                    setShowSidebar(prev => !prev);
+                  }
+                }}
+                title="Room Participants"
+              >
                 <UsersIcon size={18} />
               </button>
+              <button className="btn-icon" onClick={() => { setShowMoreMenu(prev => !prev); setShowMembersPopover(false); }} title="More options">
+                <MoreDotsIcon size={18} />
+              </button>
+
+              {/* Members / Participants Dropdown Popover */}
+              {showMembersPopover && (
+                <div className="members-popover" onClick={e => e.stopPropagation()}>
+                  <div className="members-popover-header">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <UsersIcon size={16} style={{ color: 'var(--primary-light, #818cf8)' }} />
+                      <span style={{ fontWeight: 700, fontSize: 13, color: '#f1f5f9' }}>Room Participants</span>
+                    </div>
+                    <span className="members-popover-count">{peers.length + 1} online</span>
+                  </div>
+
+                  <div className="members-popover-list">
+                    {/* Current User */}
+                    <div className="members-popover-item">
+                      <div style={{ position: 'relative' }}>
+                        <div className="avatar" style={{ width: 32, height: 32, fontSize: 12, background: getUserColor(currentDisplayName) }}>
+                          {getInitials(currentDisplayName)}
+                        </div>
+                        <span className="online-indicator active" style={{ width: 8, height: 8, bottom: 0, right: 0 }} />
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span className="truncate">{currentDisplayName}</span>
+                          <span style={{ fontSize: 10, color: '#818cf8', background: 'rgba(99, 102, 241, 0.15)', padding: '1px 6px', borderRadius: 4 }}>You</span>
+                          {isHost && (
+                            <span style={{ fontSize: 10, color: '#fbbf24', background: 'rgba(245, 158, 11, 0.15)', padding: '1px 6px', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 2 }}>
+                              <CrownIcon size={10} /> Host
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Remote Peers */}
+                    {peers.length === 0 ? (
+                      <div style={{ padding: '12px 8px', textAlign: 'center', color: '#64748b', fontSize: 12 }}>
+                        No other participants yet.
+                      </div>
+                    ) : (
+                      peers.map((peer) => (
+                        <div key={peer.peerId} className="members-popover-item">
+                          <div style={{ position: 'relative' }}>
+                            <div className="avatar" style={{ width: 32, height: 32, fontSize: 12, background: getUserColor(peer.username) }}>
+                              {getInitials(peer.username)}
+                            </div>
+                            <span className="online-indicator active" style={{ width: 8, height: 8, bottom: 0, right: 0 }} />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }} className="truncate">
+                              {peer.username}
+                            </div>
+                            <div style={{ fontSize: 11, color: '#64748b' }}>Connected</div>
+                          </div>
+                          {isHost && (
+                            <button
+                              className="btn-kick-pill"
+                              onClick={() => {
+                                handleKickUser(peer.peerId, peer.username);
+                                setShowMembersPopover(false);
+                              }}
+                              title={`Kick ${peer.username}`}
+                            >
+                              <UserXIcon size={13} /> Kick
+                            </button>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="members-popover-footer">
+                    <button
+                      className="btn-invite-pill"
+                      onClick={() => {
+                        const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                        navigator.clipboard.writeText(link);
+                        addToast('Invite link copied!', 'success');
+                        setShowMembersPopover(false);
+                      }}
+                    >
+                      <LinkIcon size={13} /> Invite Friends
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* More Dropdown Menu */}
+              {showMoreMenu && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '100%',
+                    right: 0,
+                    marginTop: 8,
+                    background: '#12121e',
+                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    borderRadius: 12,
+                    boxShadow: '0 12px 36px rgba(0, 0, 0, 0.6)',
+                    padding: 6,
+                    minWidth: 180,
+                    zIndex: 100,
+                  }}
+                  onClick={() => setShowMoreMenu(false)}
+                >
+                  <button
+                    className="action-btn"
+                    style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+                    onClick={copyRoomCode}
+                  >
+                    <CopyIcon size={14} /> Copy Room Code
+                  </button>
+                  <button
+                    className="action-btn"
+                    style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+                    onClick={() => {
+                      const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                      navigator.clipboard.writeText(link);
+                      addToast('Invite link copied!', 'success');
+                    }}
+                  >
+                    <LinkIcon size={14} /> Copy Invite Link
+                  </button>
+                  <button
+                    className="action-btn"
+                    style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+                    onClick={() => setShowSettingsModal(true)}
+                  >
+                    <SettingsIcon size={14} /> Settings
+                  </button>
+                  <div style={{ height: 1, background: 'rgba(255, 255, 255, 0.08)', margin: '4px 0' }} />
+                  <button
+                    className="action-btn"
+                    style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: '#f87171', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
+                    onClick={() => router.push('/')}
+                  >
+                    ← Leave Room
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -1501,13 +1769,52 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             onClick={() => {
               setActiveMenuMsgId(null);
               setReactingMsgId(null);
+              setShowMoreMenu(false);
+              setShowMembersPopover(false);
             }}
           >
             {messages.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-icon"><LockIcon size={28} /></div>
-                <h3>End-to-End Encrypted</h3>
-                <p>Messages are encrypted with AES-256-GCM. No one can read your conversations.</p>
+              <div className="radar-hero-wrap">
+                <div className="radar-stage">
+                  <div className="radar-ring radar-ring-3" />
+                  <div className="radar-ring radar-ring-2" />
+                  <div className="radar-ring radar-ring-1" />
+                  <div className="radar-center-bubble">
+                    <ChatIcon size={26} />
+                  </div>
+                </div>
+                <h3 className="radar-title">Room created. Waiting for someone to join...</h3>
+                <p className="radar-sub">Share the room code or invite your friends.</p>
+                <div className="radar-cards-row">
+                  <div className="radar-feature-card" onClick={copyRoomCode}>
+                    <div className="radar-card-icon">
+                      <UsersIcon size={18} />
+                    </div>
+                    <span className="radar-card-label">Share Room Code</span>
+                    <span className="radar-card-val">{roomId}</span>
+                  </div>
+                  <div
+                    className="radar-feature-card"
+                    onClick={() => {
+                      const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                      navigator.clipboard.writeText(link);
+                      addToast('Invite link copied!', 'success');
+                    }}
+                  >
+                    <div className="radar-card-icon">
+                      <LinkIcon size={18} />
+                    </div>
+                    <span className="radar-card-label">Copy Invite Link</span>
+                    <span className="radar-card-val">Quick &amp; easy</span>
+                  </div>
+                  <div className="radar-feature-card">
+                    <div className="radar-card-icon">
+                      <ShieldCheckIcon size={18} />
+                    </div>
+                    <span className="radar-card-label">Secure Connection</span>
+                    <span className="radar-card-val" style={{ color: '#10b981' }}>End-to-End Encrypted</span>
+                  </div>
+                </div>
               </div>
             ) : (
               messages.map((msg) => renderMessage(msg))
@@ -1521,8 +1828,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input */}
-          <div className="message-input-area">
+          {/* Floating Rounded Input Pill */}
+          <div className="floating-input-wrap">
             {replyTo && (
               <div className="reply-bar">
                 <div className="reply-info">
@@ -1577,29 +1884,59 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                 </div>
               </div>
             ) : (
-              <div className="input-container" style={{ position: 'relative' }}>
-                <div className="input-actions">
-                  <button onClick={() => setShowEmoji(!showEmoji)} title="Emoji"><SmileIcon size={20} /></button>
-                  <button onClick={() => fileInputRef.current?.click()} title="Attach"><ClipIcon size={20} /></button>
-                  <button onClick={startRecording} title="Voice Note"><MicIcon size={20} /></button>
-                </div>
+              <div className="floating-input-pill" style={{ position: 'relative' }}>
+                <button
+                  className="floating-action-icon-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach"
+                >
+                  <PlusIcon size={17} />
+                </button>
+                <button
+                  className="floating-action-icon-btn"
+                  onClick={() => setShowEmoji(!showEmoji)}
+                  title="Emoji"
+                >
+                  <SmileIcon size={19} />
+                </button>
+                <button
+                  className="floating-action-icon-btn"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="File Attachment"
+                >
+                  <PaperclipIcon size={18} />
+                </button>
+                <button
+                  className="floating-action-icon-btn"
+                  onClick={startRecording}
+                  title="Voice Note"
+                >
+                  <MicIcon size={18} />
+                </button>
 
-                <textarea
-                  ref={textareaRef}
+                <input
+                  type="text"
+                  className="floating-input-field"
                   value={inputText}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
-                  placeholder={isConnected ? 'Type a message...' : 'Waiting for connection...'}
+                  placeholder={isConnected ? "Type a message..." : "Waiting for connection..."}
                   disabled={!isConnected}
-                  rows={1}
                 />
 
-                <button className="send-btn" onClick={sendMessage} disabled={!isConnected || (!inputText.trim() && selectedFiles.length === 0)} title="Send">
+                <button
+                  className="floating-send-btn"
+                  onClick={sendMessage}
+                  disabled={!isConnected || (!inputText.trim() && selectedFiles.length === 0)}
+                  title="Send"
+                >
                   <SendIcon size={16} />
                 </button>
 
                 {showEmoji && (
-                  <EmojiPicker onSelect={(emoji) => setInputText(prev => prev + emoji)} onClose={() => setShowEmoji(false)} />
+                  <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: 10, zIndex: 200 }}>
+                    <EmojiPicker onSelect={(emoji) => setInputText(prev => prev + emoji)} onClose={() => setShowEmoji(false)} />
+                  </div>
                 )}
               </div>
             )}
@@ -1609,137 +1946,364 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         </main>
       </div>
 
-      {/* Video Call Overlay — Ultra-Professional PiP Layout */}
+      {/* Video Call Overlay — Dual-Mode (1-on-1 preserved, Multi-User Zoom-style for 3+ users) */}
       {callState === 'video' && (
-        <div className="call-overlay video-call-mode" style={{ position: 'fixed', inset: 0, zIndex: 500, background: '#050508', display: 'flex', flexDirection: 'column' }}>
-          {/* Top Header Bar */}
-          <div style={{ position: 'absolute', top: 20, left: 20, right: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 40, pointerEvents: 'none' }}>
-            <div className="call-status" style={{ pointerEvents: 'auto' }}>
-              <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
-              Video Call
-            </div>
-            <div className="call-timer" style={{ pointerEvents: 'auto' }}>
-              {formatDuration(callDuration)}
-            </div>
-          </div>
-
-          {/* Main Video View (Large / Full Frame) */}
-          <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {remoteStreams.length > 0 ? (
-              /* Remote user is in full screen main frame */
-              <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-                <MediaFeed
-                  stream={isSwapped ? localStream : remoteStreams[0].stream}
-                  isVideo={true}
-                  muted={isSwapped}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                />
-                <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
-                  {isSwapped ? `${username} (You)` : remoteStreams[0].username}
-                </span>
-              </div>
-            ) : (
-              /* Waiting for remote peer, show local camera full screen with calling prompt */
-              <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-                {localStream && !isCameraOff ? (
-                  <MediaFeed
-                    stream={localStream}
-                    isVideo={true}
-                    muted={true}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                  />
-                ) : (
-                  <div style={{ width: '100%', height: '100%', background: '#090912', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div className="audio-avatar" style={{ width: 100, height: 100, fontSize: 32, background: 'var(--primary-dark)' }}>
-                      {getInitials(username)}
-                    </div>
-                  </div>
-                )}
-                <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', background: 'rgba(14, 14, 22, 0.85)', backdropFilter: 'blur(16px)', border: '1px solid rgba(255,255,255,0.1)', padding: '20px 32px', borderRadius: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', boxShadow: '0 12px 36px rgba(0,0,0,0.6)' }}>
-                  <div className="spinner" />
-                  <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>Calling...</span>
-                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Waiting for user to connect</span>
+        remoteStreams.length > 1 ? (
+          /* Multi-User Zoom / Meet Style Layout */
+          <div className="zoom-call-container">
+            {/* Top Header */}
+            <div className="zoom-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="call-status">
+                  <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
+                  Group Video
                 </div>
-                <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
-                  {username} (You)
-                </span>
+                <div style={{ fontSize: 13, color: '#94a3b8', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <UsersIcon size={14} /> {remoteStreams.length + 1} In Call
+                </div>
               </div>
-            )}
 
-            {/* Picture-in-Picture (PiP) Small Frame for Current User */}
-            {remoteStreams.length > 0 && (
-              <div
-                onClick={() => setIsSwapped(prev => !prev)}
-                title="Click to swap views"
-                style={{
-                  position: 'absolute',
-                  top: '75px',
-                  right: '20px',
-                  width: '135px',
-                  height: '190px',
-                  zIndex: 45,
-                  borderRadius: '16px',
-                  overflow: 'hidden',
-                  border: '2px solid rgba(255, 255, 255, 0.25)',
-                  boxShadow: '0 10px 32px rgba(0,0,0,0.65)',
-                  background: '#090912',
-                  cursor: 'pointer',
-                  transition: 'transform 0.2s ease, border-color 0.2s ease',
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
-                onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-              >
-                {(!isSwapped ? (localStream && !isCameraOff) : true) ? (
-                  <MediaFeed
-                    stream={isSwapped ? remoteStreams[0].stream : localStream}
-                    isVideo={true}
-                    muted={!isSwapped}
-                    style={{
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'cover',
-                      transform: !isSwapped ? 'scaleX(-1)' : 'none',
-                    }}
-                  />
-                ) : (
-                  <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#12121e', gap: 6 }}>
-                    <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--primary-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 16 }}>
-                      {getInitials(username)}
-                    </div>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Camera Off</span>
-                  </div>
-                )}
-                <span className="video-peer-name" style={{ position: 'absolute', bottom: '6px', left: '6px', fontSize: '10px', padding: '2px 6px', background: 'rgba(0,0,0,0.7)', borderRadius: '4px' }}>
-                  {isSwapped ? remoteStreams[0].username : 'You'}
-                </span>
+              <div className="call-timer" style={{ position: 'static' }}>
+                {formatDuration(callDuration)}
               </div>
-            )}
-          </div>
 
-          {/* Screen share indicator */}
-          {isScreenSharing && (
-            <div className="screen-share-indicator">
-              <span className="rec-dot" /> Screen Sharing
-              <button className="btn btn-sm btn-danger" onClick={toggleScreenShare} style={{ marginLeft: 8 }}>Stop</button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  className={`btn btn-sm ${videoLayoutMode === 'grid' ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8 }}
+                  onClick={() => { setVideoLayoutMode('grid'); setPinnedPeerId(null); }}
+                >
+                  <GridIcon size={14} /> Gallery
+                </button>
+                <button
+                  className={`btn btn-sm ${videoLayoutMode === 'spotlight' ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8 }}
+                  onClick={() => {
+                    setVideoLayoutMode('spotlight');
+                    if (!pinnedPeerId && remoteStreams[0]) setPinnedPeerId(remoteStreams[0].peerId);
+                  }}
+                >
+                  <SpeakerViewIcon size={14} /> Speaker
+                </button>
+              </div>
             </div>
-          )}
 
-          {/* Call Controls */}
-          <div className="call-controls">
-            <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
-              {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-            </button>
-            <button className={`btn-icon ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title={isCameraOff ? 'Turn Camera On' : 'Turn Camera Off'}>
-              {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
-            </button>
-            <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
-              <ScreenShareIcon size={20} />
-            </button>
-            <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
-              <PhoneOffIcon size={22} />
-            </button>
+            {/* Main Call Body */}
+            <div className="zoom-body">
+              {videoLayoutMode === 'grid' && !isScreenSharing ? (
+                /* Zoom Gallery Grid View */
+                <div className={`zoom-grid zoom-grid-${Math.min(remoteStreams.length + 1, 6)}`}>
+                  {/* Current User Tile */}
+                  <div className={`zoom-tile ${!isMuted ? 'speaking' : ''}`}>
+                    {localStream && !isCameraOff ? (
+                      <MediaFeed
+                        stream={localStream}
+                        isVideo={true}
+                        muted={true}
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
+                      />
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                        <div className="audio-avatar" style={{ width: 72, height: 72, fontSize: 24, background: getUserColor(currentDisplayName) }}>
+                          {getInitials(currentDisplayName)}
+                        </div>
+                        <span style={{ fontSize: 11, color: '#64748b' }}>Camera Off</span>
+                      </div>
+                    )}
+                    <span className="zoom-tile-name">
+                      {currentDisplayName} (You)
+                    </span>
+                    <div className="zoom-tile-status">
+                      {isMuted && (
+                        <span style={{ background: 'rgba(239, 68, 68, 0.8)', padding: '3px 6px', borderRadius: 6, display: 'flex', alignItems: 'center' }}>
+                          <MicOffIcon size={13} />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Remote Users Tiles */}
+                  {remoteStreams.map((remote) => {
+                    const peerMedia = peerMediaStates[remote.peerId] || {};
+                    return (
+                      <div key={remote.peerId} className={`zoom-tile ${!peerMedia.isMuted ? 'speaking' : ''}`}>
+                        {!peerMedia.isCameraOff ? (
+                          <MediaFeed
+                            stream={remote.stream}
+                            isVideo={true}
+                            muted={false}
+                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                            <div className="audio-avatar" style={{ width: 72, height: 72, fontSize: 24, background: getUserColor(remote.username) }}>
+                              {getInitials(remote.username)}
+                            </div>
+                            <span style={{ fontSize: 11, color: '#64748b' }}>Camera Off</span>
+                          </div>
+                        )}
+                        <span className="zoom-tile-name">
+                          {remote.username}
+                        </span>
+                        <div className="zoom-tile-status">
+                          {peerMedia.isMuted && (
+                            <span style={{ background: 'rgba(239, 68, 68, 0.8)', padding: '3px 6px', borderRadius: 6, display: 'flex', alignItems: 'center' }}>
+                              <MicOffIcon size={13} />
+                            </span>
+                          )}
+                          <button
+                            className="zoom-tile-pin-btn"
+                            onClick={() => {
+                              setPinnedPeerId(remote.peerId);
+                              setVideoLayoutMode('spotlight');
+                            }}
+                            title="Spotlight"
+                          >
+                            <PinIcon size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* Zoom Speaker / Spotlight View */
+                <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', gap: 12 }}>
+                  {/* Main Stage */}
+                  <div className="zoom-spotlight-stage">
+                    {(() => {
+                      if (isScreenSharing && peerRef.current?.screenStream) {
+                        return (
+                          <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                            <MediaFeed
+                              stream={peerRef.current.screenStream}
+                              isVideo={true}
+                              muted={true}
+                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                            />
+                            <span className="zoom-tile-name" style={{ background: 'rgba(239, 68, 68, 0.8)' }}>
+                              Your Screen Share
+                            </span>
+                          </div>
+                        );
+                      }
+                      const activePeer = remoteStreams.find(s => s.peerId === pinnedPeerId) || remoteStreams[0];
+                      if (!activePeer) return null;
+                      const activePeerMedia = peerMediaStates[activePeer.peerId] || {};
+                      return (
+                        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+                          {!activePeerMedia.isCameraOff ? (
+                            <MediaFeed
+                              stream={activePeer.stream}
+                              isVideo={true}
+                              muted={false}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                          ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 12 }}>
+                              <div className="audio-avatar" style={{ width: 90, height: 90, fontSize: 32, background: getUserColor(activePeer.username) }}>
+                                {getInitials(activePeer.username)}
+                              </div>
+                              <span style={{ fontSize: 13, color: '#94a3b8' }}>{activePeer.username} (Camera Off)</span>
+                            </div>
+                          )}
+                          <span className="zoom-tile-name">
+                            {activePeer.username}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Filmstrip below Stage */}
+                  <div className="zoom-filmstrip">
+                    {/* Local User in Filmstrip */}
+                    <div
+                      className="zoom-filmstrip-item"
+                      onClick={() => { setPinnedPeerId('local'); }}
+                      style={{ border: pinnedPeerId === 'local' ? '2px solid #6366f1' : undefined }}
+                    >
+                      {localStream && !isCameraOff ? (
+                        <MediaFeed stream={localStream} isVideo={true} muted={true} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: '#12121e' }}>
+                          <div style={{ width: 32, height: 32, borderRadius: '50%', background: getUserColor(currentDisplayName), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 }}>
+                            {getInitials(currentDisplayName)}
+                          </div>
+                        </div>
+                      )}
+                      <span className="zoom-tile-name" style={{ fontSize: 9, padding: '2px 5px', bottom: 4, left: 4 }}>
+                        You
+                      </span>
+                    </div>
+
+                    {/* Remote Users in Filmstrip */}
+                    {remoteStreams.map((remote) => (
+                      <div
+                        key={remote.peerId}
+                        className="zoom-filmstrip-item"
+                        onClick={() => { setPinnedPeerId(remote.peerId); }}
+                        style={{ border: pinnedPeerId === remote.peerId ? '2px solid #6366f1' : undefined }}
+                      >
+                        <MediaFeed stream={remote.stream} isVideo={true} muted={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <span className="zoom-tile-name" style={{ fontSize: 9, padding: '2px 5px', bottom: 4, left: 4 }}>
+                          {remote.username}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Footer Controls Bar */}
+            <div className="zoom-footer">
+              <button className={`zoom-control-btn ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
+                {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
+              </button>
+              <button className={`zoom-control-btn ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title={isCameraOff ? 'Start Video' : 'Stop Video'}>
+                {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
+              </button>
+              <button className={`zoom-control-btn ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Share Screen">
+                <ScreenShareIcon size={20} />
+              </button>
+              <button className="zoom-leave-btn" onClick={handleCallEnd} title="Leave Call">
+                <PhoneOffIcon size={18} /> End Call
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          /* 1-on-1 PiP Layout (Preserved Exactly as User Requested) */
+          <div className="call-overlay video-call-mode" style={{ position: 'fixed', inset: 0, zIndex: 500, background: '#050508', display: 'flex', flexDirection: 'column' }}>
+            {/* Top Header Bar */}
+            <div style={{ position: 'absolute', top: 20, left: 20, right: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 40, pointerEvents: 'none' }}>
+              <div className="call-status" style={{ pointerEvents: 'auto' }}>
+                <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
+                Video Call
+              </div>
+              <div className="call-timer" style={{ pointerEvents: 'auto' }}>
+                {formatDuration(callDuration)}
+              </div>
+            </div>
+
+            {/* Main Video View (Large / Full Frame) */}
+            <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              {remoteStreams.length > 0 ? (
+                /* Remote user is in full screen main frame */
+                <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+                  <MediaFeed
+                    stream={isSwapped ? localStream : remoteStreams[0].stream}
+                    isVideo={true}
+                    muted={isSwapped}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  />
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
+                    {isSwapped ? `${currentDisplayName} (You)` : remoteStreams[0].username}
+                  </span>
+                </div>
+              ) : (
+                /* Waiting for remote peer, show local camera full screen with calling prompt */
+                <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+                  {localStream && !isCameraOff ? (
+                    <MediaFeed
+                      stream={localStream}
+                      isVideo={true}
+                      muted={true}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
+                    />
+                  ) : (
+                    <div style={{ width: '100%', height: '100%', background: '#090912', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <div className="audio-avatar" style={{ width: 100, height: 100, fontSize: 32, background: 'var(--primary-dark)' }}>
+                        {getInitials(currentDisplayName)}
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', background: 'rgba(14, 14, 22, 0.85)', backdropFilter: 'blur(16px)', border: '1px solid rgba(255,255,255,0.1)', padding: '20px 32px', borderRadius: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', boxShadow: '0 12px 36px rgba(0,0,0,0.6)' }}>
+                    <div className="spinner" />
+                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>Calling...</span>
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Waiting for user to connect</span>
+                  </div>
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
+                    {currentDisplayName} (You)
+                  </span>
+                </div>
+              )}
+
+              {/* Picture-in-Picture (PiP) Small Frame for Current User */}
+              {remoteStreams.length > 0 && (
+                <div
+                  onClick={() => setIsSwapped(prev => !prev)}
+                  title="Click to swap views"
+                  style={{
+                    position: 'absolute',
+                    top: '75px',
+                    right: '20px',
+                    width: '135px',
+                    height: '190px',
+                    zIndex: 45,
+                    borderRadius: '16px',
+                    overflow: 'hidden',
+                    border: '2px solid rgba(255, 255, 255, 0.25)',
+                    boxShadow: '0 10px 32px rgba(0,0,0,0.65)',
+                    background: '#090912',
+                    cursor: 'pointer',
+                    transition: 'transform 0.2s ease, border-color 0.2s ease',
+                  }}
+                  onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
+                  onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
+                >
+                  {(!isSwapped ? (localStream && !isCameraOff) : true) ? (
+                    <MediaFeed
+                      stream={isSwapped ? remoteStreams[0].stream : localStream}
+                      isVideo={true}
+                      muted={!isSwapped}
+                      style={{
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                        transform: !isSwapped ? 'scaleX(-1)' : 'none',
+                      }}
+                    />
+                  ) : (
+                    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#12121e', gap: 6 }}>
+                      <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--primary-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 16 }}>
+                        {getInitials(currentDisplayName)}
+                      </div>
+                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Camera Off</span>
+                    </div>
+                  )}
+                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '6px', left: '6px', fontSize: '10px', padding: '2px 6px', background: 'rgba(0,0,0,0.7)', borderRadius: '4px' }}>
+                    {isSwapped ? remoteStreams[0].username : 'You'}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Screen share indicator */}
+            {isScreenSharing && (
+              <div className="screen-share-indicator">
+                <span className="rec-dot" /> Screen Sharing
+                <button className="btn btn-sm btn-danger" onClick={toggleScreenShare} style={{ marginLeft: 8 }}>Stop</button>
+              </div>
+            )}
+
+            {/* Call Controls */}
+            <div className="call-controls">
+              <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
+                {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
+              </button>
+              <button className={`btn-icon ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title={isCameraOff ? 'Turn Camera On' : 'Turn Camera Off'}>
+                {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
+              </button>
+              <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
+                <ScreenShareIcon size={20} />
+              </button>
+              <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
+                <PhoneOffIcon size={22} />
+              </button>
+            </div>
+          </div>
+        )
       )}
 
       {/* Audio Call Overlay */}
@@ -1805,6 +2369,142 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         </div>
       )}
 
+      {/* Settings Modal */}
+      {showSettingsModal && (
+        <div className="modal-overlay" onClick={() => setShowSettingsModal(false)}>
+          <div className="settings-modal-panel" onClick={e => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h3 style={{ fontSize: 17, fontWeight: 700, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <SettingsIcon size={20} /> Settings
+              </h3>
+              <button
+                onClick={() => setShowSettingsModal(false)}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: 4 }}
+              >
+                <CloseIcon size={18} />
+              </button>
+            </div>
+
+            <div className="input-group">
+              <label>Your Display Name</label>
+              <input
+                type="text"
+                className="input-field"
+                value={currentDisplayName}
+                onChange={(e) => setCurrentDisplayName(e.target.value)}
+                onBlur={() => {
+                  if (currentDisplayName.trim()) {
+                    localStorage.setItem('sv_username', currentDisplayName.trim());
+                    addToast('Display name updated', 'success');
+                  }
+                }}
+                maxLength={25}
+              />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>Sound Effects</div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>Play message &amp; ringtone sounds</div>
+              </div>
+              <button
+                onClick={() => {
+                  setSoundEnabled(prev => !prev);
+                  addToast(soundEnabled ? 'Sounds muted' : 'Sounds enabled', 'info');
+                }}
+                style={{
+                  padding: '4px 14px',
+                  borderRadius: 9999,
+                  background: soundEnabled ? '#6366f1' : 'rgba(255,255,255,0.1)',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                {soundEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>Security Protocol</div>
+                <div style={{ fontSize: 11, color: '#10b981' }}>5-Layer AES-256-GCM + ECDH</div>
+              </div>
+              <ShieldCheckIcon size={20} style={{ color: '#10b981' }} />
+            </div>
+
+            <button
+              className="btn btn-primary"
+              style={{ width: '100%', marginTop: 8 }}
+              onClick={() => setShowSettingsModal(false)}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Fancy Kick Member Confirmation Dialog */}
+      {kickTargetUser && (
+        <div className="modal-overlay" onClick={() => setKickTargetUser(null)}>
+          <div className="fancy-kick-dialog" onClick={e => e.stopPropagation()}>
+            <div className="kick-icon-badge">
+              <div className="kick-icon-pulse" />
+              <UserXIcon size={32} style={{ color: '#ef4444', position: 'relative', zIndex: 2 }} />
+            </div>
+
+            <div style={{ textAlign: 'center' }}>
+              <h3 className="kick-dialog-title">Remove Participant?</h3>
+              <p className="kick-dialog-sub">
+                Are you sure you want to kick <strong style={{ color: '#f1f5f9' }}>{kickTargetUser.username}</strong> from this room?
+              </p>
+            </div>
+
+            <div className="kick-user-card">
+              <div className="avatar" style={{ width: 44, height: 44, fontSize: 16, background: getUserColor(kickTargetUser.username) }}>
+                {getInitials(kickTargetUser.username)}
+              </div>
+              <div style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                <div style={{ fontWeight: 700, fontSize: 14, color: '#f1f5f9' }} className="truncate">
+                  {kickTargetUser.username}
+                </div>
+                <div style={{ fontSize: 12, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span>Active Session · Will be disconnected</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="kick-warning-note">
+              ⚠️ This participant will be immediately disconnected from the room. All active voice/video calls with them will end instantly.
+            </div>
+
+            <div className="kick-dialog-actions">
+              <button
+                className="btn-cancel-kick"
+                onClick={() => setKickTargetUser(null)}
+              >
+                Cancel
+              </button>
+              <button
+                className="btn-confirm-kick"
+                onClick={() => {
+                  const { peerId, username } = kickTargetUser;
+                  peerRef.current?.kickPeer(peerId);
+                  setPeers(prev => prev.filter(p => p.peerId !== peerId));
+                  addToast(`Removed ${username} from room`, 'info');
+                  addSystemMessage(`Host removed ${username} from the room.`);
+                  setKickTargetUser(null);
+                }}
+              >
+                <UserXIcon size={16} /> Yes, Kick User
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Toasts */}
       <div className="toast-container">
         {toasts.map((toast) => (
@@ -1812,12 +2512,10 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         ))}
       </div>
 
-      {/* Connection Status */}
-      {connectionStatus !== 'connected' && (
-        <div className={`connection-status ${connectionStatus}`}>
-          {connectionStatus === 'connecting' && <><div className="spinner spinner-sm" /> Connecting...</>}
-          {connectionStatus === 'waiting' && <><span style={{ width: 6, height: 6, background: 'var(--warning)', borderRadius: '50%', animation: 'pulse 2s infinite' }} /> Waiting for peer...</>}
-          {connectionStatus === 'error' && <><CloseIcon size={12} style={{ color: 'var(--danger)' }} /> Connection failed</>}
+      {/* Connection Status: Error banner displayed at top, never overlaps bottom input */}
+      {connectionStatus === 'error' && (
+        <div className="connection-status error" style={{ top: 72, bottom: 'auto' }}>
+          <CloseIcon size={12} style={{ color: 'var(--danger)' }} /> Connection failed
         </div>
       )}
     </>

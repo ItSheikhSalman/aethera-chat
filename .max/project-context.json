@@ -1,15 +1,39 @@
 {
-  "scanned_at": "2026-07-11T16:49:52.505Z",
+  "scanned_at": "2026-09-04T05:30:13.477Z",
   "project_name": "Chatting Website",
   "project_path": "d:\\Chatting Website",
-  "type": [],
+  "type": [
+    "node"
+  ],
   "languages": [],
-  "frameworks": [],
+  "frameworks": [
+    "Next.js"
+  ],
   "build_system": null,
-  "package_manager": null,
-  "entry_points": [],
-  "config_files": {},
-  "source_structure": [],
-  "dependencies": [],
-  "description": ""
+  "package_manager": "npm",
+  "entry_points": [
+    "src"
+  ],
+  "config_files": {
+    "package.json": {
+      "name": "securevault-chat",
+      "version": "1.0.0",
+      "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party",
+      "scripts": {
+        "dev": "next dev",
+        "build": "next build",
+        "start": "next start"
+      }
+    }
+  },
+  "source_structure": [
+    "src"
+  ],
+  "dependencies": [
+    "next",
+    "peerjs",
+    "react",
+    "react-dom"
+  ],
+  "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party"
 }

@@ -121,6 +121,7 @@ export class PeerManager {
     this.onReaction = null;
     this.onRemoteMute = null;
     this.onRemoteCameraOff = null;
+    this.onCallStateUpdate = null;
 
     // Tracking
     this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
@@ -664,6 +665,14 @@ export class PeerManager {
       return;
     }
 
+    // Call state update (mute, camera off, screen sharing)
+    if (data.type === 'call-state-update') {
+      if (this.onCallStateUpdate) {
+        this.onCallStateUpdate(peerId, data);
+      }
+      return;
+    }
+
 
     // Moderation: Remote Mute
     if (data.type === 'remote-mute') {
@@ -870,6 +879,21 @@ export class PeerManager {
       }
     }
     this.mediaConnections.clear();
+  }
+
+  /**
+   * Broadcast call state (e.g. muted, cameraOff, screenSharing) to all connected peers
+   */
+  broadcastCallState(state = {}) {
+    this.connections.forEach(conn => {
+      try {
+        if (conn.open) {
+          conn.send({ type: 'call-state-update', ...state });
+        }
+      } catch (e) {
+        console.error('[Peer] Failed to broadcast call state:', e);
+      }
+    });
   }
 
   /**
