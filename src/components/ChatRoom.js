@@ -810,6 +810,28 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
   };
 
+  // Send Sticker
+  const sendSticker = async (sticker) => {
+    const stickerEmoji = typeof sticker === 'object' ? sticker.emoji : sticker;
+    const stickerName = typeof sticker === 'object' ? sticker.name : '';
+
+    const messageObj = {
+      id: generateMessageId(),
+      type: 'sticker',
+      text: stickerEmoji,
+      stickerName,
+      sender: username,
+      color: getUserColor(username),
+      timestamp: Date.now(),
+      replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
+    };
+
+    setMessages(prev => [...prev, messageObj]);
+    await peerRef.current?.sendMessage(messageObj);
+    setReplyTo(null);
+    setShowEmoji(false);
+  };
+
   // Voice recording
   const startRecording = async () => {
     try {
@@ -1377,7 +1399,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             </div>
           )}
 
-          {msg.text && <div className="message-text">{msg.text}</div>}
+          {msg.type === 'sticker' ? (
+            <div className="message-sticker-wrap">
+              <div className="sticker-big-emoji">{msg.text}</div>
+              {msg.stickerName && <span className="sticker-badge-tag">{msg.stickerName}</span>}
+            </div>
+          ) : (
+            msg.text && <div className="message-text">{msg.text}</div>
+          )}
 
           <div className="message-meta">
             {msg.edited && <span style={{ fontSize: '9px', opacity: 0.65, fontStyle: 'italic', marginRight: '4px' }}>edited</span>}
@@ -1920,22 +1949,32 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   value={inputText}
                   onChange={handleInputChange}
                   onKeyDown={handleKeyDown}
-                  placeholder={isConnected ? "Type a message..." : "Waiting for connection..."}
-                  disabled={!isConnected}
+                  placeholder={isConnected ? "Type a message..." : "Type a message..."}
                 />
 
                 <button
                   className="floating-send-btn"
                   onClick={sendMessage}
-                  disabled={!isConnected || (!inputText.trim() && selectedFiles.length === 0)}
+                  disabled={!inputText.trim() && selectedFiles.length === 0}
                   title="Send"
                 >
                   <SendIcon size={16} />
                 </button>
 
                 {showEmoji && (
-                  <div style={{ position: 'absolute', bottom: '100%', left: 0, marginBottom: 10, zIndex: 200 }}>
-                    <EmojiPicker onSelect={(emoji) => setInputText(prev => prev + emoji)} onClose={() => setShowEmoji(false)} />
+                  <div
+                    className="emoji-picker-floating-wrap"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <EmojiPicker
+                      onSelect={(emoji) => {
+                        setInputText(prev => prev + emoji);
+                      }}
+                      onSelectSticker={(sticker) => {
+                        sendSticker(sticker);
+                      }}
+                      onClose={() => setShowEmoji(false)}
+                    />
                   </div>
                 )}
               </div>

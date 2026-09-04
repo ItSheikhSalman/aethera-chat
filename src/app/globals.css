@@ -657,18 +657,292 @@ img, video { max-width: 100%; display: block; }
 .incoming-call .call-actions { display: flex; gap: 8px; }
 
 /* ============================================================
-   EMOJI PICKER
+   EMOJI & STICKER PICKER
    ============================================================ */
-.emoji-picker-container { position: absolute; bottom: calc(100% + 8px); left: 0; width: 300px; max-height: 320px; background: var(--bg-surface); border: 1px solid var(--border-medium); border-radius: var(--radius-md); overflow: hidden; box-shadow: var(--shadow-lg); z-index: var(--z-dropdown); animation: emojiSlideIn 200ms var(--ease-spring); }
-@keyframes emojiSlideIn { from { opacity: 0; transform: translateY(8px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
-.emoji-picker-search { padding: 8px; border-bottom: 1px solid var(--border-light); }
-.emoji-picker-search input { width: 100%; padding: 8px 12px; background: var(--bg-input); border: 1px solid var(--border-medium); border-radius: var(--radius-sm); color: var(--text-primary); font-size: 12px; }
-.emoji-categories { display: flex; padding: 4px; border-bottom: 1px solid var(--border-light); gap: 2px; background: rgba(0,0,0,0.1); }
-.emoji-categories button { flex: 1; padding: 4px; color: var(--text-secondary); border-radius: var(--radius-xs); transition: all var(--transition-fast); }
-.emoji-categories button:hover { background: var(--bg-glass); }
-.emoji-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; padding: 8px; overflow-y: auto; max-height: 200px; }
-.emoji-grid button { padding: 4px; font-size: 18px; border-radius: var(--radius-xs); transition: all var(--transition-fast); }
-.emoji-grid button:hover { background: var(--bg-glass); transform: scale(1.2); }
+.emoji-picker-floating-wrap {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 0;
+  z-index: 1000;
+  animation: emojiSlideIn 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.emoji-picker-container {
+  width: 340px;
+  max-width: calc(100vw - 20px);
+  max-height: 380px;
+  background: #0d0d18 !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.9), 0 0 24px rgba(99, 102, 241, 0.15) !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  z-index: 1000 !important;
+}
+
+@keyframes emojiSlideIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emoji-picker-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.emoji-mode-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.emoji-mode-tab {
+  padding: 5px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #94a3b8;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.emoji-mode-tab:hover {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.emoji-mode-tab.active {
+  color: #fff;
+  background: rgba(99, 102, 241, 0.28);
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 12px rgba(99, 102, 241, 0.25);
+}
+
+.emoji-picker-close-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #94a3b8;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  font-size: 12px;
+  transition: all 140ms ease;
+}
+
+.emoji-picker-close-btn:hover {
+  background: rgba(239, 68, 68, 0.25);
+  color: #ef4444;
+}
+
+.emoji-picker-search {
+  padding: 8px 12px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.emoji-picker-search input {
+  width: 100%;
+  padding: 7px 28px 7px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  color: #f1f5f9;
+  font-size: 12px;
+  outline: none;
+  transition: all 150ms ease;
+}
+
+.emoji-picker-search input:focus {
+  border-color: rgba(99, 102, 241, 0.5);
+  box-shadow: 0 0 10px rgba(99, 102, 241, 0.2);
+}
+
+.search-clear-btn {
+  position: absolute;
+  right: 20px;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.emoji-categories {
+  display: flex;
+  padding: 4px 8px 6px;
+  gap: 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(0, 0, 0, 0.15);
+}
+
+.emoji-cat-btn {
+  flex: 1;
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.emoji-cat-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.emoji-cat-btn.active {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: rgba(99, 102, 241, 0.45);
+}
+
+.emoji-cat-icon {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  max-height: 220px;
+}
+
+.emoji-item-btn {
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 21px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: transform 120ms ease, background 120ms ease;
+  background: transparent;
+  user-select: none;
+}
+
+.emoji-item-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  transform: scale(1.22);
+}
+
+.emoji-item-btn:active {
+  transform: scale(0.92);
+}
+
+.emoji-empty-hint {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 24px 12px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+/* Stickers Grid */
+.stickers-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+  max-height: 220px;
+}
+
+.sticker-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: all 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.sticker-card:hover {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.45);
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.sticker-card:active {
+  transform: scale(0.94);
+}
+
+.sticker-emoji-large {
+  font-size: 32px;
+  line-height: 1.2;
+}
+
+.sticker-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-top: 4px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* In-Chat Sticker Display */
+.message-sticker-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px;
+}
+
+.sticker-big-emoji {
+  font-size: 58px;
+  line-height: 1.1;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45));
+  animation: stickerBounce 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes stickerBounce {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.15); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.sticker-badge-tag {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.18);
+  padding: 2px 8px;
+  border-radius: 9999px;
+  margin-top: 4px;
+}
+
+.message-wrapper:has(.message-sticker-wrap) .message-bubble {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.message-wrapper:has(.message-sticker-wrap) .message-bubble::after {
+  display: none !important;
+}
 
 /* ============================================================
    LIGHTBOX
@@ -1142,6 +1416,8 @@ img, video { max-width: 100%; display: block; }
   width: 100%;
   max-width: 900px;
   margin: 0 auto;
+  position: relative;
+  z-index: 100;
 }
 .floating-input-pill {
   display: flex;
@@ -1708,6 +1984,17 @@ img, video { max-width: 100%; display: block; }
    Guarantees 100% full-width chat and off-canvas sidebar
    ============================================================ */
 @media (max-width: 768px) {
+  /* Lock body & screen to viewport so only messages move */
+  html, body {
+    position: fixed !important;
+    width: 100% !important;
+    height: 100% !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+    -webkit-overflow-scrolling: auto !important;
+    touch-action: none !important;
+  }
+
   /* Container & Main Chat */
   .chat-container {
     position: fixed !important;
@@ -1716,7 +2003,9 @@ img, video { max-width: 100%; display: block; }
     width: 100vw !important;
     max-width: 100vw !important;
     overflow: hidden !important;
+    overscroll-behavior: none !important;
     display: flex !important;
+    touch-action: none !important;
   }
 
   .chat-main {
@@ -1730,6 +2019,7 @@ img, video { max-width: 100%; display: block; }
     display: flex !important;
     flex-direction: column !important;
     margin: 0 !important;
+    touch-action: manipulation !important;
   }
 
   /* Off-Canvas Drawer Sidebar */
@@ -1841,11 +2131,17 @@ img, video { max-width: 100%; display: block; }
     height: 16px !important;
   }
 
-  /* Messages Area */
+  /* Messages Area - ONLY this container scrolls */
   .messages-area {
     padding: 12px 10px 6px !important;
-    flex: 1 !important;
+    flex: 1 1 auto !important;
     width: 100% !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    overscroll-behavior-y: contain !important;
+    touch-action: pan-y !important;
+    position: relative !important;
+    z-index: 1 !important;
   }
 
   .message-wrapper {
@@ -1878,6 +2174,9 @@ img, video { max-width: 100%; display: block; }
     width: 100% !important;
     max-width: 100% !important;
     flex-shrink: 0 !important;
+    position: relative !important;
+    z-index: 100 !important;
+    touch-action: manipulation !important;
   }
 
   .floating-input-pill {
@@ -1984,10 +2283,25 @@ img, video { max-width: 100%; display: block; }
     border-radius: 16px !important;
   }
 
+  /* Emoji & Sticker Picker Mobile Drawer (Fixed above input, high z-index) */
+  .emoji-picker-floating-wrap {
+    position: fixed !important;
+    bottom: 68px !important;
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    z-index: 1000 !important;
+  }
+
   .emoji-picker-container {
-    width: calc(100vw - 20px) !important;
-    left: 10px !important;
-    right: 10px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 290px !important;
+    background: #0d0d18 !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.95), 0 0 24px rgba(99, 102, 241, 0.2) !important;
+    z-index: 1000 !important;
   }
 }
 
