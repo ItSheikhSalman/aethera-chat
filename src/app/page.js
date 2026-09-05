@@ -103,138 +103,190 @@ function HomeContent() {
   };
 
   return (
-    <div className="home-page">
-      <div className="bg-gradient" />
-      <div className="orb-container">
-        <div className="orb orb-1" />
-        <div className="orb orb-2" />
-        <div className="orb orb-3" />
+    <div className="app-container">
+      <div className="bg-mesh">
+        <div className="mesh-orb" />
       </div>
 
-      <div className="home-card">
-        {/* Logo */}
-        <div className="home-logo">
+      {/* Top Navbar */}
+      <nav className="top-navbar">
+        <div className="nav-brand">
           <div className="logo-icon">
-            <AetheraLogo size={24} />
+            <AetheraLogo size={20} />
           </div>
-          <span className="logo-text">Aethera</span>
+          <span>Aethera</span>
         </div>
-        <p className="home-tagline">Private · Encrypted · Instant</p>
-
-        {/* Name Input */}
-        <div className="input-group">
-          <label htmlFor="name-input">Your Name</label>
-          <input
-            id="name-input"
-            type="text"
-            className="input-field"
-            placeholder="Enter your display name..."
-            value={username}
-            onChange={(e) => { setUsername(e.target.value); setError(''); }}
-            onKeyDown={handleKeyDown}
-            maxLength={20}
-            autoComplete="off"
-          />
+        <div className="nav-links">
+          <a href="https://github.com/ItSheikhSalman/aethera-chat" target="_blank" rel="noreferrer">
+            GitHub
+          </a>
         </div>
+      </nav>
 
-        {/* Action Tabs */}
-        <div className="action-tabs">
-          <button
-            className={`action-tab ${action === 'create' ? 'active' : ''}`}
-            onClick={() => {
-              setAction('create');
-              if (!generatedCode) setGeneratedCode(generateRoomCode());
-              setError('');
-            }}
-          >
-            <VideoIcon size={15} /> Create
-          </button>
-          <button
-            className={`action-tab ${action === 'join' ? 'active' : ''}`}
-            onClick={() => { setAction('join'); setError(''); }}
-          >
-            <UsersIcon size={15} /> Join
-          </button>
-        </div>
-
-        {action === 'create' ? (
-          <>
-            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
-              Share this code with who you want to chat with:
+      {/* Main Hero Section */}
+      <main className="home-page">
+        <div className="hero-container">
+          
+          {/* Hero Content (Left) */}
+          <div className="hero-content">
+            <div className="hero-badge">
+              <LockIcon size={14} />
+              <span>Military-Grade Security</span>
+            </div>
+            <h1>The Most Secure Way to Chat.</h1>
+            <p>
+              Experience ultra-fast, serverless communication. 
+              Aethera uses 5-Layer Onion Encryption to ensure your conversations 
+              stay strictly between you and your peers. No servers, no logs, total privacy.
             </p>
+          </div>
 
-            <div className="room-code-box">
-              <span className="code">{generatedCode}</span>
-              <div className="code-actions">
-                <button className="code-action-btn" onClick={copyCode} title="Copy code">
-                  <CopyIcon size={14} />
+          {/* Action Card (Right) */}
+          <div className="hero-card-wrapper">
+            <div className="home-card">
+              {/* Name Input */}
+              <div className="input-group">
+                <label htmlFor="name-input">Your Display Name</label>
+                <input
+                  id="name-input"
+                  type="text"
+                  className="input-field"
+                  placeholder="Enter your name..."
+                  value={username}
+                  onChange={(e) => { setUsername(e.target.value); setError(''); }}
+                  onKeyDown={handleKeyDown}
+                  maxLength={20}
+                  autoComplete="off"
+                />
+              </div>
+
+              {/* Action Tabs */}
+              <div className="action-tabs">
+                <button
+                  className={`action-tab ${action === 'create' ? 'active' : ''}`}
+                  onClick={() => {
+                    setAction('create');
+                    if (!generatedCode) setGeneratedCode(generateRoomCode());
+                    setError('');
+                  }}
+                >
+                  <VideoIcon size={16} /> Create
                 </button>
-                <button className="code-action-btn" onClick={regenerateCode} title="New code">
-                  <RefreshIcon size={14} />
+                <button
+                  className={`action-tab ${action === 'join' ? 'active' : ''}`}
+                  onClick={() => { setAction('join'); setError(''); }}
+                >
+                  <UsersIcon size={16} /> Join
                 </button>
               </div>
-            </div>
 
-            <button
-              className="btn btn-primary btn-lg"
-              style={{ width: '100%' }}
-              onClick={handleCreateRoom}
-              disabled={isStarting}
-              id="start-room-btn"
-            >
-              {isStarting ? (
-                <><div className="spinner spinner-sm" /> Starting Room...</>
+              {action === 'create' ? (
+                <>
+                  <div className="input-group" style={{ marginBottom: '8px' }}>
+                    <label>Share this code to invite peers</label>
+                  </div>
+                  <div className="room-code-box">
+                    <span className="code">{generatedCode}</span>
+                    <div className="code-actions">
+                      <button className="code-action-btn" onClick={copyCode} title="Copy code">
+                        <CopyIcon size={16} />
+                      </button>
+                      <button className="code-action-btn" onClick={regenerateCode} title="New code">
+                        <RefreshIcon size={16} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    className="btn btn-primary btn-lg"
+                    style={{ width: '100%' }}
+                    onClick={handleCreateRoom}
+                    disabled={isStarting}
+                  >
+                    {isStarting ? (
+                      <><div className="spinner spinner-sm" /> Starting Protocol...</>
+                    ) : (
+                      <><VideoIcon size={18} /> Initialize Room</>
+                    )}
+                  </button>
+                </>
               ) : (
-                <><VideoIcon size={18} /> Start Room</>
+                <>
+                  <div className="input-group" style={{ marginBottom: '24px' }}>
+                    <label htmlFor="room-code-input">Room Code</label>
+                    <input
+                      id="room-code-input"
+                      type="text"
+                      className="input-field"
+                      placeholder="Enter 6-digit code"
+                      value={roomCode}
+                      onChange={handleRoomCodeChange}
+                      onKeyDown={handleKeyDown}
+                      maxLength={6}
+                      autoFocus={!roomCode}
+                      style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+                      autoComplete="off"
+                    />
+                  </div>
+
+                  <button
+                    className="btn btn-primary btn-lg"
+                    style={{ width: '100%' }}
+                    onClick={handleJoinRoom}
+                    disabled={isStarting || roomCode.length < 6}
+                  >
+                    {isStarting ? (
+                      <><div className="spinner spinner-sm" /> Connecting...</>
+                    ) : (
+                      <><UsersIcon size={18} /> Join Secure Room</>
+                    )}
+                  </button>
+                </>
               )}
-            </button>
-          </>
-        ) : (
-          <>
-            <div className="input-group" style={{ marginBottom: '16px' }}>
-              <label htmlFor="room-code-input">Room Code</label>
-              <input
-                id="room-code-input"
-                type="text"
-                className="input-field"
-                placeholder="Enter 6-character code..."
-                value={roomCode}
-                onChange={handleRoomCodeChange}
-                onKeyDown={handleKeyDown}
-                maxLength={6}
-                autoFocus={!roomCode}
-                style={{ textAlign: 'center', fontSize: '22px', letterSpacing: '6px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
-                autoComplete="off"
-              />
+
+              {error && (
+                <p style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '16px', textAlign: 'center', fontWeight: 600 }}>
+                  {error}
+                </p>
+              )}
             </div>
-
-            <button
-              className="btn btn-primary btn-lg"
-              style={{ width: '100%' }}
-              onClick={handleJoinRoom}
-              id="join-btn"
-              disabled={isStarting || roomCode.length < 6}
-            >
-              {isStarting ? (
-                <><div className="spinner spinner-sm" /> Joining Room...</>
-              ) : (
-                <><UsersIcon size={18} /> Join Room</>
-              )}
-            </button>
-          </>
-        )}
-
-        {error && (
-          <p style={{ color: 'var(--danger)', fontSize: '12px', marginTop: '10px', textAlign: 'center', fontWeight: 500 }}>
-            {error}
-          </p>
-        )}
-
-        <div className="home-encryption-badge">
-          <LockIcon size={12} />
-          End-to-End Encrypted · P2P
+          </div>
         </div>
-      </div>
+
+        {/* Feature Grid */}
+        <div className="features-grid">
+          <div className="feature-card">
+            <div className="feature-icon-wrapper">
+              <LockIcon size={24} />
+            </div>
+            <h3>5-Layer Encryption</h3>
+            <p>Every message is wrapped in 5 layers of military-grade encryption using ECDH and AES-GCM. Not even we can read your messages.</p>
+          </div>
+          <div className="feature-card">
+            <div className="feature-icon-wrapper">
+              <UsersIcon size={24} />
+            </div>
+            <h3>Peer-to-Peer Network</h3>
+            <p>No central servers store your data. Your connection is directly established with your peers via advanced WebRTC mesh topology.</p>
+          </div>
+          <div className="feature-card">
+            <div className="feature-icon-wrapper">
+              <VideoIcon size={24} />
+            </div>
+            <h3>Instant & HD Quality</h3>
+            <p>Experience zero-latency messaging, HD animated stickers, and lightning-fast file transfers with no size limits.</p>
+          </div>
+        </div>
+
+        {/* Footer */}
+        <footer className="home-footer">
+          <div>&copy; {new Date().getFullYear()} Aethera Chat. All rights reserved.</div>
+          <div className="footer-badges">
+            <div className="badge"><LockIcon size={12} /> End-to-End Encrypted</div>
+            <div className="badge"><UsersIcon size={12} /> Serverless</div>
+          </div>
+        </footer>
+      </main>
     </div>
   );
 }
