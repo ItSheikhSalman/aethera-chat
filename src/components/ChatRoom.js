@@ -1879,9 +1879,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 onClick={() => {
                   setShowMembersPopover(prev => !prev);
                   setShowMoreMenu(false);
-                  if (typeof window !== 'undefined' && window.innerWidth < 768) {
-                    setShowSidebar(prev => !prev);
-                  }
                 }}
                 title="Room Participants"
               >

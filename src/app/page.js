@@ -25,6 +25,8 @@ import {
   BankIcon,
   GlobeIcon,
   CodeIcon,
+  MenuIcon,
+  CloseIcon,
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
 import InstallModal from '@/components/InstallModal';
@@ -56,6 +58,7 @@ function HomeContent() {
   const [isStarting, setIsStarting] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [billingCycle, setBillingCycle] = useState('annual');
   const [showEnterpriseModal, setShowEnterpriseModal] = useState(false);
   const [enterpriseModalType, setEnterpriseModalType] = useState('trial'); // 'trial' | 'sales'
@@ -239,7 +242,86 @@ function HomeContent() {
           </button>
           <button className="nav-cta" onClick={() => setIsModalOpen(true)}>Launch App</button>
         </div>
+
+        {/* Mobile Navbar Actions */}
+        <div className="nav-mobile-actions">
+          <button
+            className="nav-mobile-launch-btn"
+            onClick={() => setIsModalOpen(true)}
+          >
+            Launch App
+          </button>
+          <button
+            className="nav-mobile-menu-btn"
+            onClick={() => setMobileMenuOpen(prev => !prev)}
+            aria-label="Toggle mobile menu"
+          >
+            <MenuIcon size={20} />
+          </button>
+        </div>
       </nav>
+
+      {/* Mobile Navigation Drawer / Sidebar */}
+      <div
+        className={`mobile-nav-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
+        onClick={() => setMobileMenuOpen(false)}
+      />
+      <aside className={`mobile-nav-drawer ${mobileMenuOpen ? 'open' : ''}`}>
+        <div className="mobile-drawer-header">
+          <div className="nav-brand">
+            <div className="logo-icon">
+              <MuvlkLogo size={20} />
+            </div>
+            <span>Muvlk</span>
+          </div>
+          <button
+            className="mobile-drawer-close-btn"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Close navigation"
+          >
+            <CloseIcon size={20} />
+          </button>
+        </div>
+
+        <div className="mobile-drawer-links">
+          <a href="#features" onClick={() => setMobileMenuOpen(false)}>
+            <span>Features</span>
+          </a>
+          <a href="#solutions" onClick={() => setMobileMenuOpen(false)}>
+            <span>Industry Solutions</span>
+          </a>
+          <a href="#security" onClick={() => setMobileMenuOpen(false)}>
+            <span>100-Layer Security</span>
+          </a>
+          <a href="#compliance" onClick={() => setMobileMenuOpen(false)}>
+            <span>Trust &amp; Compliance</span>
+          </a>
+          <a href="#faq" onClick={() => setMobileMenuOpen(false)}>
+            <span>FAQ</span>
+          </a>
+          <Link href="/status" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span>Network Status</span>
+            <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
+              ● 100% Online
+            </span>
+          </Link>
+        </div>
+
+        <div className="mobile-drawer-footer">
+          <button
+            className="mobile-drawer-download-btn"
+            onClick={() => { setMobileMenuOpen(false); setShowInstallModal(true); }}
+          >
+            <DownloadIcon size={16} /> Download App (PWA)
+          </button>
+          <button
+            className="mobile-drawer-cta-btn"
+            onClick={() => { setMobileMenuOpen(false); setIsModalOpen(true); }}
+          >
+            Launch Encrypted Room ➔
+          </button>
+        </div>
+      </aside>
 
       {/* Main Hero Section */}
       <section className="landing-section hero-section">
@@ -398,17 +480,7 @@ function HomeContent() {
           </p>
 
           {/* Solution Vertical Selector Tabs */}
-          <div style={{
-            display: 'inline-flex',
-            background: 'rgba(255, 255, 255, 0.04)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            padding: '5px',
-            borderRadius: '12px',
-            marginTop: '28px',
-            gap: '6px',
-            flexWrap: 'wrap',
-            justifyContent: 'center',
-          }}>
+          <div className="solution-tabs-container">
             {[
               { id: 'telehealth', label: 'Telehealth & Medicine', icon: <MedicalIcon size={16} /> },
               { id: 'banking', label: 'Private Wealth & Banking', icon: <BankIcon size={16} /> },
@@ -418,22 +490,7 @@ function HomeContent() {
               <button
                 key={tab.id}
                 onClick={() => setActiveSolutionTab(tab.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '10px 18px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  fontSize: '13.5px',
-                  fontWeight: activeSolutionTab === tab.id ? 700 : 500,
-                  cursor: 'pointer',
-                  background: activeSolutionTab === tab.id ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.3), rgba(168, 85, 247, 0.3))' : 'transparent',
-                  color: activeSolutionTab === tab.id ? '#ffffff' : '#94a3b8',
-                  boxShadow: activeSolutionTab === tab.id ? '0 4px 12px rgba(99, 102, 241, 0.25)' : 'none',
-                  border: activeSolutionTab === tab.id ? '1px solid rgba(99, 102, 241, 0.4)' : '1px solid transparent',
-                  transition: 'all 0.15s ease',
-                }}
+                className={`solution-tab-btn ${activeSolutionTab === tab.id ? 'active' : ''}`}
               >
                 <span>{tab.icon}</span>
                 <span>{tab.label}</span>
@@ -443,19 +500,7 @@ function HomeContent() {
         </div>
 
         {/* Dynamic Solution Showcase Card */}
-        <div style={{
-          maxWidth: '1120px',
-          margin: '0 auto',
-          background: 'rgba(15, 23, 42, 0.75)',
-          border: '1px solid rgba(255, 255, 255, 0.1)',
-          borderRadius: '20px',
-          padding: '40px',
-          display: 'grid',
-          gridTemplateColumns: '1.2fr 1fr',
-          gap: '40px',
-          alignItems: 'center',
-          boxShadow: '0 24px 48px rgba(0, 0, 0, 0.4)',
-        }}>
+        <div className="solution-showcase-card">
           {/* Left Column: Value Proposition & Specs */}
           <div>
             {activeSolutionTab === 'telehealth' && (
@@ -570,7 +615,7 @@ function HomeContent() {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+            <div className="solution-cta-group">
               <button
                 onClick={() => { setAction('create'); setIsModalOpen(true); }}
                 className="btn-mega primary"
@@ -597,13 +642,7 @@ function HomeContent() {
           </div>
 
           {/* Right Column: Realistic Solution Card Simulation */}
-          <div style={{
-            background: '#040711',
-            border: '1px solid rgba(255, 255, 255, 0.12)',
-            borderRadius: '16px',
-            padding: '24px',
-            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.1)',
-          }}>
+          <div className="solution-sim-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
@@ -765,7 +804,7 @@ function HomeContent() {
           </p>
         </div>
 
-        <div style={{ maxWidth: '1120px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px' }}>
+        <div className="compliance-grid">
           {[
             {
               title: 'SOC 2 Type II Ready',
@@ -1070,7 +1109,7 @@ function HomeContent() {
                     e.preventDefault();
                     setSalesSubmitted(true);
                   }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div className="form-row-2col">
                       <div className="input-group">
                         <label>Your Name</label>
                         <input
@@ -1094,7 +1133,7 @@ function HomeContent() {
                         />
                       </div>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
+                    <div className="form-row-2col" style={{ marginTop: 8 }}>
                       <div className="input-group">
                         <label>Organization Name</label>
                         <input
