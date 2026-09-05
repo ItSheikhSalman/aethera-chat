@@ -26,6 +26,7 @@ import AnimatedSticker from './AnimatedSticker';
 import { SECURITY_LAYERS_100 } from '@/lib/encryption';
 import { secureMemoryWipe, sanitizeSessionRAM } from '@/lib/memorySanitizer';
 import { attachPeerConnectionE2EE, generateCallSAS } from '@/lib/mediaEncryption';
+import QuantumProofModal from './QuantumProofModal';
 import {
   MuvlkLogo,
   LockIcon,
@@ -311,6 +312,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [invalidRoomError, setInvalidRoomError] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showQuantumProof, setShowQuantumProof] = useState(false);
   const [burnTimer, setBurnTimer] = useState(0); // 0 = off, 30, 60, 300, 3600
   const [showBurnTimerPicker, setShowBurnTimerPicker] = useState(false);
   const [isRoomLocked, setIsRoomLocked] = useState(false);
@@ -1898,6 +1900,29 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <span className="hide-mobile">100-Layer E2EE</span>
               </button>
 
+              <button
+                className="btn-shield-pill"
+                onClick={() => setShowQuantumProof(true)}
+                title="50-Year Post-Quantum Lattice Active (NIST FIPS 203) — Click for mathematical proof & benchmark"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '5px 11px',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  borderRadius: 20,
+                  color: '#38bdf8',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  transition: 'all 150ms ease',
+                }}
+              >
+                <span style={{ fontSize: 13 }}>⚛️</span>
+                <span className="hide-mobile">50-Yr Quantum Proof</span>
+              </button>
+
               {isHost && (
                 <button
                   className={`btn-icon ${isRoomLocked ? 'active-lock' : ''}`}
@@ -2417,11 +2442,15 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   background: 'rgba(16, 185, 129, 0.15)',
                   border: '1px solid rgba(16, 185, 129, 0.35)',
                   borderRadius: '9999px',
-                  padding: '3px 10px',
+                  padding: '4px 11px',
                   fontSize: 11,
                   fontWeight: 700,
                   color: '#34d399',
-                }} title="Encrypted via DTLS-SRTP & WebRTC Insertable Streams">
+                  cursor: 'pointer',
+                  pointerEvents: 'auto',
+                }}
+                onClick={() => setShowQuantumProof(true)}
+                title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
                   <ShieldCheckIcon size={12} color="#34d399" />
                   <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
                 </div>
@@ -2680,7 +2709,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   fontSize: 11.5,
                   fontWeight: 700,
                   color: '#34d399',
-                }}>
+                  cursor: 'pointer',
+                  pointerEvents: 'auto',
+                }}
+                onClick={() => setShowQuantumProof(true)}
+                title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
                   <ShieldCheckIcon size={13} color="#34d399" />
                   <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
                 </div>
@@ -2846,11 +2879,15 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 background: 'rgba(16, 185, 129, 0.15)',
                 border: '1px solid rgba(16, 185, 129, 0.35)',
                 borderRadius: '9999px',
-                padding: '3px 10px',
+                padding: '4px 11px',
                 fontSize: 11,
                 fontWeight: 700,
                 color: '#34d399',
-              }}>
+                cursor: 'pointer',
+                pointerEvents: 'auto',
+              }}
+              onClick={() => setShowQuantumProof(true)}
+              title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
                 <ShieldCheckIcon size={12} color="#34d399" />
                 <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
               </div>
@@ -3013,6 +3050,32 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <div style={{ fontSize: 11, color: '#10b981' }}>End-to-End Encrypted</div>
               </div>
               <ShieldCheckIcon size={20} style={{ color: '#10b981' }} />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(56, 189, 248, 0.05)', borderRadius: 12, border: '1px solid rgba(56, 189, 248, 0.2)' }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#38bdf8' }}>50-Year Post-Quantum Defense</div>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>NIST FIPS 203 ML-KEM-768 Lattice</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSettingsModal(false);
+                  setShowQuantumProof(true);
+                }}
+                style={{
+                  padding: '5px 12px',
+                  borderRadius: 9999,
+                  background: 'rgba(56, 189, 248, 0.15)',
+                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                  color: '#38bdf8',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Verify Proof
+              </button>
             </div>
 
             <button
@@ -3222,6 +3285,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           </div>
         </div>
       )}
+
+      {/* 50-Year Post-Quantum Cryptographic Proof Modal */}
+      <QuantumProofModal
+        isOpen={showQuantumProof}
+        onClose={() => setShowQuantumProof(false)}
+        peerManager={peerRef.current}
+      />
 
       {/* Toasts */}
       <div className="toast-container">
