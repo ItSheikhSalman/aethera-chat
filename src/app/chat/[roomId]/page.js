@@ -43,6 +43,8 @@ function ChatRoomContent() {
     return '';
   });
 
+  const [isVerifying, setIsVerifying] = useState(!isHost);
+
   useEffect(() => {
     if (!roomId) {
       router.push('/');
@@ -54,9 +56,27 @@ function ChatRoomContent() {
         setUsername(stored);
       } else {
         router.push(`/?room=${roomId}`);
+        return;
       }
     }
-  }, [roomId, username, router]);
+
+    // Guest direct verification: do NOT render ChatRoom if room is offline/invalid
+    if (!isHost && roomId) {
+      fetch(`/api/room-peers?roomId=${encodeURIComponent(roomId)}`)
+        .then(res => res.json())
+        .then(data => {
+          if (Array.isArray(data.peers) && data.peers.length > 0) {
+            setIsVerifying(false);
+          } else {
+            // Room does not exist or is inactive — bounce back to dashboard immediately
+            router.push(`/?error=invalid_room&room=${roomId}`);
+          }
+        })
+        .catch(() => {
+          setIsVerifying(false);
+        });
+    }
+  }, [roomId, username, isHost, router]);
 
   const [roomPassword, setRoomPassword] = useState('');
 
@@ -67,10 +87,13 @@ function ChatRoomContent() {
     }
   }, [roomId]);
 
-  if (!roomId || !username) {
+  if (!roomId || !username || isVerifying) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner" />
+        <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
+          {isVerifying ? 'Verifying secure room...' : 'Loading secure room...'}
+        </p>
       </div>
     );
   }
