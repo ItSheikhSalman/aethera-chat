@@ -100,7 +100,7 @@ img, video { max-width: 100%; display: block; }
 .bg-mesh {
   position: fixed; inset: 0; z-index: -2;
   background: var(--bg-deep);
-  overflow: hidden;
+  overflow: hidden; pointer-events: none;
 }
 .bg-mesh::before, .bg-mesh::after {
   content: ''; position: absolute; border-radius: 50%; filter: blur(120px); opacity: 0.6; animation: meshFloat 25s ease-in-out infinite alternate;
@@ -195,6 +195,7 @@ img, video { max-width: 100%; display: block; }
 .nav-cta {
   padding: 10px 20px; background: var(--primary-light); color: #fff; font-weight: 600; font-size: 14px; border-radius: var(--radius-full);
   transition: all 0.2s ease; border: none; cursor: pointer; box-shadow: 0 4px 14px rgba(99,102,241,0.3);
+  position: relative; z-index: 50; pointer-events: auto;
 }
 .nav-cta:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(99,102,241,0.4); }
 
@@ -226,8 +227,8 @@ img, video { max-width: 100%; display: block; }
 .hero-subtitle {
   font-size: 1.25rem; color: var(--text-secondary); line-height: 1.6; max-width: 700px; margin-bottom: 48px;
 }
-.hero-cta-group { display: flex; gap: 16px; }
-.btn-mega { padding: 16px 32px; font-size: 16px; font-weight: 700; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 10px; transition: all 0.2s ease; cursor: pointer; border: none; }
+.hero-cta-group { display: flex; gap: 16px; position: relative; z-index: 50; pointer-events: auto; }
+.btn-mega { padding: 16px 32px; font-size: 16px; font-weight: 700; border-radius: var(--radius-full); display: inline-flex; align-items: center; gap: 10px; transition: all 0.2s ease; cursor: pointer; border: none; position: relative; z-index: 50; pointer-events: auto; }
 .btn-mega.primary { background: var(--primary-light); color: white; box-shadow: 0 10px 30px rgba(99,102,241,0.3); }
 .btn-mega.primary:hover { transform: translateY(-3px); box-shadow: 0 15px 40px rgba(99,102,241,0.4); }
 .btn-mega.secondary { background: rgba(255,255,255,0.05); color: var(--text-primary); border: 1px solid rgba(255,255,255,0.1); backdrop-filter: blur(10px); }
