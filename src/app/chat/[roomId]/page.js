@@ -36,14 +36,19 @@ function ChatRoomContent() {
   const roomId = params?.roomId;
   const userParam = searchParams.get('user');
   const isHost = searchParams.get('host') === 'true';
+  const isEmbed = searchParams.get('embed') === 'true';
 
   const [username, setUsername] = useState(() => {
     if (userParam) return userParam;
-    if (typeof window !== 'undefined') return localStorage.getItem('sv_username') || '';
-    return '';
+    if (typeof window !== 'undefined') {
+      const stored = localStorage.getItem('sv_username');
+      if (stored) return stored;
+      if (isEmbed) return `Guest_${Math.floor(100 + Math.random() * 900)}`;
+    }
+    return isEmbed ? `Guest_${Math.floor(100 + Math.random() * 900)}` : '';
   });
 
-  const [isVerifying, setIsVerifying] = useState(!isHost);
+  const [isVerifying, setIsVerifying] = useState(!isHost && !isEmbed);
 
   useEffect(() => {
     if (!roomId) {
@@ -54,6 +59,8 @@ function ChatRoomContent() {
       const stored = localStorage.getItem('sv_username');
       if (stored) {
         setUsername(stored);
+      } else if (isEmbed) {
+        setUsername(`Guest_${Math.floor(100 + Math.random() * 900)}`);
       } else {
         router.push(`/?room=${roomId}`);
         return;
@@ -98,6 +105,6 @@ function ChatRoomContent() {
     );
   }
 
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword }} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} isEmbed={isEmbed} options={{ password: roomPassword }} />;
 }
 

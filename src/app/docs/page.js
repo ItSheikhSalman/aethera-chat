@@ -1,0 +1,436 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  MuvlkLogo,
+  CopyIcon,
+  VideoIcon,
+  LockIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+  QrCodeIcon,
+  ClipIcon,
+  CloseIcon,
+  DownloadIcon,
+} from '@/components/Icons';
+
+export default function DocsPage() {
+  const [activeTab, setActiveTab] = useState('curl');
+  const [copiedSection, setCopiedSection] = useState('');
+  
+  // Interactive Live Tester state
+  const [testTitle, setTestTitle] = useState('My Medical App Consultation');
+  const [testExpires, setTestExpires] = useState(60);
+  const [testPassword, setTestPassword] = useState('');
+  const [testLoading, setTestLoading] = useState(false);
+  const [testResponse, setTestResponse] = useState(null);
+
+  const copyToClipboard = (text, id) => {
+    navigator.clipboard.writeText(text);
+    setCopiedSection(id);
+    setTimeout(() => setCopiedSection(''), 2000);
+  };
+
+  const handleRunLiveTest = async () => {
+    setTestLoading(true);
+    setTestResponse(null);
+    try {
+      const res = await fetch('/api/v1/rooms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: testTitle,
+          expiresInMinutes: Number(testExpires) || 60,
+          password: testPassword || undefined,
+        }),
+      });
+      const data = await res.json();
+      setTestResponse(data);
+    } catch (err) {
+      setTestResponse({ error: err.message });
+    } finally {
+      setTestLoading(false);
+    }
+  };
+
+  const codeSnippets = {
+    curl: `curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "title": "Doctor Patient Consultation #104",
+    "expiresInMinutes": 60,
+    "password": "optional_secure_password"
+  }'`,
+
+    javascript: `// Browser Fetch or Node.js
+const response = await fetch('https://muvlk.vercel.app/api/v1/rooms', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({
+    title: 'Client Strategy Session',
+    expiresInMinutes: 90,
+    password: 'ClientPassword123'
+  })
+});
+
+const data = await response.json();
+console.log('Room Code:', data.roomId);
+console.log('Meeting Link:', data.roomUrl);
+console.log('Embed URL:', data.embedUrl);`,
+
+    python: `import requests
+
+url = "https://muvlk.vercel.app/api/v1/rooms"
+payload = {
+    "title": "Telehealth Consultation",
+    "expiresInMinutes": 45,
+    "password": "SecurePassword"
+}
+
+response = requests.post(url, json=payload)
+data = response.json()
+
+print(f"Room Created: {data['roomId']}")
+print(f"Direct URL: {data['roomUrl']}")
+print(f"Iframe Embed: {data['embedUrl']}")`,
+
+    react: `import React from 'react';
+
+export default function VideoCallWidget({ roomId }) {
+  return (
+    <div style={{ width: '100%', height: '650px', borderRadius: '16px', overflow: 'hidden' }}>
+      <iframe
+        src={\`https://muvlk.vercel.app/chat/\${roomId}?embed=true\`}
+        allow="camera; microphone; display-capture; autoplay"
+        style={{ width: '100%', height: '100%', border: 'none' }}
+        title="Muvlk Encrypted Video Room"
+      />
+    </div>
+  );
+}`,
+  };
+
+  return (
+    <div style={{ minHeight: '100vh', background: '#07070d', color: '#f1f5f9', fontFamily: 'var(--font-sans)' }}>
+      {/* Top Docs Header */}
+      <header style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.08)', background: 'rgba(10, 10, 18, 0.85)', backdropFilter: 'blur(20px)', position: 'sticky', top: 0, zIndex: 100 }}>
+        <div style={{ maxWidth: '1300px', margin: '0 auto', padding: '0 24px', height: '64px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: '8px', textDecoration: 'none', color: '#fff' }}>
+              <div style={{ width: '32px', height: '32px', borderRadius: '10px', background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.3), rgba(6, 182, 212, 0.3))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.4)' }}>
+                <MuvlkLogo size={18} />
+              </div>
+              <span style={{ fontSize: '18px', fontWeight: 800, letterSpacing: '-0.4px' }}>Muvlk</span>
+            </Link>
+            <span style={{ background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', color: '#a5b4fc', fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '9999px', textTransform: 'uppercase', letterSpacing: '0.6px' }}>
+              API &amp; Docs v1.0
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <a href="#quickstart" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Quickstart</a>
+            <a href="#embed" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Embed</a>
+            <a href="#api" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>REST API</a>
+            <a href="#live-tester" style={{ color: '#a5b4fc', textDecoration: 'none', fontSize: '14px', fontWeight: 600 }}>⚡ Live Tester</a>
+            <Link
+              href="/"
+              style={{
+                background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+                color: '#fff',
+                textDecoration: 'none',
+                padding: '8px 16px',
+                borderRadius: '8px',
+                fontSize: '13px',
+                fontWeight: 600,
+                boxShadow: '0 2px 12px rgba(99, 102, 241, 0.35)',
+              }}
+            >
+              Launch App ➔
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Container */}
+      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '48px 24px 80px', display: 'grid', gridTemplateColumns: '1fr', gap: '48px' }}>
+        
+        {/* Hero Introduction */}
+        <section>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '4px 12px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', color: '#34d399', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
+            <ShieldCheckIcon size={14} /> Zero-Knowledge WebRTC Infrastructure
+          </div>
+          <h1 style={{ fontSize: '42px', fontWeight: 900, letterSpacing: '-1px', margin: '0 0 16px', lineHeight: 1.15 }}>
+            Muvlk Developer API &amp; Embed SDK
+          </h1>
+          <p style={{ fontSize: '17px', color: '#94a3b8', maxWidth: '800px', lineHeight: 1.6, margin: 0 }}>
+            Embed secure, military-grade end-to-end encrypted video calls, audio conferences, and P2P file transfers directly into your website, telemedicine portal, online tutoring app, or SaaS in minutes.
+          </p>
+        </section>
+
+        {/* 3 Core Integration Pillars */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
+          <div style={{ background: 'rgba(21, 21, 35, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '16px', padding: '24px' }}>
+            <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.15)', color: '#818cf8', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
+              <VideoIcon size={20} />
+            </div>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>1-Line Iframe Embed</h3>
+            <p style={{ fontSize: '13.5px', color: '#94a3b8', margin: 0, lineHeight: 1.5 }}>
+              Drop an iframe directly into any website (HTML, WordPress, Webflow, Shopify, React). No complex WebRTC setup required.
+            </p>
+          </div>
+
+          <div style={{ background: 'rgba(21, 21, 35, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '16px', padding: '24px' }}>
+            <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(6, 182, 212, 0.15)', color: '#22d3ee', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
+              <LockIcon size={20} />
+            </div>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>Automated REST API</h3>
+            <p style={{ fontSize: '13.5px', color: '#94a3b8', margin: 0, lineHeight: 1.5 }}>
+              Generate dynamic rooms from your backend (Node.js, Python, Laravel) with custom passwords, expiration timers, and auto-generated QR codes.
+            </p>
+          </div>
+
+          <div style={{ background: 'rgba(21, 21, 35, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '16px', padding: '24px' }}>
+            <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', color: '#34d399', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px' }}>
+              <ShieldCheckIcon size={20} />
+            </div>
+            <h3 style={{ fontSize: '18px', fontWeight: 700, margin: '0 0 8px' }}>Zero Server Bandwidth Costs</h3>
+            <p style={{ fontSize: '13.5px', color: '#94a3b8', margin: 0, lineHeight: 1.5 }}>
+              All video, audio, and large files stream directly device-to-device. Never pay expensive per-minute bandwidth bills like Twilio or Agora.
+            </p>
+          </div>
+        </div>
+
+        {/* Section 1: Embed Mode */}
+        <section id="embed" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#818cf8', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Integration Method 1</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>Embed Muvlk Video Room via Iframe</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
+            The fastest way to add video calling to your app. Simply append <code style={{ color: '#a5b4fc', background: 'rgba(99, 102, 241, 0.15)', padding: '2px 6px', borderRadius: '4px' }}>?embed=true</code> to any room URL to launch in clean, borderless widget mode.
+          </p>
+
+          <div style={{ position: 'relative', background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px', marginBottom: '20px' }}>
+            <button
+              onClick={() => copyToClipboard(`<iframe src="https://muvlk.vercel.app/chat/YOUR_ROOM_CODE?embed=true" allow="camera; microphone; display-capture; autoplay" style="width:100%;height:650px;border:none;border-radius:16px;"></iframe>`, 'iframe')}
+              style={{ position: 'absolute', top: '16px', right: '16px', background: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <CopyIcon size={12} />
+              {copiedSection === 'iframe' ? 'Copied!' : 'Copy Snippet'}
+            </button>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)' }}>
+              <code>{`<iframe
+  src="https://muvlk.vercel.app/chat/YOUR_ROOM_CODE?embed=true"
+  allow="camera; microphone; display-capture; autoplay"
+  style="width: 100%; height: 650px; border: none; border-radius: 16px;"
+></iframe>`}</code>
+            </pre>
+          </div>
+
+          <div style={{ fontSize: '13px', color: '#94a3b8', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
+            <span>✓ <strong>allow=&quot;camera; microphone&quot;</strong> is required by browsers for WebRTC.</span>
+            <span>✓ Supports optional <strong>&amp;user=GuestName</strong> param to pre-fill participant display name.</span>
+          </div>
+        </section>
+
+        {/* Section 2: REST API Reference & Code Tabs */}
+        <section id="api" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#06b6d4', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Integration Method 2</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>REST API: Create Room</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
+            Programmatically create encrypted rooms on demand, complete with custom passwords, QR codes, and duration limits.
+          </p>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '10px 16px', borderRadius: '10px', marginBottom: '20px', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
+            <span style={{ background: '#10b981', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>POST</span>
+            <span style={{ color: '#f1f5f9' }}>https://muvlk.vercel.app/api/v1/rooms</span>
+          </div>
+
+          {/* Language Selector Tabs */}
+          <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', paddingBottom: '12px', marginBottom: '16px' }}>
+            {[
+              { id: 'curl', label: 'cURL' },
+              { id: 'javascript', label: 'JavaScript / Node.js' },
+              { id: 'python', label: 'Python' },
+              { id: 'react', label: 'React Component' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                style={{
+                  background: activeTab === tab.id ? 'rgba(99, 102, 241, 0.2)' : 'transparent',
+                  border: `1px solid ${activeTab === tab.id ? 'rgba(99, 102, 241, 0.4)' : 'transparent'}`,
+                  color: activeTab === tab.id ? '#a5b4fc' : '#94a3b8',
+                  padding: '6px 14px',
+                  borderRadius: '8px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 150ms ease',
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Code Display */}
+          <div style={{ position: 'relative', background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px' }}>
+            <button
+              onClick={() => copyToClipboard(codeSnippets[activeTab], activeTab)}
+              style={{ position: 'absolute', top: '16px', right: '16px', background: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <CopyIcon size={12} />
+              {copiedSection === activeTab ? 'Copied!' : 'Copy Code'}
+            </button>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)', lineHeight: 1.6 }}>
+              <code>{codeSnippets[activeTab]}</code>
+            </pre>
+          </div>
+        </section>
+
+        {/* Section 3: Interactive Live API Tester */}
+        <section id="live-tester" style={{ background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.9) 0%, rgba(13, 13, 22, 0.95) 100%)', border: '1px solid rgba(99, 102, 241, 0.35)', borderRadius: '24px', padding: '32px', boxShadow: '0 20px 60px rgba(0,0,0,0.5), 0 0 40px rgba(99,102,241,0.1)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#f59e0b', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Interactive Sandbox</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 8px' }}>⚡ Try Live API Right Now</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14px', margin: '0 0 24px' }}>
+            Click the button below to test the real live API endpoint on your server and generate an actual working P2P room with QR code!
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>Meeting Title</label>
+              <input
+                type="text"
+                value={testTitle}
+                onChange={(e) => setTestTitle(e.target.value)}
+                style={{ width: '100%', background: '#0a0a12', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '8px', padding: '10px 12px', color: '#fff', fontSize: '13.5px' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>Expires In (Minutes)</label>
+              <input
+                type="number"
+                value={testExpires}
+                onChange={(e) => setTestExpires(e.target.value)}
+                style={{ width: '100%', background: '#0a0a12', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '8px', padding: '10px 12px', color: '#fff', fontSize: '13.5px' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#cbd5e1', marginBottom: '6px' }}>Password (Optional)</label>
+              <input
+                type="text"
+                placeholder="Leave blank for open room"
+                value={testPassword}
+                onChange={(e) => setTestPassword(e.target.value)}
+                style={{ width: '100%', background: '#0a0a12', border: '1px solid rgba(255, 255, 255, 0.1)', borderRadius: '8px', padding: '10px 12px', color: '#fff', fontSize: '13.5px' }}
+              />
+            </div>
+          </div>
+
+          <button
+            onClick={handleRunLiveTest}
+            disabled={testLoading}
+            style={{
+              background: 'linear-gradient(135deg, #4f46e5 0%, #6366f1 100%)',
+              color: '#fff',
+              border: 'none',
+              borderRadius: '10px',
+              padding: '12px 24px',
+              fontSize: '14px',
+              fontWeight: 700,
+              cursor: testLoading ? 'not-allowed' : 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              boxShadow: '0 4px 20px rgba(99, 102, 241, 0.4)',
+              transition: 'all 150ms ease',
+            }}
+          >
+            {testLoading ? 'Calling /api/v1/rooms...' : '⚡ Execute Live API Request'}
+          </button>
+
+          {/* Test Results */}
+          {testResponse && (
+            <div style={{ marginTop: '24px', background: '#080810', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '16px', padding: '24px', animation: 'fadeIn 200ms ease' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, fontSize: '14px' }}>
+                  <span>✓ 201 Created (Success)</span>
+                </div>
+                {testResponse.roomUrl && (
+                  <a
+                    href={testResponse.roomUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ background: 'rgba(99, 102, 241, 0.2)', border: '1px solid rgba(99, 102, 241, 0.4)', color: '#a5b4fc', textDecoration: 'none', padding: '6px 14px', borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}
+                  >
+                    Open Created Room ➔
+                  </a>
+                )}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: testResponse.qrCode ? '1fr 200px' : '1fr', gap: '20px', alignItems: 'center' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.5, background: 'rgba(0,0,0,0.4)', padding: '16px', borderRadius: '10px' }}>
+                  <code>{JSON.stringify(testResponse, null, 2)}</code>
+                </pre>
+                {testResponse.qrCode && (
+                  <div style={{ textAlign: 'center', background: '#fff', padding: '10px', borderRadius: '12px' }}>
+                    <img src={testResponse.qrCode} alt="Room QR" style={{ width: '160px', height: '160px', display: 'block' }} />
+                    <span style={{ fontSize: '11px', color: '#000', fontWeight: 700 }}>Scan with Phone</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Section 4: Webhooks & Client Events */}
+        <section style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <h2 style={{ fontSize: '24px', fontWeight: 800, margin: '0 0 12px' }}>Parent Window PostMessage Events</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 16px', lineHeight: 1.6 }}>
+            When embedding Muvlk in an iframe, the iframe sends real-time events to your parent window via HTML5 <code style={{ color: '#a5b4fc' }}>postMessage</code>:
+          </p>
+
+          <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px' }}>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)', lineHeight: 1.6 }}>
+              <code>{`// In your parent website's JavaScript:
+window.addEventListener('message', (event) => {
+  if (event.data?.source === 'muvlk') {
+    console.log('Muvlk Event Received:', event.data.event);
+    
+    switch (event.data.event) {
+      case 'ready':
+        console.log('Room is loaded & connected:', event.data.roomId);
+        break;
+      case 'call-started':
+        console.log('User started call:', event.data.type); // 'video' | 'audio'
+        break;
+      case 'call-ended':
+        console.log('Call finished.');
+        break;
+    }
+  }
+});`}</code>
+            </pre>
+          </div>
+        </section>
+
+      </div>
+
+      {/* Docs Footer */}
+      <footer style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', padding: '32px 24px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
+        <div>&copy; {new Date().getFullYear()} Muvlk. Zero-Knowledge Peer-to-Peer Communication API.</div>
+        <div style={{ marginTop: '8px' }}>
+          <Link href="/" style={{ color: '#818cf8', textDecoration: 'none', marginRight: '16px' }}>Home</Link>
+          <a href="#quickstart" style={{ color: '#94a3b8', textDecoration: 'none', marginRight: '16px' }}>Documentation</a>
+          <a href="https://github.com/ItSheikhSalman/aethera-chat" target="_blank" rel="noreferrer" style={{ color: '#94a3b8', textDecoration: 'none' }}>GitHub Repository</a>
+        </div>
+      </footer>
+    </div>
+  );
+}

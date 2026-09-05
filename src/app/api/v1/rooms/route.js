@@ -1,0 +1,221 @@
+import { NextResponse } from 'next/server';
+import QRCode from 'qrcode';
+
+// Initialize global room stores
+if (!globalThis._aetheraRooms) {
+  globalThis._aetheraRooms = new Map();
+}
+if (!globalThis._muvlkRoomMeta) {
+  globalThis._muvlkRoomMeta = new Map(); // roomId -> { title, password, createdAt, expiresAt, maxParticipants }
+}
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // removed ambiguous characters O, 0, 1, I
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return code;
+}
+
+// CORS headers for third-party API integration
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+};
+
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: corsHeaders });
+}
+
+// POST /api/v1/rooms — Create a secure P2P room programmatically
+export async function POST(request) {
+  try {
+    const origin = request.headers.get('origin') || request.headers.get('host')
+      ? `${request.headers.get('x-forwarded-proto') || 'https'}://${request.headers.get('host')}`
+      : 'https://muvlk.vercel.app';
+
+    let body = {};
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+
+    const {
+      title = 'Encrypted P2P Meeting',
+      password = '',
+      expiresInMinutes = 120,
+      customCode = '',
+      maxParticipants = 12,
+    } = body;
+
+    // Validate or generate room code
+    let roomId = customCode ? customCode.trim().toUpperCase() : generateRoomCode();
+    if (customCode && (!/^[A-Z0-9]{6}$/.test(roomId))) {
+      return NextResponse.json(
+        { error: 'customCode must be exactly 6 alphanumeric characters' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const now = Date.now();
+    const expiresAt = now + (Number(expiresInMinutes) || 120) * 60 * 1000;
+
+    // Register room in global store
+    if (!globalThis._aetheraRooms.has(roomId)) {
+      globalThis._aetheraRooms.set(roomId, new Map());
+    }
+
+    // Save room metadata
+    globalThis._muvlkRoomMeta.set(roomId, {
+      title,
+      hasPassword: Boolean(password),
+      password: password || '',
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(expiresAt).toISOString(),
+      maxParticipants: Math.min(Math.max(Number(maxParticipants) || 12, 2), 50),
+    });
+
+    const roomUrl = `${origin}/chat/${roomId}`;
+    const embedUrl = `${origin}/chat/${roomId}?embed=true`;
+
+    // Generate high-resolution QR code
+    let qrCode = '';
+    try {
+      qrCode = await QRCode.toDataURL(roomUrl, {
+        width: 320,
+        margin: 2,
+        color: { dark: '#000000', light: '#ffffff' },
+        errorCorrectionLevel: 'H',
+      });
+    } catch (qrErr) {
+      console.error('API QR Generation error:', qrErr);
+    }
+
+    return NextResponse.json(
+      {
+        success: true,
+        roomId,
+        roomUrl,
+        embedUrl,
+        qrCode,
+        title,
+        hasPassword: Boolean(password),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(expiresAt).toISOString(),
+        expiresInMinutes: Number(expiresInMinutes) || 120,
+        iframeSnippet: `<iframe src="${embedUrl}" allow="camera; microphone; display-capture; autoplay" style="width:100%;height:650px;border:none;border-radius:16px;"></iframe>`,
+      },
+      { status: 201, headers: corsHeaders }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err.message || 'Internal Server Error' },
+      { status: 500, headers: corsHeaders }
+    );
+  }
+}
+
+// GET /api/v1/rooms?roomId=... — Inspect room status and active peers
+export async function GET(request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const roomId = searchParams.get('roomId')?.trim().toUpperCase();
+
+    if (!roomId) {
+      return NextResponse.json(
+        { error: 'roomId query parameter is required' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    const room = globalThis._aetheraRooms.get(roomId);
+    const meta = globalThis._muvlkRoomMeta.get(roomId) || null;
+
+    if (!room && !meta) {
+      return NextResponse.json(
+        { exists: false, error: 'Room not found or expired' },
+        { status: 404, headers: corsHeaders }
+      );
+    }
+
+    const now = Date.now();
+    const activePeers = [];
+    if (room) {
+      for (const [peerId, data] of room.entries()) {
+        if (now - data.lastSeen <= 15000) {
+          activePeers.push({
+            peerId,
+            username: data.username,
+            isHost: data.isHost,
+            lastSeen: new Date(data.lastSeen).toISOString(),
+          });
+        } else {
+          room.delete(peerId);
+        }
+      }
+    }
+
+    const isExpired = meta?.expiresAt ? new Date(meta.expiresAt).getTime() < now : false;
+
+    return NextResponse.json(
+      {
+        exists: true,
+        roomId,
+        active: activePeers.length > 0 && !isExpired,
+        isExpired,
+        participantCount: activePeers.length,
+        peers: activePeers,
+        metadata: meta
+          ? {
+              title: meta.title,
+              hasPassword: meta.hasPassword,
+              createdAt: meta.createdAt,
+              expiresAt: meta.expiresAt,
+              maxParticipants: meta.maxParticipants,
+            }
+          : null,
+      },
+      { status: 200, headers: corsHeaders }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err.message || 'Internal Server Error' },
+      { status: 500, headers: corsHeaders }
+    );
+  }
+}
+
+// DELETE /api/v1/rooms?roomId=... — Programmatically close a room
+export async function DELETE(request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const roomId = searchParams.get('roomId')?.trim().toUpperCase();
+
+    if (!roomId) {
+      return NextResponse.json(
+        { error: 'roomId query parameter is required' },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    if (globalThis._aetheraRooms.has(roomId)) {
+      globalThis._aetheraRooms.delete(roomId);
+    }
+    if (globalThis._muvlkRoomMeta.has(roomId)) {
+      globalThis._muvlkRoomMeta.delete(roomId);
+    }
+
+    return NextResponse.json(
+      { success: true, message: `Room ${roomId} has been deleted.` },
+      { status: 200, headers: corsHeaders }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { error: err.message || 'Internal Server Error' },
+      { status: 500, headers: corsHeaders }
+    );
+  }
+}

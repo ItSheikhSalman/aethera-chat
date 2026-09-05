@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { generateRoomCode } from '@/lib/utils';
 import {
   MuvlkLogo,
@@ -194,7 +195,7 @@ function HomeContent() {
         <div className="nav-links">
           <a href="#features">Features</a>
           <a href="#security">Security</a>
-          <a href="#about">About</a>
+          <Link href="/docs" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>API &amp; Docs</Link>
           <button
             className="nav-download-btn"
             onClick={() => setShowInstallModal(true)}
@@ -405,9 +406,9 @@ function HomeContent() {
           <div className="footer-col">
             <h4>Resources</h4>
             <ul>
-              <li><a href="#">API Documentation</a></li>
-              <li><a href="#">Security Overview</a></li>
-              <li><a href="#">Privacy Policy</a></li>
+              <li><Link href="/docs">API Documentation</Link></li>
+              <li><a href="#security">Security Overview</a></li>
+              <li><a href="#about">About Muvlk</a></li>
             </ul>
           </div>
           <div className="footer-col">

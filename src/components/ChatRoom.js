@@ -272,7 +272,7 @@ const MediaFeed = ({ stream, isVideo = true, muted = false, style, className, ..
 };
 
 
-export default function ChatRoom({ roomId, username, isHost, options = {} }) {
+export default function ChatRoom({ roomId, username, isHost, isEmbed = false, options = {} }) {
   const router = useRouter();
 
   // Core State
@@ -291,7 +291,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [transferProgress, setTransferProgress] = useState({});
 
   // Redesign & Multi-User State
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(isEmbed);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const [showMembersPopover, setShowMembersPopover] = useState(false);
