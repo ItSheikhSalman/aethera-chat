@@ -107,11 +107,8 @@ export default function StatusPage() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <Link href="/console" style={{ fontSize: '13px', color: '#a5b4fc', textDecoration: 'none', fontWeight: 600 }}>
-            Developer Console
-          </Link>
-          <Link href="/docs" style={{ fontSize: '13px', color: '#94a3b8', textDecoration: 'none', fontWeight: 600 }}>
-            API Docs
+          <Link href="/" style={{ fontSize: '13px', color: '#a5b4fc', textDecoration: 'none', fontWeight: 600 }}>
+            Launch App ➔
           </Link>
           <button
             onClick={handleManualRefresh}

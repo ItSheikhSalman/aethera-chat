@@ -214,29 +214,8 @@ function HomeContent() {
           <a href="#features">Features</a>
           <a href="#solutions">Solutions</a>
           <a href="#security">Security</a>
-          <a href="#pricing">Pricing</a>
-          <Link href="/docs" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>API &amp; Docs</Link>
           <Link href="/status" style={{ color: '#34d399', textDecoration: 'none', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
             <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399' }} /> Status
-          </Link>
-          <Link
-            href="/console"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2))',
-              border: '1px solid rgba(99, 102, 241, 0.4)',
-              borderRadius: '9999px',
-              padding: '6px 14px',
-              fontSize: '13px',
-              fontWeight: 700,
-              color: '#c7d2fe',
-              textDecoration: 'none',
-              transition: 'all 150ms ease',
-            }}
-          >
-            Console ➔
           </Link>
           <button
             className="nav-download-btn"
@@ -592,18 +571,15 @@ function HomeContent() {
             )}
 
             <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
-              <Link
-                href="/console"
+              <button
+                onClick={() => { setAction('create'); setIsModalOpen(true); }}
                 className="btn-mega primary"
                 style={{ fontSize: '13.5px', padding: '11px 22px' }}
               >
-                Open Developer Console ➔
-              </Link>
+                Launch Encrypted Room ➔
+              </button>
               <button
-                onClick={() => {
-                  setEnterpriseModalType('sales');
-                  setShowEnterpriseModal(true);
-                }}
+                onClick={() => { setAction('join'); setIsModalOpen(true); }}
                 style={{
                   background: 'rgba(255, 255, 255, 0.08)',
                   border: '1px solid rgba(255, 255, 255, 0.15)',
@@ -615,7 +591,7 @@ function HomeContent() {
                   cursor: 'pointer',
                 }}
               >
-                Book Enterprise Demo
+                Join Existing Room
               </button>
             </div>
           </div>
@@ -854,187 +830,6 @@ function HomeContent() {
         </div>
       </section>
 
-      {/* SaaS Pricing Section */}
-      <section id="pricing" className="pricing-section">
-        <div className="section-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            Predictable SaaS Pricing
-          </div>
-          <h2 className="section-title">Scale from Free to Enterprise</h2>
-          <p className="section-subtitle">Transparent plans designed for developers, startups, and enterprise telemedicine platforms.</p>
-
-          {/* Billing Cycle Switcher */}
-          <div className="billing-toggle-wrap">
-            <div className="billing-switch">
-              <button
-                className={`billing-btn ${billingCycle === 'monthly' ? 'active' : ''}`}
-                onClick={() => setBillingCycle('monthly')}
-              >
-                Monthly Billing
-              </button>
-              <button
-                className={`billing-btn ${billingCycle === 'annual' ? 'active' : ''}`}
-                onClick={() => setBillingCycle('annual')}
-              >
-                Annual Billing
-              </button>
-            </div>
-            <span className="save-badge">Save 20% + 2 Months Free</span>
-          </div>
-        </div>
-
-        <div className="pricing-grid">
-          {/* 1. Developer Community Plan */}
-          <div className="pricing-card">
-            <div className="plan-header">
-              <h3 className="plan-name">Community</h3>
-              <p className="plan-desc">For privacy-conscious individuals and open-source developers.</p>
-            </div>
-            <div className="plan-price-wrap">
-              <span className="plan-price">$0</span>
-              <span className="plan-interval">/ forever</span>
-            </div>
-            <ul className="plan-features-list">
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>100-Layer Cascaded E2EE Chat &amp; Calls</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>HD Video &amp; Voice Conferencing</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Direct P2P File Transfer (No Size Limit)</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Live Screen Sharing &amp; Voice Notes</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>100 REST API Room Generations / mo</span>
-              </li>
-            </ul>
-            <button
-              className="pricing-cta secondary"
-              onClick={() => { setAction('create'); setIsModalOpen(true); }}
-            >
-              Start Free Room ➔
-            </button>
-          </div>
-
-          {/* 2. Pro / Scale Team Plan */}
-          <div className="pricing-card featured">
-            <div className="popular-ribbon">Most Popular</div>
-            <div className="plan-header">
-              <h3 className="plan-name">Pro Team</h3>
-              <p className="plan-desc">For high-growth apps, telemedicine consultations, and remote teams.</p>
-            </div>
-            <div className="plan-price-wrap">
-              <span className="plan-price">{billingCycle === 'annual' ? '$15' : '$19'}</span>
-              <span className="plan-interval">/ month {billingCycle === 'annual' && '(billed annually)'}</span>
-            </div>
-            <ul className="plan-features-list">
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span><strong>Everything in Community +</strong></span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span><strong>Unlimited</strong> REST API Room Creations</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Embeddable Iframe with <code>?embed=true</code></span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>4K Ultra HD Video Streaming Priority</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Global Multi-Region TURN Relay Priority</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Custom Brand Logo &amp; Theme Styling</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Extended Ephemeral Message Timers (Up to 24h)</span>
-              </li>
-            </ul>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                className="pricing-cta primary"
-                style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
-                onClick={() => { setEnterpriseModalType('trial'); setShowEnterpriseModal(true); }}
-              >
-                <ZapIcon size={15} /> 14-Day Free Trial
-              </button>
-              <Link
-                href="/console?tab=billing&action=checkout&plan=pro"
-                className="pricing-cta secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
-              >
-                <CreditCardIcon size={15} /> Buy Now
-              </Link>
-            </div>
-          </div>
-
-          {/* 3. Enterprise & Healthcare Plan */}
-          <div className="pricing-card">
-            <div className="plan-header">
-              <h3 className="plan-name">Enterprise</h3>
-              <p className="plan-desc">For hospital networks, financial institutions, and global organizations.</p>
-            </div>
-            <div className="plan-price-wrap">
-              <span className="plan-price" style={{ fontSize: '32px' }}>Custom</span>
-              <span className="plan-interval">/ bespoke</span>
-            </div>
-            <ul className="plan-features-list">
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span><strong>White-Label Custom Domain</strong> (<code>meet.yourorg.com</code>)</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>Dedicated STUN/TURN Clusters in your VPC</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>HIPAA BAA &amp; GDPR Data Processing Agreements</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>99.99% Financial-Grade Uptime SLA</span>
-              </li>
-              <li className="plan-feature-item">
-                <ShieldCheckIcon size={16} color="#34d399" />
-                <span>24/7 Dedicated Engineering Support &amp; Slack</span>
-              </li>
-            </ul>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                className="pricing-cta secondary"
-                style={{ flex: 1 }}
-                onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}
-              >
-                Contact Sales ➔
-              </button>
-              <Link
-                href="/console?tab=billing&action=checkout&plan=enterprise"
-                className="pricing-cta primary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
-              >
-                <CreditCardIcon size={15} /> Subscribe
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Interactive FAQ Section */}
       <section id="faq" className="faq-section">
         <div className="section-header">
@@ -1122,18 +917,17 @@ function HomeContent() {
               <li><a href="#solutions">Industry Solutions</a></li>
               <li><a href="#security">100-Layer Security</a></li>
               <li><a href="#compliance">Trust &amp; Compliance</a></li>
-              <li><a href="#pricing">Pricing Plans</a></li>
               <li><button onClick={() => setShowInstallModal(true)} style={{ background: 'transparent', border: 'none', color: 'inherit', padding: 0, cursor: 'pointer', font: 'inherit' }}>Download Native App</button></li>
             </ul>
           </div>
           <div className="footer-col">
-            <h4>Developers &amp; SaaS</h4>
+            <h4>Network &amp; Security</h4>
             <ul>
-              <li><Link href="/console">Developer Console</Link></li>
-              <li><Link href="/console">Visual Iframe Studio</Link></li>
-              <li><Link href="/docs">REST API v1 Docs</Link></li>
-              <li><Link href="/status">Network Status (18 Regions)</Link></li>
-              <li><Link href="/docs">Interactive Sandbox</Link></li>
+              <li><Link href="/status">Global Network Status (18 Regions)</Link></li>
+              <li><a href="#security">Zero-Knowledge Whitepaper</a></li>
+              <li><a href="#security">100-Layer Cryptographic Spec</a></li>
+              <li><a href="#features">WebRTC Direct P2P Mesh</a></li>
+              <li><a href="#about">About Muvlk</a></li>
             </ul>
           </div>
           <div className="footer-col">
@@ -1143,7 +937,7 @@ function HomeContent() {
               <li><a href="#compliance">HIPAA Compliance (ePHI)</a></li>
               <li><a href="#compliance">GDPR Data Processing</a></li>
               <li><Link href="/status">99.99% Uptime SLA</Link></li>
-              <li><a href="#pricing" onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}>Contact Sales</a></li>
+              <li><a href="#features" onClick={() => { setAction('create'); setIsModalOpen(true); }}>Launch Secure Room</a></li>
             </ul>
           </div>
         </div>
