@@ -9,6 +9,8 @@ import {
   exportPublicKey,
   importPublicKey,
   deriveSharedKey,
+  encrypt100Layer,
+  decrypt100Layer,
   encrypt5Layer,
   decrypt5Layer,
   encryptMessage,
@@ -1265,12 +1267,12 @@ export class PeerManager {
   }
 
   /**
-   * Encrypt a payload using 5-layer encryption, and optionally a 6th Room Password layer.
+   * Encrypt a payload using 100-layer cascaded defense, and optionally a Password layer.
    */
   async _encryptPayload(payload, sharedKey) {
-    let encrypted = await encrypt5Layer(payload, sharedKey);
+    let encrypted = await encrypt100Layer(payload, sharedKey);
     if (this.password) {
-      // 6th Layer: PBKDF2 + AES-GCM
+      // Room Password Wrap: PBKDF2 + AES-GCM
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const saltHex = bytesToHex(salt);
       const pwdEnc = await encryptWithPassword(encrypted, this.password, saltHex);
@@ -1280,7 +1282,7 @@ export class PeerManager {
   }
 
   /**
-   * Decrypt a payload handling optional 6th Room Password layer before 5-layer decryption.
+   * Decrypt a payload handling optional Password wrap, 100-layer, 5-layer, and legacy fallbacks.
    */
   async _decryptPayload(encryptedData, sharedKey) {
     let dataToDecrypt = encryptedData;
@@ -1294,12 +1296,25 @@ export class PeerManager {
           dataToDecrypt = await decryptWithPassword(wrap.ciphertext, wrap.iv, this.password, wrap.salt);
         }
       } catch (e) {
-        // Might not be valid JSON, fallback to standard 5-layer
         if (e.message.includes("Room is password protected")) throw e;
       }
     }
     
-    return await decrypt5Layer(dataToDecrypt, sharedKey);
+    // Try 100-layer decryption
+    try {
+      if (typeof dataToDecrypt === 'string' && dataToDecrypt.startsWith('m100:')) {
+        return await decrypt100Layer(dataToDecrypt, sharedKey);
+      }
+      return await decrypt100Layer(dataToDecrypt, sharedKey);
+    } catch (e100) {
+      // Fallback to 5-layer decryption
+      try {
+        return await decrypt5Layer(dataToDecrypt, sharedKey);
+      } catch (e5) {
+        // Fallback to legacy single layer
+        return await decryptMessage(dataToDecrypt, sharedKey);
+      }
+    }
   }
 
   /**
