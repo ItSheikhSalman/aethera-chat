@@ -113,217 +113,298 @@ function HomeContent() {
     }
   };
 
+  const [isModalOpen, setIsModalOpen] = useState(false);
+
+  // Close modal on escape key
+  useEffect(() => {
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, []);
+
   return (
-    <div className="app-container">
+    <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100vh', scrollBehavior: 'smooth' }}>
       <div className="bg-mesh">
-        <div className="mesh-orb" />
+        <div className="mesh-orb" style={{ top: '-10%', left: '-10%', width: '600px', height: '600px', opacity: 0.5 }} />
+        <div className="mesh-orb" style={{ bottom: '-10%', right: '-10%', width: '800px', height: '800px', opacity: 0.3, background: 'var(--primary-glow)' }} />
       </div>
 
       {/* Top Navbar */}
       <nav className="top-navbar">
         <div className="nav-brand">
           <div className="logo-icon">
-            <AetheraLogo size={20} />
+            <AetheraLogo size={22} />
           </div>
           <span>Aethera</span>
         </div>
         <div className="nav-links">
-          <a href="https://github.com/ItSheikhSalman/aethera-chat" target="_blank" rel="noreferrer">
-            GitHub
-          </a>
+          <a href="#features">Features</a>
+          <a href="#security">Security</a>
+          <a href="#about">About</a>
+          <button className="nav-cta" onClick={() => setIsModalOpen(true)}>Launch App</button>
         </div>
       </nav>
 
       {/* Main Hero Section */}
-      <main className="home-page">
-        <div className="hero-container">
-          
-          {/* Hero Content (Left) */}
-          <div className="hero-content">
-            <div className="hero-badge">
-              <LockIcon size={14} />
-              <span>Military-Grade Security</span>
-            </div>
-            <h1>The Most Secure Way to Chat.</h1>
-            <p>
-              Experience ultra-fast, serverless communication. 
-              Aethera uses Military-Grade End-to-End Encryption to ensure your conversations 
-              stay strictly between you and your peers. No servers, no logs, total privacy.
-            </p>
-          </div>
-
-          {/* Action Card (Right) */}
-          <div className="hero-card-wrapper">
-            <div className="home-card">
-              {/* Name Input */}
-              <div className="input-group">
-                <label htmlFor="name-input">Your Display Name</label>
-                <input
-                  id="name-input"
-                  type="text"
-                  className="input-field"
-                  placeholder="Enter your name..."
-                  value={username}
-                  onChange={(e) => { setUsername(e.target.value); setError(''); }}
-                  onKeyDown={handleKeyDown}
-                  maxLength={20}
-                  autoComplete="off"
-                />
-              </div>
-
-              {/* Action Tabs */}
-              <div className="action-tabs">
-                <button
-                  className={`action-tab ${action === 'create' ? 'active' : ''}`}
-                  onClick={() => {
-                    setAction('create');
-                    if (!generatedCode) setGeneratedCode(generateRoomCode());
-                    setError('');
-                  }}
-                >
-                  <VideoIcon size={16} /> Create
-                </button>
-                <button
-                  className={`action-tab ${action === 'join' ? 'active' : ''}`}
-                  onClick={() => { setAction('join'); setError(''); }}
-                >
-                  <UsersIcon size={16} /> Join
-                </button>
-              </div>
-
-              {action === 'create' ? (
-                <>
-                  <div className="input-group" style={{ marginBottom: '8px' }}>
-                    <label>Share this code to invite peers</label>
-                  </div>
-                  <div className="room-code-box">
-                    <span className="code">{generatedCode}</span>
-                    <div className="code-actions">
-                      <button className="code-action-btn" onClick={copyCode} title="Copy code">
-                        <CopyIcon size={16} />
-                      </button>
-                      <button className="code-action-btn" onClick={regenerateCode} title="New code">
-                        <RefreshIcon size={16} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="input-group" style={{ marginBottom: '20px' }}>
-                    <label htmlFor="create-password-input">Room Password (Optional)</label>
-                    <input
-                      id="create-password-input"
-                      type="password"
-                      className="input-field"
-                      placeholder="Add an extra layer of security"
-                      value={roomPassword}
-                      onChange={(e) => setRoomPassword(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                    />
-                  </div>
-
-                  <button
-                    className="btn btn-primary btn-lg"
-                    style={{ width: '100%' }}
-                    onClick={handleCreateRoom}
-                    disabled={isStarting}
-                  >
-                    {isStarting ? (
-                      <><div className="spinner spinner-sm" /> Starting Protocol...</>
-                    ) : (
-                      <><VideoIcon size={18} /> Initialize Room</>
-                    )}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="input-group" style={{ marginBottom: '24px' }}>
-                    <label htmlFor="room-code-input">Room Code</label>
-                    <input
-                      id="room-code-input"
-                      type="text"
-                      className="input-field"
-                      placeholder="Enter 6-digit code"
-                      value={roomCode}
-                      onChange={handleRoomCodeChange}
-                      onKeyDown={handleKeyDown}
-                      maxLength={6}
-                      autoFocus={!roomCode}
-                      style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
-                      autoComplete="off"
-                    />
-                  </div>
-
-                  <div className="input-group" style={{ marginBottom: '24px' }}>
-                    <label htmlFor="join-password-input">Room Password (if any)</label>
-                    <input
-                      id="join-password-input"
-                      type="password"
-                      className="input-field"
-                      placeholder="Required if host set a password"
-                      value={roomPassword}
-                      onChange={(e) => setRoomPassword(e.target.value)}
-                      onKeyDown={handleKeyDown}
-                    />
-                  </div>
-
-                  <button
-                    className="btn btn-primary btn-lg"
-                    style={{ width: '100%' }}
-                    onClick={handleJoinRoom}
-                    disabled={isStarting || roomCode.length < 6}
-                  >
-                    {isStarting ? (
-                      <><div className="spinner spinner-sm" /> Connecting...</>
-                    ) : (
-                      <><UsersIcon size={18} /> Join Secure Room</>
-                    )}
-                  </button>
-                </>
-              )}
-
-              {error && (
-                <p style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '16px', textAlign: 'center', fontWeight: 600 }}>
-                  {error}
-                </p>
-              )}
-            </div>
-          </div>
+      <section className="landing-section hero-section">
+        <div className="hero-badge">
+          <LockIcon size={14} />
+          <span>Next-Generation Secure Communication</span>
         </div>
+        <h1 className="hero-title">The Most Secure Way to Connect.</h1>
+        <p className="hero-subtitle">
+          Experience ultra-fast, serverless communication built for the modern web. 
+          Aethera uses Military-Grade End-to-End Encryption to ensure your conversations 
+          stay strictly between you and your peers. No servers, no logs, total privacy.
+        </p>
+        <div className="hero-cta-group">
+          <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+            <VideoIcon size={20} /> Start a Secure Room
+          </button>
+          <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
+            <UsersIcon size={20} /> Join Existing Room
+          </button>
+        </div>
+      </section>
 
-        {/* Feature Grid */}
+      {/* Feature Grid */}
+      <section id="features" className="landing-section features-section">
+        <div className="section-header">
+          <h2 className="section-title">Built for Speed and Privacy</h2>
+          <p className="section-subtitle">Everything you need in a modern communication platform, without compromising your personal data.</p>
+        </div>
         <div className="features-grid">
           <div className="feature-card">
-            <div className="feature-icon-wrapper">
-              <LockIcon size={24} />
-            </div>
+            <div className="feature-icon-wrapper"><LockIcon size={28} /></div>
             <h3>End-to-End Encrypted</h3>
             <p>Every message is secured so only you and your peers can read it. Not even we can see your data or decryption keys.</p>
           </div>
           <div className="feature-card">
-            <div className="feature-icon-wrapper">
-              <UsersIcon size={24} />
-            </div>
+            <div className="feature-icon-wrapper"><UsersIcon size={28} /></div>
             <h3>Peer-to-Peer Network</h3>
             <p>No central servers store your data. Your connection is directly established with your peers via advanced WebRTC mesh topology.</p>
           </div>
           <div className="feature-card">
-            <div className="feature-icon-wrapper">
-              <VideoIcon size={24} />
-            </div>
+            <div className="feature-icon-wrapper"><VideoIcon size={28} /></div>
             <h3>Instant & HD Quality</h3>
             <p>Experience zero-latency messaging, HD animated stickers, and lightning-fast file transfers with no size limits.</p>
           </div>
         </div>
+      </section>
 
-        {/* Footer */}
-        <footer className="home-footer">
-          <div>&copy; {new Date().getFullYear()} Aethera Chat. All rights reserved.</div>
-          <div className="footer-badges">
-            <div className="badge"><LockIcon size={12} /> End-to-End Encrypted</div>
-            <div className="badge"><UsersIcon size={12} /> Serverless</div>
+      {/* Security Section */}
+      <section id="security" className="security-section">
+        <div className="security-container">
+          <div className="security-visual">
+            <div className="shield-blob"></div>
+            <div className="shield-icon-container">
+              <LockIcon size={64} />
+            </div>
           </div>
-        </footer>
-      </main>
+          <div className="security-content">
+            <h2 className="section-title" style={{ fontSize: '2rem', marginBottom: '24px' }}>Zero-Knowledge Architecture</h2>
+            <p className="section-subtitle" style={{ margin: '0', textAlign: 'left', marginBottom: '32px' }}>
+              We believe privacy is a fundamental human right. Aethera is designed from the ground up to ensure that your communication data never touches our servers. 
+              By leveraging advanced cryptography and direct peer-to-peer connections, we guarantee that your conversations remain yours alone.
+            </p>
+            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '16px', color: 'var(--text-primary)' }}>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Password Protected Rooms</li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Cryptographic Identity Verification</li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Ephemeral Session Data</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      {/* Mega Footer */}
+      <footer className="mega-footer">
+        <div className="footer-grid">
+          <div className="footer-brand">
+            <div className="logo-icon" style={{ width: '40px', height: '40px', background: 'linear-gradient(135deg, var(--primary-glow), rgba(124,58,237,0.15))', border: '1px solid rgba(99,102,241,0.35)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', marginBottom: '16px' }}>
+              <AetheraLogo size={24} />
+            </div>
+            <p>Aethera is a premium, serverless communication platform designed to provide the highest level of privacy and enterprise-grade security.</p>
+          </div>
+          <div className="footer-col">
+            <h4>Product</h4>
+            <ul>
+              <li><a href="#features">Features</a></li>
+              <li><a href="#security">Security</a></li>
+              <li><a href="#">Enterprise Solutions</a></li>
+            </ul>
+          </div>
+          <div className="footer-col">
+            <h4>Resources</h4>
+            <ul>
+              <li><a href="#">API Documentation</a></li>
+              <li><a href="#">Security Whitepaper</a></li>
+              <li><a href="#">Privacy Policy</a></li>
+            </ul>
+          </div>
+          <div className="footer-col">
+            <h4>Connect</h4>
+            <ul>
+              <li><a href="#">Twitter</a></li>
+              <li><a href="#">Discord</a></li>
+              <li><a href="#">Contact Us</a></li>
+            </ul>
+          </div>
+        </div>
+        <div className="footer-bottom">
+          <div>&copy; {new Date().getFullYear()} Aethera Chat. All rights reserved.</div>
+          <div style={{ display: 'flex', gap: '16px' }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} /> AES-GCM Encrypted</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><UsersIcon size={14} /> Decentralized P2P</span>
+          </div>
+        </div>
+      </footer>
+
+      {/* Auth Modal overlay */}
+      {isModalOpen && (
+        <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setIsModalOpen(false); }}>
+          <div className="modal-content">
+            <button className="modal-close-btn" onClick={() => setIsModalOpen(false)} title="Close">×</button>
+            
+            <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '24px', textAlign: 'center' }}>
+              {action === 'create' ? 'Create a Secure Room' : 'Join a Secure Room'}
+            </h2>
+
+            {/* Name Input */}
+            <div className="input-group">
+              <label htmlFor="name-input">Your Display Name</label>
+              <input
+                id="name-input"
+                type="text"
+                className="input-field"
+                placeholder="Enter your name..."
+                value={username}
+                onChange={(e) => { setUsername(e.target.value); setError(''); }}
+                onKeyDown={handleKeyDown}
+                maxLength={20}
+                autoComplete="off"
+              />
+            </div>
+
+            {/* Action Tabs */}
+            <div className="action-tabs">
+              <button
+                className={`action-tab ${action === 'create' ? 'active' : ''}`}
+                onClick={() => {
+                  setAction('create');
+                  if (!generatedCode) setGeneratedCode(generateRoomCode());
+                  setError('');
+                }}
+              >
+                <VideoIcon size={16} /> Create Room
+              </button>
+              <button
+                className={`action-tab ${action === 'join' ? 'active' : ''}`}
+                onClick={() => { setAction('join'); setError(''); }}
+              >
+                <UsersIcon size={16} /> Join Room
+              </button>
+            </div>
+
+            {action === 'create' ? (
+              <>
+                <div className="input-group" style={{ marginBottom: '8px' }}>
+                  <label>Share this code to invite peers</label>
+                </div>
+                <div className="room-code-box">
+                  <span className="code">{generatedCode}</span>
+                  <div className="code-actions">
+                    <button className="code-action-btn" onClick={copyCode} title="Copy code">
+                      <CopyIcon size={16} />
+                    </button>
+                    <button className="code-action-btn" onClick={regenerateCode} title="New code">
+                      <RefreshIcon size={16} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="input-group" style={{ marginBottom: '24px' }}>
+                  <label htmlFor="create-password-input">Room Password (Optional)</label>
+                  <input
+                    id="create-password-input"
+                    type="password"
+                    className="input-field"
+                    placeholder="Add an extra layer of security"
+                    value={roomPassword}
+                    onChange={(e) => setRoomPassword(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                  />
+                </div>
+
+                <button
+                  className="btn btn-primary btn-lg"
+                  style={{ width: '100%' }}
+                  onClick={handleCreateRoom}
+                  disabled={isStarting}
+                >
+                  {isStarting ? (
+                    <><div className="spinner spinner-sm" /> Starting Protocol...</>
+                  ) : (
+                    <><VideoIcon size={18} /> Initialize Room</>
+                  )}
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="input-group" style={{ marginBottom: '24px' }}>
+                  <label htmlFor="room-code-input">Room Code</label>
+                  <input
+                    id="room-code-input"
+                    type="text"
+                    className="input-field"
+                    placeholder="Enter 6-digit code"
+                    value={roomCode}
+                    onChange={handleRoomCodeChange}
+                    onKeyDown={handleKeyDown}
+                    maxLength={6}
+                    autoFocus={!roomCode}
+                    style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div className="input-group" style={{ marginBottom: '32px' }}>
+                  <label htmlFor="join-password-input">Room Password (if any)</label>
+                  <input
+                    id="join-password-input"
+                    type="password"
+                    className="input-field"
+                    placeholder="Required if host set a password"
+                    value={roomPassword}
+                    onChange={(e) => setRoomPassword(e.target.value)}
+                    onKeyDown={handleKeyDown}
+                  />
+                </div>
+
+                <button
+                  className="btn btn-primary btn-lg"
+                  style={{ width: '100%' }}
+                  onClick={handleJoinRoom}
+                  disabled={isStarting || roomCode.length < 6}
+                >
+                  {isStarting ? (
+                    <><div className="spinner spinner-sm" /> Connecting...</>
+                  ) : (
+                    <><UsersIcon size={18} /> Join Secure Room</>
+                  )}
+                </button>
+              </>
+            )}
+
+            {error && (
+              <p style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '16px', textAlign: 'center', fontWeight: 600 }}>
+                {error}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
