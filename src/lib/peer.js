@@ -103,13 +103,14 @@ export class PeerManager {
     this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
     this.pendingConns = new Map(); // Unauthenticated incoming connections
     this._hostConnected = false;   // Guest: track if we successfully connected to host
+    this._registrySyncInterval = null;
   }
 
   /**
    * Initialize peer with room-based ID
    */
   async init(roomId, username, isHost, options = {}) {
-    this.roomId = roomId;
+    this.roomId = (roomId || '').trim().toUpperCase();
     this.username = username;
     this.isHost = isHost;
 
@@ -127,11 +128,11 @@ export class PeerManager {
 
     // Host: always use deterministic peer ID so guests can find it
     const peerId = isHost
-      ? `sv_${roomId}_host`
-      : `sv_${roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      ? `sv_${this.roomId}_host`
+      : `sv_${this.roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     let retryCount = 0;
-    const maxRetries = 5;
+    const maxRetries = 2;
     let serverIndex = 0;
 
     return new Promise((resolve, reject) => {
@@ -159,6 +160,9 @@ export class PeerManager {
           console.log('[Peer] Connected with ID:', openId);
           if (this.onPeerOpen) this.onPeerOpen(openId);
 
+          // Fast local registry discovery for instant P2P connection
+          this._startRegistrySync(openId);
+
           if (!isHost) {
             // Smart guest connection: try host ID, with retry
             this._connectToHostWithRetry();
@@ -182,19 +186,19 @@ export class PeerManager {
           console.error('[Peer] Error:', err.type, err.message);
 
           if (err.type === 'unavailable-id' && isHost) {
-            if (retryCount < maxRetries) {
+            if (retryCount < 1) {
               retryCount++;
-              const delay = Math.min(800 * Math.pow(1.5, retryCount), 5000);
-              console.log(`[Peer] Host ID busy. Retrying in ${delay}ms (Attempt ${retryCount}/${maxRetries})...`);
+              const delay = 500;
+              console.log(`[Peer] Host ID busy. Retrying in ${delay}ms...`);
               this.peer.destroy();
               setTimeout(() => {
                 tryConnect(id, retryCount);
               }, delay);
             } else {
-              // Fallback: try with a timestamped host ID
-              console.log('[Peer] Host ID unavailable after retries, using fallback ID');
+              // Quick fallback: use timestamped host ID (local discovery registers it instantly)
+              console.log('[Peer] Host ID unavailable, using instant fallback ID');
               this.peer.destroy();
-              const fallbackId = `sv_${roomId}_host_${Date.now()}`;
+              const fallbackId = `sv_${this.roomId}_host_${Date.now()}`;
               tryConnect(fallbackId, 0);
             }
           } else if (err.type === 'peer-unavailable') {
@@ -237,16 +241,77 @@ export class PeerManager {
   }
 
   /**
+   * Fast room registry discovery & heartbeat (under 100ms discovery)
+   */
+  _startRegistrySync(openId) {
+    if (typeof window === 'undefined') return;
+
+    const syncPeers = async () => {
+      try {
+        const res = await fetch('/api/room-peers', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roomId: this.roomId,
+            peerId: openId,
+            username: this.username,
+            isHost: this.isHost,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.peers)) {
+            // Check if host peer is registered in room
+            const hostInfo = data.peers.find(p => p.isHost || p.peerId.startsWith(`sv_${this.roomId}_host`));
+            if (hostInfo && !this.isHost) {
+              this.hostPeerId = hostInfo.peerId;
+            }
+
+            data.peers.forEach(p => {
+              if (p.peerId === openId) return;
+
+              // Host does NOT initiate connections to guests; guests initiate to host
+              if (this.isHost) return;
+
+              // Guest: connect to host
+              if (p.isHost || p.peerId === this.hostPeerId) {
+                if (!this.connections.has(p.peerId) && !this.sharedKeys.has(p.peerId)) {
+                  console.log('[Registry] Guest connecting to registered host:', p.peerId, p.username);
+                  this.connectToPeer(p.peerId);
+                }
+              } else {
+                // Guest-to-Guest Mesh: tie-breaker so only one guest initiates
+                if (openId < p.peerId && !this.connections.has(p.peerId) && !this.sharedKeys.has(p.peerId)) {
+                  console.log('[Registry] Initiating mesh connection to peer:', p.peerId, p.username);
+                  this.connectToPeer(p.peerId);
+                }
+              }
+            });
+          }
+        }
+      } catch (e) {
+        // Silently ignore network hiccup
+      }
+    };
+
+    // Immediate sync
+    syncPeers();
+
+    if (this._registrySyncInterval) clearInterval(this._registrySyncInterval);
+    this._registrySyncInterval = setInterval(syncPeers, 3000);
+  }
+
+  /**
    * Guest: Smart retry to connect to host with exponential backoff
    */
   _connectToHostWithRetry() {
-    const hostId = `sv_${this.roomId}_host`;
+    const defaultHostId = `sv_${this.roomId}_host`;
     let attempts = 0;
-    const maxAttempts = 6;
+    const maxAttempts = 8;
 
     const tryHost = () => {
-      if (this._hostConnected || this.connections.has(hostId)) {
-        console.log('[Peer] Already connected to host');
+      // If already connected to host or any peer with shared secret, stop
+      if (this._hostConnected || this.sharedKeys.size > 0) {
         if (this._guestRetryTimer) {
           clearTimeout(this._guestRetryTimer);
           this._guestRetryTimer = null;
@@ -254,33 +319,38 @@ export class PeerManager {
         return;
       }
 
+      const targetHostId = this.hostPeerId || defaultHostId;
+
+      // Avoid creating multiple parallel connection attempts to the same host ID
+      const existing = this.connections.get(targetHostId);
+      if (existing && !existing._closed) {
+        if (existing.open) return;
+        this._guestRetryTimer = setTimeout(tryHost, 1500);
+        return;
+      }
+
       if (attempts >= maxAttempts) {
-        console.error('[Peer] Could not connect to host after', maxAttempts, 'attempts');
-        if (this.onPeerError) {
+        console.warn('[Peer] Could not connect to host after', maxAttempts, 'attempts');
+        if (this.onPeerError && this.sharedKeys.size === 0) {
           this.onPeerError({ type: 'peer-unavailable', message: 'Host not found. Room may not exist or host is offline.' });
         }
         return;
       }
 
       attempts++;
-      const delay = Math.min(800 * Math.pow(1.2, attempts - 1), 3000);
-      console.log(`[Peer] Connecting to host (attempt ${attempts}/${maxAttempts})...`);
+      console.log(`[Peer] Connecting to host ${targetHostId} (attempt ${attempts}/${maxAttempts})...`);
 
       try {
-        this.connectToPeer(hostId);
+        this.connectToPeer(targetHostId);
       } catch (e) {
         console.error('[Peer] Connect attempt failed:', e);
       }
 
       this._guestRetryTimer = setTimeout(() => {
-        if (!this._hostConnected && !this.connections.has(hostId)) {
-          // Check if we connected via a fallback host ID
-          const hasHost = Array.from(this.connections.keys()).some(id => id.startsWith(`sv_${this.roomId}_host`));
-          if (!hasHost) {
-            tryHost();
-          }
+        if (!this._hostConnected && this.sharedKeys.size === 0) {
+          tryHost();
         }
-      }, delay);
+      }, 2000);
     };
 
     tryHost();
@@ -327,11 +397,16 @@ export class PeerManager {
    * Connect to a remote peer
    */
   connectToPeer(remotePeerId) {
+    if (!remotePeerId || remotePeerId === this.peer?.id) return;
+
     if (this.connections.has(remotePeerId)) {
-      // Check if existing connection is alive
+      // Check if existing connection is alive or currently negotiating
       const existing = this.connections.get(remotePeerId);
-      if (existing && existing.open) return;
-      // Dead connection — remove and reconnect
+      if (existing) {
+        if (existing.open) return;
+        // If connection is still negotiating (not closed), do not spam a duplicate
+        if (!existing._closed) return;
+      }
       this.connections.delete(remotePeerId);
     }
 
@@ -372,7 +447,7 @@ export class PeerManager {
       if (connectionTimeout) clearTimeout(connectionTimeout);
 
       this.connections.set(conn.peer, conn);
-      if (!this.isHost && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
+      if (!this.isHost && (conn.peer === this.hostPeerId || conn.peer.startsWith(`sv_${this.roomId}_host`))) {
         this.hostPeerId = conn.peer;
         this._hostConnected = true;
         // Clear guest retry timer
@@ -424,6 +499,13 @@ export class PeerManager {
       console.log('[Peer] Connection closed with:', conn.peer);
       if (connectionTimeout) clearTimeout(connectionTimeout);
 
+      // If another active, open connection exists for this peer, don't delete state
+      const currentConn = this.connections.get(conn.peer);
+      if (currentConn && currentConn !== conn && currentConn.open) {
+        console.log('[Peer] Closed redundant connection; primary connection remains open for:', conn.peer);
+        return;
+      }
+
       const wasFullyConnected = this.sharedKeys.has(conn.peer);
 
       this.connections.delete(conn.peer);
@@ -436,7 +518,7 @@ export class PeerManager {
       }
 
       // Guest: try to reconnect to host if we were properly connected before
-      if (!this.isHost && wasFullyConnected && conn.peer.startsWith(`sv_${this.roomId}_host`)) {
+      if (!this.isHost && wasFullyConnected && (conn.peer === this.hostPeerId || conn.peer.startsWith(`sv_${this.roomId}_host`))) {
         console.log('[Peer] Host disconnected, attempting to reconnect...');
         this._hostConnected = false;
         this._reconnectToHost();
@@ -459,7 +541,7 @@ export class PeerManager {
 
     // 6. Key Exchange (Host receives from guest after approval, or peer-to-peer)
     if (data.type === 'key-exchange') {
-      if (data.username === this.username) {
+      if (peerId === this.peer?.id) {
         console.warn('[Peer] Detected self-connection, closing:', peerId);
         const c = getConn();
         if (c) c.close();
@@ -467,73 +549,79 @@ export class PeerManager {
         return;
       }
 
-      // Close any older stale connection for this same user
-      for (const [existingId, info] of this.peerPublicKeys.entries()) {
-        if (existingId !== peerId && info.username === data.username) {
-          console.log('[Peer] Closing duplicate/stale connection for:', data.username);
-          const oldConn = this.connections.get(existingId);
-          if (oldConn) oldConn.close();
-          this.connections.delete(existingId);
-          this.sharedKeys.delete(existingId);
-          this.peerPublicKeys.delete(existingId);
-        }
-      }
-
-      const theirPublicKey = await importPublicKey(data.publicKey);
-      this.peerPublicKeys.set(peerId, {
-        key: theirPublicKey,
-        username: data.username,
-      });
-
-      // Ensure connection is tracked
-      if (!this.connections.has(peerId)) {
-        const c = getConn();
-        if (c) this.connections.set(peerId, c);
-      }
-
-      // Derive shared secret
-      const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-      this.sharedKeys.set(peerId, sharedKey);
-
-      console.log('[Encryption] Shared key derived with:', data.username, '— 5-Layer encryption active');
-      if (this.onPeerConnected) {
-        this.onPeerConnected(peerId);
-      }
-      if (this.onEncryptionReady) {
-        this.onEncryptionReady(peerId, data.username);
-      }
-
-      // Host acts as coordinator: introduce new guest to existing guests (excluding self and same user)
-      if (this.isHost) {
-        const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
-          if (id === peerId) return false;
-          const pInfo = this.peerPublicKeys.get(id);
-          if (!pInfo || pInfo.username === data.username || pInfo.username === this.username) return false;
-          return true;
+      try {
+        const theirPublicKey = await importPublicKey(data.publicKey);
+        this.peerPublicKeys.set(peerId, {
+          key: theirPublicKey,
+          username: data.username || 'User',
         });
-        if (otherPeerIds.length > 0) {
-          // Send existing peers to the new guest
-          const newGuestConn = this.connections.get(peerId);
-          if (newGuestConn && newGuestConn.open) {
-            console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
-            newGuestConn.send({
-              type: 'peer-list',
-              peers: otherPeerIds,
-            });
-          }
 
-          // ALSO notify existing guests about the new guest (bidirectional introduction)
-          for (const otherId of otherPeerIds) {
-            const otherConn = this.connections.get(otherId);
-            if (otherConn && otherConn.open) {
-              console.log('[Peer] Notifying existing guest about new peer:', peerId);
-              otherConn.send({
+        // Ensure connection is tracked
+        if (!this.connections.has(peerId)) {
+          const c = getConn();
+          if (c) this.connections.set(peerId, c);
+        }
+
+        // Derive shared secret
+        const sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
+        this.sharedKeys.set(peerId, sharedKey);
+
+        console.log('[Encryption] Shared key derived with:', data.username, '— E2E encryption active');
+
+        // Bidirectional key-exchange: ensure sender also has our public key
+        const currentConn = getConn();
+        if (currentConn && currentConn.open && !data.isReply) {
+          try {
+            const myPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
+            currentConn.send({
+              type: 'key-exchange',
+              publicKey: myPublicKeyJwk,
+              username: this.username,
+              isReply: true,
+            });
+          } catch (e) {
+            console.error('[Peer] Reply key-exchange failed:', e);
+          }
+        }
+
+        if (this.onPeerConnected) {
+          this.onPeerConnected(peerId);
+        }
+        if (this.onEncryptionReady) {
+          this.onEncryptionReady(peerId, data.username || 'User');
+        }
+
+        // Host acts as coordinator: introduce new guest to existing guests
+        if (this.isHost) {
+          const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
+            return id !== peerId && this.sharedKeys.has(id);
+          });
+          if (otherPeerIds.length > 0) {
+            // Send existing peers to the new guest
+            const newGuestConn = this.connections.get(peerId);
+            if (newGuestConn && newGuestConn.open) {
+              console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
+              newGuestConn.send({
                 type: 'peer-list',
-                peers: [peerId],
+                peers: otherPeerIds,
               });
+            }
+
+            // ALSO notify existing guests about the new guest (bidirectional introduction)
+            for (const otherId of otherPeerIds) {
+              const otherConn = this.connections.get(otherId);
+              if (otherConn && otherConn.open) {
+                console.log('[Peer] Notifying existing guest about new peer:', peerId);
+                otherConn.send({
+                  type: 'peer-list',
+                  peers: [peerId],
+                });
+              }
             }
           }
         }
+      } catch (err) {
+        console.error('[Peer] Key exchange derivation failed:', err);
       }
       return;
     }
@@ -1222,9 +1310,38 @@ export class PeerManager {
   }
 
   /**
+   * Get list of currently connected & encrypted peers
+   */
+  getConnectedPeers() {
+    const list = [];
+    const seen = new Set();
+    for (const [peerId, info] of this.peerPublicKeys.entries()) {
+      if (peerId !== this.peer?.id && !seen.has(peerId) && this.sharedKeys.has(peerId)) {
+        seen.add(peerId);
+        list.push({
+          peerId,
+          username: info.username || 'Participant',
+        });
+      }
+    }
+    return list;
+  }
+
+  /**
    * Destroy the peer and clean up
    */
   destroy() {
+    if (this._registrySyncInterval) {
+      clearInterval(this._registrySyncInterval);
+      this._registrySyncInterval = null;
+    }
+    if (typeof window !== 'undefined' && this.roomId && this.peer?.id) {
+      try {
+        fetch(`/api/room-peers?roomId=${encodeURIComponent(this.roomId)}&peerId=${encodeURIComponent(this.peer.id)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      } catch (e) {}
+    }
     if (this.reconnectTimer) {
       clearInterval(this.reconnectTimer);
       this.reconnectTimer = null;
