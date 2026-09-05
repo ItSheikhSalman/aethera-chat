@@ -442,7 +442,7 @@ export class PeerManager {
       }, 15000);
     }
 
-    conn.on('open', async () => {
+    const handleOpen = async () => {
       console.log('[Peer] Data connection opened with:', conn.peer);
       if (connectionTimeout) clearTimeout(connectionTimeout);
 
@@ -489,7 +489,13 @@ export class PeerManager {
       } catch (err) {
         console.error('[Peer] Key exchange export failed:', err);
       }
-    });
+    };
+
+    if (conn.open) {
+      handleOpen();
+    } else {
+      conn.on('open', handleOpen);
+    }
 
     conn.on('data', async (data) => {
       await this._handleData(conn.peer, data, conn);
@@ -799,11 +805,22 @@ export class PeerManager {
   async sendMessage(messageObj) {
     for (const [peerId, conn] of this.connections) {
       if (!conn || !conn.open) continue;
-      const peerInfo = this.peerPublicKeys.get(peerId);
-      if (peerInfo?.username === this.username) continue;
+      if (peerId === this.peer?.id) continue;
 
-      const sharedKey = this.sharedKeys.get(peerId);
-      if (!sharedKey) continue;
+      let sharedKey = this.sharedKeys.get(peerId);
+      if (!sharedKey) {
+        // In case key derivation is in flight
+        for (let i = 0; i < 4; i++) {
+          await new Promise(r => setTimeout(r, 150));
+          sharedKey = this.sharedKeys.get(peerId);
+          if (sharedKey) break;
+        }
+      }
+
+      if (!sharedKey) {
+        console.warn('[Peer] Cannot send encrypted message: shared key missing for', peerId);
+        continue;
+      }
 
       try {
         const encrypted = await this._encryptPayload(JSON.stringify(messageObj), sharedKey);
@@ -1058,24 +1075,7 @@ export class PeerManager {
     }
   }
 
-  /**
-   * Get connected peer info (deduplicated by username, excluding self)
-   */
-  getConnectedPeers() {
-    const peersMap = new Map();
-    for (const [peerId, conn] of this.connections) {
-      if (conn && conn.open === false) continue;
-      const peerInfo = this.peerPublicKeys.get(peerId);
-      const uname = peerInfo?.username;
-      if (!uname || uname === this.username) continue;
-      peersMap.set(uname, {
-        peerId,
-        username: uname,
-        encrypted: this.sharedKeys.has(peerId),
-      });
-    }
-    return Array.from(peersMap.values());
-  }
+
 
   /**
    * Remote Moderation & Collaboration Methods

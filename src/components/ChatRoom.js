@@ -525,8 +525,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     };
 
     peer.onMessage = (peerId, message) => {
-      // Never render echo from ourselves
-      if (message.sender === username) return;
+      if (!message || !message.id) return;
+      // Never render echo from ourselves (by peer ID)
+      if (peerId === peer.peer?.id) return;
 
       setMessages(prev => {
         const existingIdx = prev.findIndex(m => m.id === message.id);
