@@ -64,7 +64,9 @@ import {
   PlusIcon,
   CrownIcon,
   PaperclipIcon,
+  QrCodeIcon,
 } from './Icons';
+import QRCodeModal from './QRCodeModal';
 
 
 // IndexedDB File Storage Helper
@@ -301,6 +303,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [currentDisplayName, setCurrentDisplayName] = useState(username || 'User');
   const [menuDirection, setMenuDirection] = useState('up');
   const [invalidRoomError, setInvalidRoomError] = useState(false);
+  const [showQRModal, setShowQRModal] = useState(false);
 
   // Call state
   const [callState, setCallState] = useState(null);
@@ -1612,9 +1615,14 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                     <div className="room-code-label">ROOM CODE</div>
                     <div className="room-code-digits">{roomId}</div>
                   </div>
-                  <button className="room-code-copy-btn" onClick={copyRoomCode} title="Copy room code">
-                    {copied ? <span style={{ fontSize: 13, color: '#10b981', fontWeight: 'bold' }}>✓</span> : <CopyIcon size={16} />}
-                  </button>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button className="room-code-copy-btn" onClick={() => setShowQRModal(true)} title="Show Room QR Code">
+                      <QrCodeIcon size={16} />
+                    </button>
+                    <button className="room-code-copy-btn" onClick={copyRoomCode} title="Copy room code">
+                      {copied ? <span style={{ fontSize: 13, color: '#10b981', fontWeight: 'bold' }}>✓</span> : <CopyIcon size={16} />}
+                    </button>
+                  </div>
                 </div>
                 <button
                   className="btn-invite-glow"
@@ -1767,6 +1775,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               </div>
             </div>
             <div className="chat-header-actions" style={{ position: 'relative' }}>
+              <button className="btn-icon" onClick={() => setShowQRModal(true)} title="Show Room QR Code">
+                <QrCodeIcon size={18} />
+              </button>
               <button className="btn-icon" onClick={() => startCall('audio')} title="Audio Call">
                 <PhoneIcon size={18} />
               </button>
@@ -2807,6 +2818,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         </div>
       )}
+
+      {/* QR Code Modal */}
+      <QRCodeModal
+        isOpen={showQRModal}
+        onClose={() => setShowQRModal(false)}
+        roomId={roomId}
+      />
 
       {/* Toasts */}
       <div className="toast-container">

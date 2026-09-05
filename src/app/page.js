@@ -16,7 +16,9 @@ import {
   ScreenShareIcon,
   SmileIcon,
   ShieldCheckIcon,
+  QrCodeIcon,
 } from '@/components/Icons';
+import QRCodeModal from '@/components/QRCodeModal';
 
 export default function Home() {
   return (
@@ -42,6 +44,7 @@ function HomeContent() {
   const [generatedCode, setGeneratedCode] = useState(() => generateRoomCode());
   const [error, setError] = useState('');
   const [isStarting, setIsStarting] = useState(false);
+  const [showQRModal, setShowQRModal] = useState(false);
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -434,6 +437,9 @@ function HomeContent() {
                 <div className="room-code-box">
                   <span className="code">{generatedCode}</span>
                   <div className="code-actions">
+                    <button className="code-action-btn" onClick={() => setShowQRModal(true)} title="Show QR Code">
+                      <QrCodeIcon size={16} />
+                    </button>
                     <button className="code-action-btn" onClick={copyCode} title="Copy code">
                       <CopyIcon size={16} />
                     </button>
@@ -550,6 +556,13 @@ function HomeContent() {
           </div>
         </div>
       )}
+
+      {/* QR Code Modal */}
+      <QRCodeModal
+        isOpen={showQRModal}
+        onClose={() => setShowQRModal(false)}
+        roomId={generatedCode}
+      />
     </div>
   );
 }
