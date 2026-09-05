@@ -14,7 +14,7 @@ import {
 } from '@/components/Icons';
 
 export default function DeveloperConsolePage() {
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'apikeys' | 'embed' | 'webhooks' | 'compliance'
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'apikeys' | 'embed' | 'webhooks' | 'compliance' | 'billing'
   const [environment, setEnvironment] = useState('production'); // 'production' | 'sandbox'
   
   // API Keys state
@@ -54,6 +54,52 @@ export default function DeveloperConsolePage() {
     avgLatencyMs: 19,
     layer100Verifications: '998,420',
   });
+
+  // Persistent Subscription & Billing State
+  const [subscription, setSubscription] = useState({
+    plan: 'pro',
+    name: 'Pro Team Developer Tier',
+    status: 'active',
+    billingCycle: 'annual',
+    price: '$15.00/mo ($180 billed annually)',
+    nextRenewal: 'September 5, 2027',
+    paymentMethod: 'Visa •••• 4242',
+    roomsLimit: 'Unlimited',
+    watermarkRemoval: true,
+    turnPriority: 'Ultra High (Tier 1)',
+  });
+
+  const [invoices, setInvoices] = useState([
+    { id: 'INV-2026-9104', date: 'Sept 5, 2026', amount: '$180.00', status: 'Paid', plan: 'Pro Team (Annual)' },
+    { id: 'INV-2026-8022', date: 'Aug 5, 2026', amount: '$19.00', status: 'Paid', plan: 'Pro Team (Monthly Trial)' },
+  ]);
+
+  // Checkout / Purchase Modal State
+  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const [checkoutPlan, setCheckoutPlan] = useState('pro'); // 'pro' | 'enterprise'
+  const [checkoutCycle, setCheckoutCycle] = useState('annual'); // 'monthly' | 'annual'
+  const [checkoutCard, setCheckoutCard] = useState({ name: 'Alex Vance', number: '4242 •••• •••• 4242', exp: '12/28', cvc: '921' });
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [checkoutSuccess, setCheckoutSuccess] = useState(false);
+
+  // Load saved subscription from LocalStorage on mount
+  useEffect(() => {
+    try {
+      const savedSub = localStorage.getItem('muvlk_subscription');
+      if (savedSub) setSubscription(JSON.parse(savedSub));
+      const savedInvoices = localStorage.getItem('muvlk_invoices');
+      if (savedInvoices) setInvoices(JSON.parse(savedInvoices));
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tab')) setActiveTab(params.get('tab'));
+      if (params.get('action') === 'checkout') {
+        setShowCheckoutModal(true);
+        if (params.get('plan')) setCheckoutPlan(params.get('plan'));
+      }
+    } catch (e) {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -98,6 +144,86 @@ export default function DeveloperConsolePage() {
       setWebhookEvents(prev => [newEv, ...prev.slice(0, 5)]);
       setMockTriggering(false);
     }, 600);
+  };
+
+  // Complete Subscription Purchase Flow
+  const handleCompleteCheckout = (e) => {
+    e.preventDefault();
+    setCheckoutLoading(true);
+
+    setTimeout(() => {
+      const isAnnual = checkoutCycle === 'annual';
+      const isEnt = checkoutPlan === 'enterprise';
+      const planName = isEnt ? 'Enterprise Custom Tier' : 'Pro Team Developer Tier';
+      const priceText = isEnt
+        ? (isAnnual ? '$990.00 / year' : '$99.00 / month')
+        : (isAnnual ? '$15.00/mo ($180 billed annually)' : '$19.00 / month');
+      
+      const newSub = {
+        plan: isEnt ? 'enterprise' : 'pro',
+        name: planName,
+        status: 'active',
+        billingCycle: checkoutCycle,
+        price: priceText,
+        nextRenewal: isAnnual ? 'September 5, 2027' : 'October 5, 2026',
+        paymentMethod: 'Mastercard •••• 8821',
+        roomsLimit: 'Unlimited',
+        watermarkRemoval: true,
+        turnPriority: isEnt ? 'Dedicated Bare-Metal Relays' : 'Ultra High (Tier 1)',
+      };
+
+      const newInv = {
+        id: `INV-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+        date: 'Today',
+        amount: isAnnual ? (isEnt ? '$990.00' : '$180.00') : (isEnt ? '$99.00' : '$19.00'),
+        status: 'Paid',
+        plan: `${planName} (${isAnnual ? 'Annual' : 'Monthly'})`,
+      };
+
+      setSubscription(newSub);
+      const updatedInvoices = [newInv, ...invoices];
+      setInvoices(updatedInvoices);
+
+      try {
+        localStorage.setItem('muvlk_subscription', JSON.stringify(newSub));
+        localStorage.setItem('muvlk_invoices', JSON.stringify(updatedInvoices));
+      } catch (err) {
+        // ignore
+      }
+
+      // Generate a fresh live key
+      const randomHex = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
+      setLiveKey(`mvlk_live_${randomHex}`);
+
+      setCheckoutLoading(false);
+      setCheckoutSuccess(true);
+    }, 1200);
+  };
+
+  const handleCancelSubscription = () => {
+    if (confirm('Are you sure you want to downgrade to Community Free? You will lose unlimited API rooms, custom branding, and priority TURN relays.')) {
+      const freeSub = {
+        plan: 'free',
+        name: 'Community Free Tier',
+        status: 'active',
+        billingCycle: 'none',
+        price: '$0 / forever',
+        nextRenewal: 'None (Free tier)',
+        paymentMethod: 'None',
+        roomsLimit: '100 rooms / month',
+        watermarkRemoval: false,
+        turnPriority: 'Standard Shared Relay',
+      };
+      setSubscription(freeSub);
+      try {
+        localStorage.setItem('muvlk_subscription', JSON.stringify(freeSub));
+      } catch (e) {}
+      alert('Subscription downgraded to Community Free. You will retain access until end of period.');
+    }
+  };
+
+  const handleDownloadInvoice = (inv) => {
+    alert(`Downloading Invoice ${inv.id}\nPlan: ${inv.plan}\nAmount: ${inv.amount}\nStatus: ${inv.status}\nIssuer: Muvlk SaaS Inc.`);
   };
 
   // Generate Embed Snippet based on current studio settings
@@ -305,6 +431,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
             { id: 'embed', label: 'Visual Iframe Studio', icon: '🎨' },
             { id: 'webhooks', label: 'Webhooks & Events', icon: '⚡' },
             { id: 'compliance', label: 'Security & 100-Layer', icon: '🛡️' },
+            { id: 'billing', label: 'Plans & Billing', icon: '💳' },
           ].map(tab => (
             <button
               key={tab.id}
@@ -331,7 +458,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
             </button>
           ))}
 
-          {/* Upgrade Banner in Sidebar */}
+          {/* Active Plan Widget in Sidebar */}
           <div style={{
             marginTop: '32px',
             padding: '18px',
@@ -339,24 +466,36 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
             border: '1px solid rgba(99, 102, 241, 0.25)',
             borderRadius: '12px',
           }}>
-            <div style={{ fontSize: '12px', fontWeight: 700, color: '#a5b4fc', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Enterprise Tier</div>
-            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', fontWeight: 600 }}>Dedicated Signaling Mesh</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '11px', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                ● {subscription.plan.toUpperCase()}
+              </span>
+              <span style={{ fontSize: '11px', color: '#a5b4fc', fontWeight: 600 }}>
+                {subscription.billingCycle}
+              </span>
+            </div>
+            <div style={{ fontSize: '13px', color: '#e2e8f0', marginTop: '6px', fontWeight: 700 }}>
+              {subscription.name}
+            </div>
             <p style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px', lineHeight: 1.4 }}>
-              Custom domain iframes, HIPAA BAA signing, and zero-latency TURN relays.
+              Next renewal: {subscription.nextRenewal}
             </p>
-            <Link
-              href="/#pricing"
+            <button
+              onClick={() => setActiveTab('billing')}
               style={{
-                display: 'inline-block',
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
                 marginTop: '10px',
                 fontSize: '12px',
                 fontWeight: 700,
-                color: '#6366f1',
-                textDecoration: 'none',
+                color: '#818cf8',
+                cursor: 'pointer',
+                textAlign: 'left',
               }}
             >
               Manage Subscription ➔
-            </Link>
+            </button>
           </div>
         </aside>
 
@@ -447,7 +586,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
                   Launch Visual Iframe Studio 🎨
                 </button>
                 <button
-                  onClick={() => setActiveTab('apikeys')}
+                  onClick={() => setActiveTab('billing')}
                   style={{
                     padding: '12px 24px',
                     borderRadius: '12px',
@@ -459,7 +598,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
                     cursor: 'pointer',
                   }}
                 >
-                  Manage API Tokens 🔑
+                  View Plans &amp; Quotas 💳
                 </button>
               </div>
             </div>
@@ -742,8 +881,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
                       height: previewDevice === 'mobile' ? '667px' : '520px',
                       borderRadius: previewDevice === 'mobile' ? '24px' : '0',
                       border: previewDevice === 'mobile' ? '6px solid #1e293b' : 'none',
-                      overflow: 'hidden',
-                      position: 'relative',
+                      overflow: 'relative',
                     }}>
                       <iframe
                         src={`/chat/${embedRoomId || 'DEMO99'}`}
@@ -967,8 +1105,392 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
               </div>
             </div>
           )}
+
+          {/* TAB 6: PLANS & BILLING SUBSCRIPTION MANAGEMENT */}
+          {activeTab === 'billing' && (
+            <div>
+              <div style={{ marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div>
+                  <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#f8fafc', margin: '0 0 6px 0' }}>Plans, Billing &amp; Subscriptions</h2>
+                  <p style={{ color: '#94a3b8', fontSize: '14px', margin: 0 }}>
+                    Manage your developer tier, purchase upgraded signaling throughput, and view cryptographic invoices.
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setCheckoutPlan('pro');
+                    setShowCheckoutModal(true);
+                  }}
+                  className="btn-mega primary"
+                  style={{ fontSize: '13.5px', padding: '10px 20px' }}
+                >
+                  ⚡ Upgrade or Change Plan
+                </button>
+              </div>
+
+              {/* Active Plan Overview Card */}
+              <div style={{
+                background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15), rgba(168, 85, 247, 0.1))',
+                border: '1px solid rgba(99, 102, 241, 0.35)',
+                borderRadius: '16px',
+                padding: '24px',
+                marginBottom: '28px',
+              }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <span style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      background: 'rgba(16, 185, 129, 0.2)',
+                      color: '#34d399',
+                      letterSpacing: '0.05em',
+                    }}>
+                      ● ACTIVE SUBSCRIPTION
+                    </span>
+                    <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#ffffff', margin: 0 }}>
+                      {subscription.name}
+                    </h3>
+                  </div>
+
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc' }}>
+                      {subscription.price}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#94a3b8' }}>
+                      Next renewal: {subscription.nextRenewal}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '16px', background: 'rgba(0,0,0,0.3)', padding: '16px', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.05)' }}>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#94a3b8', textTransform: 'uppercase' }}>Payment Method</div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#f1f5f9', marginTop: '4px' }}>{subscription.paymentMethod}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#94a3b8', textTransform: 'uppercase' }}>Monthly Room Quota</div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#34d399', marginTop: '4px' }}>{subscription.roomsLimit}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#94a3b8', textTransform: 'uppercase' }}>Custom Branding</div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#818cf8', marginTop: '4px' }}>{subscription.watermarkRemoval ? 'Enabled (No watermark)' : 'Disabled'}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: '11.5px', color: '#94a3b8', textTransform: 'uppercase' }}>TURN Relay Priority</div>
+                    <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#38bdf8', marginTop: '4px' }}>{subscription.turnPriority}</div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '16px' }}>
+                  {subscription.plan !== 'free' && (
+                    <button
+                      onClick={handleCancelSubscription}
+                      style={{ background: 'transparent', border: 'none', color: '#ef4444', fontSize: '12.5px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Cancel Subscription
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setCheckoutPlan(subscription.plan === 'enterprise' ? 'pro' : 'enterprise');
+                      setShowCheckoutModal(true);
+                    }}
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.08)',
+                      border: '1px solid rgba(255, 255, 255, 0.15)',
+                      color: '#ffffff',
+                      borderRadius: '8px',
+                      padding: '6px 14px',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Switch to {subscription.plan === 'enterprise' ? 'Pro Team' : 'Enterprise'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Usage Quota Metering */}
+              <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '22px', marginBottom: '28px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '0 0 16px 0' }}>Current Billing Period Resource Consumption</h3>
+                
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
+                      <span style={{ color: '#cbd5e1' }}>REST API Room Creations</span>
+                      <span style={{ color: '#34d399', fontWeight: 700 }}>142 / Unlimited</span>
+                    </div>
+                    <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ width: '18%', height: '100%', background: '#10b981' }} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
+                      <span style={{ color: '#cbd5e1' }}>Direct Peer WebRTC Bandwidth</span>
+                      <span style={{ color: '#818cf8', fontWeight: 700 }}>84.6 GB (Zero Server Cost)</span>
+                    </div>
+                    <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ width: '28%', height: '100%', background: '#6366f1' }} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', marginBottom: '6px' }}>
+                      <span style={{ color: '#cbd5e1' }}>Webhooks Triggered</span>
+                      <span style={{ color: '#38bdf8', fontWeight: 700 }}>1,204 / 50,000</span>
+                    </div>
+                    <div style={{ height: 6, background: 'rgba(255, 255, 255, 0.08)', borderRadius: 3, overflow: 'hidden' }}>
+                      <div style={{ width: '4%', height: '100%', background: '#38bdf8' }} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Invoices History Table */}
+              <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '22px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '0 0 16px 0' }}>Cryptographic Billing Receipts &amp; Invoices</h3>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {invoices.map((inv) => (
+                    <div
+                      key={inv.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '14px 18px',
+                        background: 'rgba(255, 255, 255, 0.02)',
+                        border: '1px solid rgba(255, 255, 255, 0.05)',
+                        borderRadius: '10px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#f1f5f9', fontFamily: 'monospace' }}>
+                          {inv.id}
+                        </span>
+                        <span style={{ fontSize: '13px', color: '#cbd5e1' }}>
+                          {inv.plan}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                        <span style={{ fontSize: '12.5px', color: '#94a3b8' }}>{inv.date}</span>
+                        <span style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>{inv.amount}</span>
+                        <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
+                          {inv.status}
+                        </span>
+                        <button
+                          onClick={() => handleDownloadInvoice(inv)}
+                          style={{
+                            background: 'rgba(99, 102, 241, 0.15)',
+                            border: '1px solid rgba(99, 102, 241, 0.3)',
+                            color: '#a5b4fc',
+                            borderRadius: '6px',
+                            padding: '4px 10px',
+                            fontSize: '11.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Download Receipt
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </main>
       </div>
+
+      {/* Interactive Checkout & Subscription Purchase Modal */}
+      {showCheckoutModal && (
+        <div className="modal-overlay" onClick={() => setShowCheckoutModal(false)}>
+          <div className="modal-content" style={{ maxWidth: '520px', padding: '32px', background: '#0a0e1a', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.12)' }} onClick={e => e.stopPropagation()}>
+            <button className="modal-close-btn" onClick={() => setShowCheckoutModal(false)}>×</button>
+
+            {checkoutSuccess ? (
+              <div style={{ textAlign: 'center', padding: '16px 0' }}>
+                <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px', color: '#34d399', fontSize: '28px' }}>
+                  ✓
+                </div>
+                <h3 style={{ fontSize: '22px', fontWeight: 800, color: '#f8fafc', margin: '0 0 8px 0' }}>
+                  Subscription Activated!
+                </h3>
+                <p style={{ color: '#cbd5e1', fontSize: '14px', lineHeight: 1.6, margin: '0 0 20px 0' }}>
+                  Your account has been upgraded to <strong>{subscription.name}</strong>. Unlimited room provisioning, white-labeling, and priority relays are now active.
+                </p>
+                <div style={{ background: 'rgba(255,255,255,0.04)', padding: '14px', borderRadius: '10px', marginBottom: '20px', textAlign: 'left', fontSize: '13px' }}>
+                  <div style={{ color: '#94a3b8', fontSize: '11.5px', textTransform: 'uppercase' }}>Issued Live API Key:</div>
+                  <code style={{ color: '#a5b4fc', fontSize: '13px', display: 'block', marginTop: '4px' }}>{liveKey}</code>
+                </div>
+                <button
+                  className="btn-mega primary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    setShowCheckoutModal(false);
+                    setCheckoutSuccess(false);
+                    setActiveTab('billing');
+                  }}
+                >
+                  Return to Dashboard
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleCompleteCheckout}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
+                  <div style={{ width: 44, height: 44, borderRadius: 12, background: 'linear-gradient(135deg, #6366f1, #a855f7)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: '20px' }}>
+                    💳
+                  </div>
+                  <div>
+                    <h3 style={{ fontSize: '20px', fontWeight: 800, color: '#f8fafc', margin: 0 }}>
+                      Complete Subscription Purchase
+                    </h3>
+                    <div style={{ fontSize: '12.5px', color: '#94a3b8', marginTop: '2px' }}>
+                      Instant activation · 256-bit SSL encrypted checkout
+                    </div>
+                  </div>
+                </div>
+
+                {/* Plan Selection */}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
+                  <div
+                    onClick={() => setCheckoutPlan('pro')}
+                    style={{
+                      padding: '14px',
+                      borderRadius: '12px',
+                      border: checkoutPlan === 'pro' ? '2px solid #6366f1' : '1px solid rgba(255,255,255,0.1)',
+                      background: checkoutPlan === 'pro' ? 'rgba(99, 102, 241, 0.15)' : 'rgba(255,255,255,0.03)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#f8fafc' }}>Pro Team</div>
+                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#a5b4fc', marginTop: '4px' }}>
+                      {checkoutCycle === 'annual' ? '$15/mo' : '$19/mo'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Unlimited rooms + SDK</div>
+                  </div>
+
+                  <div
+                    onClick={() => setCheckoutPlan('enterprise')}
+                    style={{
+                      padding: '14px',
+                      borderRadius: '12px',
+                      border: checkoutPlan === 'enterprise' ? '2px solid #a855f7' : '1px solid rgba(255,255,255,0.1)',
+                      background: checkoutPlan === 'enterprise' ? 'rgba(168, 85, 247, 0.15)' : 'rgba(255,255,255,0.03)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#f8fafc' }}>Enterprise</div>
+                    <div style={{ fontSize: '16px', fontWeight: 800, color: '#c084fc', marginTop: '4px' }}>
+                      {checkoutCycle === 'annual' ? '$990/yr' : '$99/mo'}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '2px' }}>Dedicated TURN + BAA</div>
+                  </div>
+                </div>
+
+                {/* Billing Cycle Toggle */}
+                <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', padding: '3px', borderRadius: '8px', marginBottom: '18px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutCycle('annual')}
+                    style={{
+                      flex: 1,
+                      padding: '6px',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      background: checkoutCycle === 'annual' ? '#6366f1' : 'transparent',
+                      color: '#ffffff',
+                    }}
+                  >
+                    Annual (Save 20%)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCheckoutCycle('monthly')}
+                    style={{
+                      flex: 1,
+                      padding: '6px',
+                      border: 'none',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      background: checkoutCycle === 'monthly' ? '#6366f1' : 'transparent',
+                      color: '#ffffff',
+                    }}
+                  >
+                    Monthly
+                  </button>
+                </div>
+
+                {/* Card Fields */}
+                <div className="input-group" style={{ marginBottom: '12px' }}>
+                  <label style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600 }}>Cardholder Name</label>
+                  <input
+                    type="text"
+                    required
+                    className="input-field"
+                    value={checkoutCard.name}
+                    onChange={(e) => setCheckoutCard({ ...checkoutCard, name: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group" style={{ marginBottom: '12px' }}>
+                  <label style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600 }}>Card Number</label>
+                  <input
+                    type="text"
+                    required
+                    className="input-field"
+                    value={checkoutCard.number}
+                    onChange={(e) => setCheckoutCard({ ...checkoutCard, number: e.target.value })}
+                  />
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '20px' }}>
+                  <div className="input-group">
+                    <label style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600 }}>Expires (MM/YY)</label>
+                    <input
+                      type="text"
+                      required
+                      className="input-field"
+                      value={checkoutCard.exp}
+                      onChange={(e) => setCheckoutCard({ ...checkoutCard, exp: e.target.value })}
+                    />
+                  </div>
+                  <div className="input-group">
+                    <label style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600 }}>CVC Code</label>
+                    <input
+                      type="text"
+                      required
+                      className="input-field"
+                      value={checkoutCard.cvc}
+                      onChange={(e) => setCheckoutCard({ ...checkoutCard, cvc: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={checkoutLoading}
+                  className="btn-mega primary"
+                  style={{ width: '100%', padding: '14px', borderRadius: '12px', fontSize: '14px' }}
+                >
+                  {checkoutLoading ? 'Processing Payment...' : `Authorize & Pay ${checkoutCycle === 'annual' ? (checkoutPlan === 'enterprise' ? '$990.00' : '$180.00') : (checkoutPlan === 'enterprise' ? '$99.00' : '$19.00')} ➔`}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

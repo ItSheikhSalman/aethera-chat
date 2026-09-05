@@ -959,12 +959,22 @@ function HomeContent() {
                 <span>Extended Ephemeral Message Timers (Up to 24h)</span>
               </li>
             </ul>
-            <button
-              className="pricing-cta primary"
-              onClick={() => { setEnterpriseModalType('trial'); setShowEnterpriseModal(true); }}
-            >
-              Start 14-Day Free Trial ⚡
-            </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                className="pricing-cta primary"
+                style={{ flex: 1 }}
+                onClick={() => { setEnterpriseModalType('trial'); setShowEnterpriseModal(true); }}
+              >
+                14-Day Free Trial ⚡
+              </button>
+              <Link
+                href="/console?tab=billing&action=checkout&plan=pro"
+                className="pricing-cta secondary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
+              >
+                Buy Now 💳
+              </Link>
+            </div>
           </div>
 
           {/* 3. Enterprise & Healthcare Plan */}
@@ -999,12 +1009,22 @@ function HomeContent() {
                 <span>24/7 Dedicated Engineering Support &amp; Slack</span>
               </li>
             </ul>
-            <button
-              className="pricing-cta secondary"
-              onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}
-            >
-              Contact Enterprise Sales ➔
-            </button>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                className="pricing-cta secondary"
+                style={{ flex: 1 }}
+                onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}
+              >
+                Contact Sales ➔
+              </button>
+              <Link
+                href="/console?tab=billing&action=checkout&plan=enterprise"
+                className="pricing-cta primary"
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
+              >
+                Subscribe 💳
+              </Link>
+            </div>
           </div>
         </div>
       </section>
