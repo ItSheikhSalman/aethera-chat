@@ -362,9 +362,9 @@ export default function VideoCallWidget({ roomId }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, fontSize: '14px' }}>
                   <span>✓ 201 Created (Success)</span>
                 </div>
-                {testResponse.roomUrl && (
+                {(testResponse.hostUrl || testResponse.roomUrl) && (
                   <a
-                    href={testResponse.roomUrl}
+                    href={testResponse.hostUrl || `${testResponse.roomUrl}?host=true`}
                     target="_blank"
                     rel="noreferrer"
                     style={{ background: 'rgba(99, 102, 241, 0.2)', border: '1px solid rgba(99, 102, 241, 0.4)', color: '#a5b4fc', textDecoration: 'none', padding: '6px 14px', borderRadius: '8px', fontSize: '12.5px', fontWeight: 600 }}

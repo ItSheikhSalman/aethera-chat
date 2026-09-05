@@ -63,10 +63,16 @@ export async function POST(request) {
     const now = Date.now();
     const expiresAt = now + (Number(expiresInMinutes) || 120) * 60 * 1000;
 
-    // Register room in global store
+    // Register room in global store with an active placeholder so room verification passes
     if (!globalThis._aetheraRooms.has(roomId)) {
       globalThis._aetheraRooms.set(roomId, new Map());
     }
+    const room = globalThis._aetheraRooms.get(roomId);
+    room.set(`sv_${roomId}_host_init`, {
+      username: title || 'Host',
+      isHost: true,
+      lastSeen: expiresAt,
+    });
 
     // Save room metadata
     globalThis._muvlkRoomMeta.set(roomId, {
@@ -78,6 +84,7 @@ export async function POST(request) {
       maxParticipants: Math.min(Math.max(Number(maxParticipants) || 12, 2), 50),
     });
 
+    const hostUrl = `${origin}/chat/${roomId}?host=true`;
     const roomUrl = `${origin}/chat/${roomId}`;
     const embedUrl = `${origin}/chat/${roomId}?embed=true`;
 
@@ -98,6 +105,7 @@ export async function POST(request) {
       {
         success: true,
         roomId,
+        hostUrl,
         roomUrl,
         embedUrl,
         qrCode,

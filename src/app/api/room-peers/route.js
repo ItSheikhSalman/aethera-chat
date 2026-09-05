@@ -7,21 +7,29 @@ if (!globalThis._aetheraRooms) {
 
 function getRoomPeers(roomId) {
   const room = globalThis._aetheraRooms.get(roomId);
-  if (!room) return [];
+  const meta = globalThis._muvlkRoomMeta?.get(roomId);
   const now = Date.now();
   const active = [];
-  for (const [peerId, data] of room.entries()) {
-    // Expire peers inactive for more than 15 seconds
-    if (now - data.lastSeen > 15000) {
-      room.delete(peerId);
-    } else {
-      active.push({ peerId, ...data });
+
+  if (room) {
+    for (const [peerId, data] of room.entries()) {
+      const isPlaceholder = peerId.includes('host_init') || peerId.includes('api_init');
+      // For placeholder peers, lastSeen is an absolute timestamp expiration
+      const isExpired = isPlaceholder ? now > data.lastSeen : (now - data.lastSeen > 15000);
+      if (isExpired) {
+        room.delete(peerId);
+      } else {
+        active.push({ peerId, ...data });
+      }
     }
   }
-  if (room.size === 0) {
+
+  const isMetaValid = meta && (!meta.expiresAt || new Date(meta.expiresAt).getTime() > now);
+
+  if (room && room.size === 0 && !isMetaValid) {
     globalThis._aetheraRooms.delete(roomId);
   }
-  return active;
+  return { peers: active, exists: active.length > 0 || Boolean(isMetaValid) };
 }
 
 // GET /api/room-peers?roomId=...
@@ -32,8 +40,8 @@ export async function GET(request) {
     if (!roomId) {
       return NextResponse.json({ error: 'roomId is required' }, { status: 400 });
     }
-    const peers = getRoomPeers(roomId);
-    return NextResponse.json({ roomId, peers });
+    const { peers, exists } = getRoomPeers(roomId);
+    return NextResponse.json({ roomId, peers, exists });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 500 });
   }

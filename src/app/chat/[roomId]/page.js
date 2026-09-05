@@ -72,7 +72,8 @@ function ChatRoomContent() {
       fetch(`/api/room-peers?roomId=${encodeURIComponent(roomId)}`)
         .then(res => res.json())
         .then(data => {
-          if (Array.isArray(data.peers) && data.peers.length > 0) {
+          const roomExists = data.exists === true || (Array.isArray(data.peers) && data.peers.length > 0);
+          if (roomExists) {
             setIsVerifying(false);
           } else {
             // Room does not exist or is inactive — bounce back to dashboard immediately

@@ -132,7 +132,8 @@ function HomeContent() {
       if (res.ok) {
         const data = await res.json();
         const activePeers = Array.isArray(data.peers) ? data.peers : [];
-        if (activePeers.length === 0) {
+        const roomExists = data.exists === true || activePeers.length > 0;
+        if (!roomExists) {
           setIsStarting(false);
           setError('Invalid room code. Room does not exist or host is offline.');
           return;
