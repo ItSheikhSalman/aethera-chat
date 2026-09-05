@@ -218,6 +218,24 @@ function HomeContent() {
         </div>
       </section>
 
+      {/* About Section */}
+      <section id="about" className="landing-section" style={{ padding: '120px 6%', background: 'var(--bg-deep)', position: 'relative', zIndex: 1 }}>
+        <div className="section-header">
+          <h2 className="section-title">About Aethera</h2>
+          <p className="section-subtitle" style={{ maxWidth: '800px' }}>
+            Aethera was born out of a critical need for truly private, untraceable communication in an era of mass surveillance and data harvesting.
+          </p>
+        </div>
+        <div style={{ maxWidth: '800px', margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', textAlign: 'center' }}>
+          <p style={{ marginBottom: '24px' }}>
+            Traditional chat applications rely on central servers that process, route, and often store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don't have servers to store them, and we don't hold your encryption keys.
+          </p>
+          <p>
+            By leveraging advanced WebRTC mesh-networking, Aethera connects your device directly to your peers. We pair this with multi-layered, zero-knowledge cryptographic protocols to ensure that even if a network is compromised, your data remains an unbreakable mathematical vault. Welcome to the new standard of secure communication.
+          </p>
+        </div>
+      </section>
+
       {/* Mega Footer */}
       <footer className="mega-footer">
         <div className="footer-grid">

@@ -205,6 +205,7 @@ img, video { max-width: 100%; display: block; }
 /* Sections Base */
 .landing-section {
   padding: 100px 6%; width: 100%; max-width: 1400px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  position: relative; z-index: 10;
 }
 
 /* Hero Section */
@@ -260,6 +261,7 @@ img, video { max-width: 100%; display: block; }
 /* Security Section (Darker contrast) */
 .security-section {
   width: 100%; padding: 120px 6%; background: rgba(5, 5, 10, 0.6); border-top: 1px solid rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.03);
+  position: relative; z-index: 10;
 }
 .security-container { max-width: 1200px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 60px; }
 .security-content { flex: 1; max-width: 500px; }
@@ -275,6 +277,7 @@ img, video { max-width: 100%; display: block; }
 /* Mega Footer */
 .mega-footer {
   width: 100%; background: var(--bg-deep); padding: 80px 6% 40px; border-top: 1px solid rgba(255,255,255,0.05);
+  position: relative; z-index: 10;
 }
 .footer-grid {
   max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 40px; margin-bottom: 60px;
