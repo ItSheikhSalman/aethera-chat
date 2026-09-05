@@ -2249,7 +2249,8 @@ img, video { max-width: 100%; display: block; }
     min-width: 100vw !important;
     max-width: 100vw !important;
     flex: 1 1 100% !important;
-    height: 100dvh !important;
+    height: 100% !important;
+    max-height: 100dvh !important;
     overflow: hidden !important;
     display: flex !important;
     flex-direction: column !important;
@@ -2405,7 +2406,7 @@ img, video { max-width: 100%; display: block; }
 
   /* Floating Input Bar */
   .floating-input-wrap {
-    padding: 6px 10px 12px !important;
+    padding: 6px 10px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
     width: 100% !important;
     max-width: 100% !important;
     flex-shrink: 0 !important;
