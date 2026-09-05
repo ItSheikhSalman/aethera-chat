@@ -582,7 +582,7 @@ export class PeerManager {
       }
 
       try {
-        const decrypted = await decrypt5Layer(data.payload, sharedKey);
+        const decrypted = await this._decryptPayload(data.payload, sharedKey);
         const message = JSON.parse(decrypted);
         if (this.onMessage) {
           this.onMessage(peerId, message);
@@ -741,7 +741,7 @@ export class PeerManager {
       if (!sharedKey) continue;
 
       try {
-        const encrypted = await encrypt5Layer(JSON.stringify(messageObj), sharedKey);
+        const encrypted = await this._encryptPayload(JSON.stringify(messageObj), sharedKey);
         conn.send({
           type: 'encrypted-message',
           payload: encrypted,
@@ -1156,6 +1156,44 @@ export class PeerManager {
         conn.send({ type: 'delete-message', id });
       }
     }
+  }
+
+  /**
+   * Encrypt a payload using 5-layer encryption, and optionally a 6th Room Password layer.
+   */
+  async _encryptPayload(payload, sharedKey) {
+    let encrypted = await encrypt5Layer(payload, sharedKey);
+    if (this.password) {
+      // 6th Layer: PBKDF2 + AES-GCM
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const saltHex = bytesToHex(salt);
+      const pwdEnc = await encryptWithPassword(encrypted, this.password, saltHex);
+      encrypted = JSON.stringify({ type: 'pwd-wrap', salt: saltHex, ...pwdEnc });
+    }
+    return encrypted;
+  }
+
+  /**
+   * Decrypt a payload handling optional 6th Room Password layer before 5-layer decryption.
+   */
+  async _decryptPayload(encryptedData, sharedKey) {
+    let dataToDecrypt = encryptedData;
+    
+    // Check if it's password wrapped
+    if (typeof encryptedData === 'string' && encryptedData.includes('"type":"pwd-wrap"')) {
+      try {
+        const wrap = JSON.parse(encryptedData);
+        if (wrap.type === 'pwd-wrap') {
+          if (!this.password) throw new Error("Room is password protected, but no password was provided");
+          dataToDecrypt = await decryptWithPassword(wrap.ciphertext, wrap.iv, this.password, wrap.salt);
+        }
+      } catch (e) {
+        // Might not be valid JSON, fallback to standard 5-layer
+        if (e.message.includes("Room is password protected")) throw e;
+      }
+    }
+    
+    return await decrypt5Layer(dataToDecrypt, sharedKey);
   }
 
   /**

@@ -32,6 +32,7 @@ function HomeContent() {
   const [action, setAction] = useState('create');
   const [roomCode, setRoomCode] = useState('');
   const [username, setUsername] = useState('');
+  const [roomPassword, setRoomPassword] = useState('');
   const [generatedCode, setGeneratedCode] = useState(() => generateRoomCode());
   const [error, setError] = useState('');
   const [isStarting, setIsStarting] = useState(false);
@@ -75,6 +76,11 @@ function HomeContent() {
     setIsStarting(true);
     const code = generatedCode || generateRoomCode();
     localStorage.setItem('sv_username', username.trim());
+    if (roomPassword) {
+      sessionStorage.setItem(`sv_room_pass_${code}`, roomPassword);
+    } else {
+      sessionStorage.removeItem(`sv_room_pass_${code}`);
+    }
     router.push(`/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}`);
   };
 
@@ -85,6 +91,11 @@ function HomeContent() {
     setIsStarting(true);
     const code = roomCode.trim().toUpperCase();
     localStorage.setItem('sv_username', username.trim());
+    if (roomPassword) {
+      sessionStorage.setItem(`sv_room_pass_${code}`, roomPassword);
+    } else {
+      sessionStorage.removeItem(`sv_room_pass_${code}`);
+    }
     router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`);
   };
 
@@ -136,7 +147,7 @@ function HomeContent() {
             <h1>The Most Secure Way to Chat.</h1>
             <p>
               Experience ultra-fast, serverless communication. 
-              Aethera uses 5-Layer Onion Encryption to ensure your conversations 
+              Aethera uses Military-Grade End-to-End Encryption to ensure your conversations 
               stay strictly between you and your peers. No servers, no logs, total privacy.
             </p>
           </div>
@@ -197,6 +208,19 @@ function HomeContent() {
                     </div>
                   </div>
 
+                  <div className="input-group" style={{ marginBottom: '20px' }}>
+                    <label htmlFor="create-password-input">Room Password (Optional)</label>
+                    <input
+                      id="create-password-input"
+                      type="password"
+                      className="input-field"
+                      placeholder="Add an extra layer of security"
+                      value={roomPassword}
+                      onChange={(e) => setRoomPassword(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                    />
+                  </div>
+
                   <button
                     className="btn btn-primary btn-lg"
                     style={{ width: '100%' }}
@@ -226,6 +250,19 @@ function HomeContent() {
                       autoFocus={!roomCode}
                       style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
                       autoComplete="off"
+                    />
+                  </div>
+
+                  <div className="input-group" style={{ marginBottom: '24px' }}>
+                    <label htmlFor="join-password-input">Room Password (if any)</label>
+                    <input
+                      id="join-password-input"
+                      type="password"
+                      className="input-field"
+                      placeholder="Required if host set a password"
+                      value={roomPassword}
+                      onChange={(e) => setRoomPassword(e.target.value)}
+                      onKeyDown={handleKeyDown}
                     />
                   </div>
 
@@ -259,8 +296,8 @@ function HomeContent() {
             <div className="feature-icon-wrapper">
               <LockIcon size={24} />
             </div>
-            <h3>5-Layer Encryption</h3>
-            <p>Every message is wrapped in 5 layers of military-grade encryption using ECDH and AES-GCM. Not even we can read your messages.</p>
+            <h3>End-to-End Encrypted</h3>
+            <p>Every message is secured so only you and your peers can read it. Not even we can see your data or decryption keys.</p>
           </div>
           <div className="feature-card">
             <div className="feature-icon-wrapper">

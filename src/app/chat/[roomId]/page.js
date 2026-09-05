@@ -58,6 +58,15 @@ function ChatRoomContent() {
     }
   }, [roomId, username, router]);
 
+  const [roomPassword, setRoomPassword] = useState('');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const storedPass = sessionStorage.getItem(`sv_room_pass_${roomId}`);
+      if (storedPass) setRoomPassword(storedPass);
+    }
+  }, [roomId]);
+
   if (!roomId || !username) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
@@ -66,6 +75,6 @@ function ChatRoomContent() {
     );
   }
 
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword }} />;
 }
 
