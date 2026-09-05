@@ -241,6 +241,12 @@ const RenderFileIcon = ({ mimeType, fileName = '', size = 20 }) => {
   return <FileIcon size={size} />;
 };
 
+const SingleCheckIcon = ({ size = 16, className = "" }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
+    <polyline points="20 6 9 17 4 12"></polyline>
+  </svg>
+);
+
 const DoubleCheckIcon = ({ size = 16, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className}>
     <polyline points="20 6 9 17 4 12"></polyline>
@@ -529,6 +535,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       // Never render echo from ourselves (by peer ID)
       if (peerId === peer.peer?.id) return;
 
+      // Send seen receipt back to sender so they get double tick
+      peer.sendSeenReceipt(message.id);
+
       setMessages(prev => {
         const existingIdx = prev.findIndex(m => m.id === message.id);
         if (existingIdx !== -1) {
@@ -547,6 +556,10 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         return [...prev, { ...message, received: true }];
       });
       playMessageSound();
+    };
+
+    peer.onMessageSeen = (peerId, messageId) => {
+      setMessages(prev => prev.map(m => (m.id === messageId ? { ...m, status: 'seen', seen: true } : m)));
     };
 
     peer.onTyping = (peerId, typing) => setRemoteTyping(typing);
@@ -817,6 +830,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     const messageObj = {
       id: generateMessageId(), type: 'text', text, sender: username,
       color: getUserColor(username), timestamp: Date.now(),
+      status: 'sent', seen: false,
       replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
     };
 
@@ -831,6 +845,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
+          status: 'sent', seen: false,
           fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
           fileUrl: fileDataUrl, fileReady: true,
         };
@@ -874,6 +889,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       sender: username,
       color: getUserColor(username),
       timestamp: Date.now(),
+      status: 'sent',
+      seen: false,
       replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
     };
 
@@ -919,6 +936,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
+          status: 'sent', seen: false,
           fileName: file.name, fileSize: file.size, fileType: file.type,
           fileUrl: fileDataUrl, fileReady: true,
         };
@@ -1485,7 +1503,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           <div className="message-meta">
             {msg.edited && <span style={{ fontSize: '9px', opacity: 0.65, fontStyle: 'italic', marginRight: '4px' }}>edited</span>}
             <span className="message-time">{formatTime(msg.timestamp)}</span>
-            {isSent && <DoubleCheckIcon size={14} className="message-status-svg" />}
+            {isSent && (
+              (msg.seen || msg.status === 'seen') ? (
+                <DoubleCheckIcon size={14} className="message-status-svg seen" title="Seen" />
+              ) : (
+                <SingleCheckIcon size={14} className="message-status-svg" title="Sent" />
+              )
+            )}
           </div>
         </div>
 

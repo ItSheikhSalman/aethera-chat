@@ -52,6 +52,9 @@ export async function POST(request) {
       globalThis._aetheraRooms.set(cleanRoomId, new Map());
     }
     const room = globalThis._aetheraRooms.get(cleanRoomId);
+    if (isHost && peerId !== `sv_${cleanRoomId}_host_init`) {
+      room.delete(`sv_${cleanRoomId}_host_init`);
+    }
     room.set(peerId, {
       username: username || 'User',
       isHost: Boolean(isHost),

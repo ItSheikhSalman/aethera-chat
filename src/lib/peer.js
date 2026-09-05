@@ -98,6 +98,7 @@ export class PeerManager {
     this.onRemoteMute = null;
     this.onRemoteCameraOff = null;
     this.onCallStateUpdate = null;
+    this.onMessageSeen = null;
 
     // Tracking
     this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
@@ -713,6 +714,21 @@ export class PeerManager {
       return;
     }
 
+    // Message Seen (Read Receipt)
+    if (data.type === 'message-seen') {
+      if (this.onMessageSeen) {
+        this.onMessageSeen(peerId, data.messageId);
+      }
+      if (this.isHost) {
+        for (const [otherId, otherConn] of this.connections) {
+          if (otherId !== peerId && otherConn && otherConn.open) {
+            otherConn.send(data);
+          }
+        }
+      }
+      return;
+    }
+
     // File transfer data
     if (data.type === 'file-start' || data.type === 'file-chunk' || data.type === 'file-end') {
       if (this.onFileData) {
@@ -841,6 +857,18 @@ export class PeerManager {
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
         conn.send({ type: 'typing', isTyping });
+      }
+    }
+  }
+
+  /**
+   * Send message seen / read receipt
+   */
+  sendSeenReceipt(messageId) {
+    if (!messageId) return;
+    for (const [, conn] of this.connections) {
+      if (conn && conn.open) {
+        conn.send({ type: 'message-seen', messageId });
       }
     }
   }

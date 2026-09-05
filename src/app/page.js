@@ -81,7 +81,7 @@ function HomeContent() {
     setError('');
   };
 
-  const handleCreateRoom = () => {
+  const handleCreateRoom = async () => {
     if (!username.trim()) { setError('Please enter your name'); return; }
     setError('');
     setIsStarting(true);
@@ -92,10 +92,24 @@ function HomeContent() {
     } else {
       sessionStorage.removeItem(`sv_room_pass_${code}`);
     }
+
+    try {
+      await fetch('/api/room-peers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          roomId: code,
+          peerId: `sv_${code}_host_init`,
+          username: username.trim(),
+          isHost: true,
+        }),
+      });
+    } catch (e) {}
+
     router.push(`/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}`);
   };
 
-  const handleJoinRoom = () => {
+  const handleJoinRoom = async () => {
     if (!username.trim()) { setError('Please enter your name'); return; }
     const cleanCode = roomCode.trim().toUpperCase();
     if (!cleanCode || cleanCode.length !== 6 || !/^[A-Z0-9]{6}$/.test(cleanCode)) {
@@ -104,6 +118,23 @@ function HomeContent() {
     }
     setError('');
     setIsStarting(true);
+
+    // Instant check: verify room exists and is active before navigating
+    try {
+      const res = await fetch(`/api/room-peers?roomId=${encodeURIComponent(cleanCode)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const activePeers = Array.isArray(data.peers) ? data.peers : [];
+        if (activePeers.length === 0) {
+          setIsStarting(false);
+          setError('Invalid room code. Room does not exist or host is offline.');
+          return;
+        }
+      }
+    } catch (e) {
+      // Network hiccup fallback
+    }
+
     const code = cleanCode;
     localStorage.setItem('sv_username', username.trim());
     if (roomPassword) {
