@@ -2665,7 +2665,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>Security Protocol</div>
-                <div style={{ fontSize: 11, color: '#10b981' }}>5-Layer AES-256-GCM + ECDH</div>
+                <div style={{ fontSize: 11, color: '#10b981' }}>End-to-End Encrypted</div>
               </div>
               <ShieldCheckIcon size={20} style={{ color: '#10b981' }} />
             </div>

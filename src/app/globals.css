@@ -246,18 +246,63 @@ img, video { max-width: 100%; display: block; }
 .section-subtitle { font-size: 1.1rem; color: var(--text-secondary); max-width: 600px; margin: 0 auto; }
 
 .features-grid {
-  display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; width: 100%;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  width: 100%;
+}
+@media (max-width: 1200px) {
+  .features-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 680px) {
+  .features-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
 }
 .feature-card {
-  background: rgba(20,20,30,0.4); border: 1px solid rgba(255,255,255,0.05); border-radius: 24px;
-  padding: 40px 32px; display: flex; flex-direction: column; transition: all 0.3s ease; position: relative; overflow: hidden;
+  background: rgba(18, 18, 28, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 20px;
+  padding: 32px 26px;
+  display: flex;
+  flex-direction: column;
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  position: relative;
+  overflow: hidden;
 }
-.feature-card:hover { transform: translateY(-10px); background: rgba(30,30,45,0.6); border-color: rgba(99,102,241,0.3); box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
-.feature-icon-wrapper { width: 56px; height: 56px; border-radius: 16px; background: rgba(99,102,241,0.1); display: flex; align-items: center; justify-content: center; color: var(--primary-light); margin-bottom: 24px; }
-.feature-card h3 { font-size: 20px; font-weight: 700; color: var(--text-primary); margin-bottom: 12px; }
-.feature-card p { font-size: 15px; color: var(--text-secondary); line-height: 1.6; }
-
-@media (max-width: 968px) { .features-grid { grid-template-columns: 1fr; } }
+.feature-card:hover {
+  transform: translateY(-6px);
+  background: rgba(26, 26, 42, 0.7);
+  border-color: rgba(99, 102, 241, 0.35);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 24px rgba(99, 102, 241, 0.15);
+}
+.feature-icon-wrapper {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.feature-card h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #f1f5f9;
+  margin-bottom: 10px;
+  line-height: 1.35;
+}
+.feature-card p {
+  font-size: 14px;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
 
 /* Security Section (Darker contrast) */
 .security-section {

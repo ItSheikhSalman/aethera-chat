@@ -10,6 +10,12 @@ import {
   UsersIcon,
   CopyIcon,
   RefreshIcon,
+  PhoneIcon,
+  ClipIcon,
+  MicIcon,
+  ScreenShareIcon,
+  SmileIcon,
+  ShieldCheckIcon,
 } from '@/components/Icons';
 
 export default function Home() {
@@ -181,24 +187,80 @@ function HomeContent() {
       {/* Feature Grid */}
       <section id="features" className="landing-section features-section">
         <div className="section-header">
-          <h2 className="section-title">Built for Speed and Privacy</h2>
-          <p className="section-subtitle">Everything you need in a modern communication platform, without compromising your personal data.</p>
+          <h2 className="section-title">Engineered for Seamless Communication</h2>
+          <p className="section-subtitle">Ultra-fast, direct peer-to-peer tools designed for privacy, crystal-clear collaboration, and high-performance communication.</p>
         </div>
         <div className="features-grid">
+          {/* 1. Video & Conference Calls */}
           <div className="feature-card">
-            <div className="feature-icon-wrapper"><LockIcon size={28} /></div>
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
+              <VideoIcon size={26} />
+            </div>
+            <h3>HD Video &amp; Conference Calls</h3>
+            <p>Crystal-clear 1-on-1 and multi-user group conference calls. Choose live resolutions from 480p up to 4K Ultra HD with dynamic smart grid layouts.</p>
+          </div>
+
+          {/* 2. Crystal-Clear Audio Calls */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
+              <PhoneIcon size={26} />
+            </div>
+            <h3>Crystal-Clear Audio Calls</h3>
+            <p>Low-latency voice calling equipped with active hardware echo cancellation, background noise suppression, and auto gain control for studio clarity.</p>
+          </div>
+
+          {/* 3. Live Screen Sharing */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
+              <ScreenShareIcon size={26} />
+            </div>
+            <h3>Live Screen Sharing</h3>
+            <p>Share your full screen, application windows, or presentations directly with peers during any video or conference call with zero lag.</p>
+          </div>
+
+          {/* 4. Encrypted P2P File Sharing */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
+              <ClipIcon size={26} />
+            </div>
+            <h3>Direct P2P File Sharing</h3>
+            <p>Transfer photos, 4K videos, documents, and zip archives directly between devices. Zero cloud compression and no file size limits.</p>
+          </div>
+
+          {/* 5. Voice Notes & Audio Waveform */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(236, 72, 153, 0.12)', color: '#f472b6' }}>
+              <MicIcon size={26} />
+            </div>
+            <h3>Voice Notes &amp; Waveform Player</h3>
+            <p>Record and send push-to-talk voice messages with real-time waveform visualization, scrub-to-seek, and variable 1x, 1.5x, 2x playback speeds.</p>
+          </div>
+
+          {/* 6. Emoji Reactions & Stickers */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(139, 92, 246, 0.12)', color: '#a78bfa' }}>
+              <SmileIcon size={26} />
+            </div>
+            <h3>Reactions &amp; Animated Stickers</h3>
+            <p>React instantly with emoji quick-actions, rich animated sticker packs, threaded message replies, inline message editing, and deletion.</p>
+          </div>
+
+          {/* 7. End-to-End Encrypted Privacy */}
+          <div className="feature-card">
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
+              <LockIcon size={26} />
+            </div>
             <h3>End-to-End Encrypted</h3>
-            <p>Every message is secured so only you and your peers can read it. Not even we can see your data or decryption keys.</p>
+            <p>All chats, calls, and file transfers are completely end-to-end encrypted. No central servers store your messages, chat logs, or personal data.</p>
           </div>
+
+          {/* 8. Room Access & Host Controls */}
           <div className="feature-card">
-            <div className="feature-icon-wrapper"><UsersIcon size={28} /></div>
-            <h3>Peer-to-Peer Network</h3>
-            <p>No central servers store your data. Your connection is directly established with your peers via advanced WebRTC mesh topology.</p>
-          </div>
-          <div className="feature-card">
-            <div className="feature-icon-wrapper"><VideoIcon size={28} /></div>
-            <h3>Instant & HD Quality</h3>
-            <p>Experience zero-latency messaging, HD animated stickers, and lightning-fast file transfers with no size limits.</p>
+            <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
+              <UsersIcon size={26} />
+            </div>
+            <h3>Room Access &amp; Host Controls</h3>
+            <p>Secure rooms with optional passwords, invite peers with 1-click invite links, view active participants in real-time, and manage members.</p>
           </div>
         </div>
       </section>
@@ -213,15 +275,14 @@ function HomeContent() {
             </div>
           </div>
           <div className="security-content">
-            <h2 className="section-title" style={{ fontSize: '2rem', marginBottom: '24px' }}>Zero-Knowledge Architecture</h2>
+            <h2 className="section-title" style={{ fontSize: '2rem', marginBottom: '24px' }}>Zero-Knowledge Privacy</h2>
             <p className="section-subtitle" style={{ margin: '0', textAlign: 'left', marginBottom: '32px' }}>
-              We believe privacy is a fundamental human right. Aethera is designed from the ground up to ensure that your communication data never touches our servers. 
-              By leveraging advanced cryptography and direct peer-to-peer connections, we guarantee that your conversations remain yours alone.
+              We believe privacy is a fundamental human right. Aethera connects devices directly with full end-to-end encryption so that your communication never touches or gets saved on any central servers.
             </p>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '16px', color: 'var(--text-primary)' }}>
               <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Password Protected Rooms</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Cryptographic Identity Verification</li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Ephemeral Session Data</li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><ShieldCheckIcon size={18} color="var(--success)" /> Direct Peer-to-Peer Encrypted Communication</li>
+              <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Ephemeral Sessions (Zero Server Logs Stored)</li>
             </ul>
           </div>
         </div>
@@ -237,10 +298,10 @@ function HomeContent() {
         </div>
         <div style={{ maxWidth: '800px', margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', textAlign: 'center' }}>
           <p style={{ marginBottom: '24px' }}>
-            Traditional chat applications rely on central servers that process, route, and often store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don't have servers to store them, and we don't hold your encryption keys.
+            Traditional chat applications rely on central servers that process, route, and often store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don't have servers to store them, and we don't hold your keys.
           </p>
           <p>
-            By leveraging advanced WebRTC mesh-networking, Aethera connects your device directly to your peers. We pair this with multi-layered, zero-knowledge cryptographic protocols to ensure that even if a network is compromised, your data remains an unbreakable mathematical vault. Welcome to the new standard of secure communication.
+            By leveraging advanced WebRTC direct peer-to-peer networking, Aethera connects your device directly to your peers with end-to-end encryption. Welcome to the modern standard of secure, private communication.
           </p>
         </div>
       </section>
@@ -266,7 +327,7 @@ function HomeContent() {
             <h4>Resources</h4>
             <ul>
               <li><a href="#">API Documentation</a></li>
-              <li><a href="#">Security Whitepaper</a></li>
+              <li><a href="#">Security Overview</a></li>
               <li><a href="#">Privacy Policy</a></li>
             </ul>
           </div>
@@ -282,7 +343,7 @@ function HomeContent() {
         <div className="footer-bottom">
           <div>&copy; {new Date().getFullYear()} Aethera Chat. All rights reserved.</div>
           <div style={{ display: 'flex', gap: '16px' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} /> AES-GCM Encrypted</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} /> End-to-End Encrypted</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><UsersIcon size={14} /> Decentralized P2P</span>
           </div>
         </div>
