@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { generateRoomCode } from '@/lib/utils';
 import {
-  AetheraLogo,
+  MuvlkLogo,
   LockIcon,
   VideoIcon,
   UsersIcon,
@@ -17,8 +17,10 @@ import {
   SmileIcon,
   ShieldCheckIcon,
   QrCodeIcon,
+  DownloadIcon,
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
+import InstallModal from '@/components/InstallModal';
 
 export default function Home() {
   return (
@@ -45,6 +47,7 @@ function HomeContent() {
   const [error, setError] = useState('');
   const [isStarting, setIsStarting] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
+  const [showInstallModal, setShowInstallModal] = useState(false);
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -184,14 +187,34 @@ function HomeContent() {
       <nav className="top-navbar">
         <div className="nav-brand">
           <div className="logo-icon">
-            <AetheraLogo size={22} />
+            <MuvlkLogo size={22} />
           </div>
-          <span>Aethera</span>
+          <span>Muvlk</span>
         </div>
         <div className="nav-links">
           <a href="#features">Features</a>
           <a href="#security">Security</a>
           <a href="#about">About</a>
+          <button
+            className="nav-download-btn"
+            onClick={() => setShowInstallModal(true)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'rgba(99, 102, 241, 0.12)',
+              border: '1px solid rgba(99, 102, 241, 0.3)',
+              borderRadius: '9999px',
+              padding: '6px 14px',
+              fontSize: '13px',
+              fontWeight: 600,
+              color: '#a5b4fc',
+              cursor: 'pointer',
+              transition: 'all 150ms ease',
+            }}
+          >
+            <DownloadIcon size={14} /> Download App
+          </button>
           <button className="nav-cta" onClick={() => setIsModalOpen(true)}>Launch App</button>
         </div>
       </nav>
@@ -205,7 +228,7 @@ function HomeContent() {
         <h1 className="hero-title">The Most Secure Way to Connect.</h1>
         <p className="hero-subtitle">
           Experience ultra-fast, serverless communication built for the modern web. 
-          Aethera uses Military-Grade End-to-End Encryption to ensure your conversations 
+          Muvlk uses Military-Grade End-to-End Encryption to ensure your conversations 
           stay strictly between you and your peers. No servers, no logs, total privacy.
         </p>
         <div className="hero-cta-group">
@@ -214,6 +237,28 @@ function HomeContent() {
           </button>
           <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
             <UsersIcon size={20} /> Join Existing Room
+          </button>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '20px', color: '#94a3b8', fontSize: '13px' }}>
+          <span>Available on:</span>
+          <span style={{ color: '#f1f5f9', fontWeight: 600 }}>Windows · Mac · Android · iOS</span>
+          <button
+            onClick={() => setShowInstallModal(true)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--primary-light)',
+              cursor: 'pointer',
+              fontSize: '13px',
+              fontWeight: 600,
+              textDecoration: 'underline',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: 0,
+            }}
+          >
+            Download App ➔
           </button>
         </div>
       </section>
@@ -311,7 +356,7 @@ function HomeContent() {
           <div className="security-content">
             <h2 className="section-title" style={{ fontSize: '2rem', marginBottom: '24px' }}>Zero-Knowledge Privacy</h2>
             <p className="section-subtitle" style={{ margin: '0', textAlign: 'left', marginBottom: '32px' }}>
-              We believe privacy is a fundamental human right. Aethera connects devices directly with full end-to-end encryption so that your communication never touches or gets saved on any central servers.
+              We believe privacy is a fundamental human right. Muvlk connects devices directly with full end-to-end encryption so that your communication never touches or gets saved on any central servers.
             </p>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '16px', color: 'var(--text-primary)' }}>
               <li style={{ display: 'flex', alignItems: 'center', gap: '12px' }}><LockIcon size={18} color="var(--success)" /> Password Protected Rooms</li>
@@ -325,17 +370,17 @@ function HomeContent() {
       {/* About Section */}
       <section id="about" className="landing-section" style={{ padding: '120px 6%', background: 'var(--bg-deep)', position: 'relative', zIndex: 1 }}>
         <div className="section-header">
-          <h2 className="section-title">About Aethera</h2>
+          <h2 className="section-title">About Muvlk</h2>
           <p className="section-subtitle" style={{ maxWidth: '800px' }}>
-            Aethera was born out of a critical need for truly private, untraceable communication in an era of mass surveillance and data harvesting.
+            Muvlk was born out of a critical need for truly private, untraceable communication in an era of mass surveillance and data harvesting.
           </p>
         </div>
         <div style={{ maxWidth: '800px', margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', textAlign: 'center' }}>
           <p style={{ marginBottom: '24px' }}>
-            Traditional chat applications rely on central servers that process, route, and often store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don't have servers to store them, and we don't hold your keys.
+            Traditional chat applications rely on central servers that process, route, and often store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don&apos;t have servers to store them, and we don&apos;t hold your keys.
           </p>
           <p>
-            By leveraging advanced WebRTC direct peer-to-peer networking, Aethera connects your device directly to your peers with end-to-end encryption. Welcome to the modern standard of secure, private communication.
+            By leveraging advanced WebRTC direct peer-to-peer networking, Muvlk connects your device directly to your peers with end-to-end encryption. Welcome to the modern standard of secure, private communication.
           </p>
         </div>
       </section>
@@ -345,9 +390,9 @@ function HomeContent() {
         <div className="footer-grid">
           <div className="footer-brand">
             <div className="logo-icon" style={{ width: '40px', height: '40px', background: 'linear-gradient(135deg, var(--primary-glow), rgba(124,58,237,0.15))', border: '1px solid rgba(99,102,241,0.35)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', marginBottom: '16px' }}>
-              <AetheraLogo size={24} />
+              <MuvlkLogo size={24} />
             </div>
-            <p>Aethera is a premium, serverless communication platform designed to provide the highest level of privacy and enterprise-grade security.</p>
+            <p>Muvlk is a premium, serverless communication platform designed to provide the highest level of privacy and enterprise-grade security.</p>
           </div>
           <div className="footer-col">
             <h4>Product</h4>
@@ -375,7 +420,7 @@ function HomeContent() {
           </div>
         </div>
         <div className="footer-bottom">
-          <div>&copy; {new Date().getFullYear()} Aethera Chat. All rights reserved.</div>
+          <div>&copy; {new Date().getFullYear()} Muvlk. All rights reserved.</div>
           <div style={{ display: 'flex', gap: '16px' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} /> End-to-End Encrypted</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><UsersIcon size={14} /> Decentralized P2P</span>
@@ -562,6 +607,12 @@ function HomeContent() {
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         roomId={generatedCode}
+      />
+
+      {/* Install App Modal */}
+      <InstallModal
+        isOpen={showInstallModal}
+        onClose={() => setShowInstallModal(false)}
       />
     </div>
   );

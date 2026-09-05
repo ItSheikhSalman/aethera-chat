@@ -1,18 +1,18 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Aethera | Encrypted P2P Communication',
+  title: 'Muvlk | Encrypted P2P Communication',
   description: 'Fully encrypted peer-to-peer chat with video calls, audio calls, and file sharing. No database, no 3rd party — your conversations stay private.',
-  keywords: 'encrypted chat, P2P, video call, secure messaging, WebRTC, private chat',
+  keywords: 'encrypted chat, P2P, video call, secure messaging, WebRTC, private chat, muvlk',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Aethera',
+    title: 'Muvlk',
   },
-  authors: [{ name: 'Aethera' }],
+  authors: [{ name: 'Muvlk' }],
   openGraph: {
-    title: 'Aethera | Encrypted P2P Communication',
+    title: 'Muvlk | Encrypted P2P Communication',
     description: 'Private, encrypted peer-to-peer chat with video/audio calls and file sharing.',
     type: 'website',
   },

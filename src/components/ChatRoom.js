@@ -24,7 +24,7 @@ import {
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
 import {
-  AetheraLogo,
+  MuvlkLogo,
   LockIcon,
   ChatIcon,
   VideoIcon,
@@ -1586,10 +1586,10 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           <div className="sidebar-brand-header">
             <div className="brand-logo-wrap" onClick={() => router.push('/')}>
               <div className="brand-logo-icon">
-                <AetheraLogo size={20} />
+                <MuvlkLogo size={20} />
               </div>
               {!isSidebarCollapsed && (
-                <span className="brand-logo-title">Aethera</span>
+                <span className="brand-logo-title">Muvlk</span>
               )}
             </div>
             <button
