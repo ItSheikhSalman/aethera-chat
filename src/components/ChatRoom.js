@@ -551,8 +551,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           if (!localStreamRef.current) {
             setCallState(callType);
             const rawStream = await getUserMediaSafe({
-              video: callType === 'video' ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-              audio: true,
+              video: callType === 'video' ? {
+                facingMode: 'user',
+                width: { min: 640, ideal: 1280, max: 1920 },
+                height: { min: 360, ideal: 720, max: 1080 },
+                frameRate: { ideal: 30, max: 30 },
+              } : false,
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
             });
             rawStreamRef.current = rawStream;
             const hasVideo = rawStream.getVideoTracks().length > 0;
@@ -996,8 +1001,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     try {
       setCallState(type);
       const rawStream = await getUserMediaSafe({
-        video: type === 'video' ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-        audio: true,
+        video: type === 'video' ? {
+          facingMode: 'user',
+          width: { min: 640, ideal: 1280, max: 1920 },
+          height: { min: 360, ideal: 720, max: 1080 },
+          frameRate: { ideal: 30, max: 30 },
+        } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       rawStreamRef.current = rawStream;
       const hasVideo = rawStream.getVideoTracks().length > 0;
@@ -1033,8 +1043,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     try {
       setCallState(incomingCall.type);
       const rawStream = await getUserMediaSafe({
-        video: incomingCall.type === 'video' ? { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } : false,
-        audio: true,
+        video: incomingCall.type === 'video' ? {
+          facingMode: 'user',
+          width: { min: 640, ideal: 1280, max: 1920 },
+          height: { min: 360, ideal: 720, max: 1080 },
+          frameRate: { ideal: 30, max: 30 },
+        } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       rawStreamRef.current = rawStream;
       const hasVideo = rawStream.getVideoTracks().length > 0;

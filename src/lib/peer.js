@@ -780,8 +780,13 @@ export class PeerManager {
   async startCall(peerId, videoEnabled = true) {
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
-        video: videoEnabled,
-        audio: true,
+        video: videoEnabled ? {
+          facingMode: 'user',
+          width: { min: 640, ideal: 1280, max: 1920 },
+          height: { min: 360, ideal: 720, max: 1080 },
+          frameRate: { ideal: 30, max: 30 },
+        } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
 
       const call = this.peer.call(peerId, this.localStream);
@@ -813,8 +818,13 @@ export class PeerManager {
   async answerCall(call, videoEnabled = true) {
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
-        video: videoEnabled,
-        audio: true,
+        video: videoEnabled ? {
+          facingMode: 'user',
+          width: { min: 640, ideal: 1280, max: 1920 },
+          height: { min: 360, ideal: 720, max: 1080 },
+          frameRate: { ideal: 30, max: 30 },
+        } : false,
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
 
       call.answer(this.localStream);

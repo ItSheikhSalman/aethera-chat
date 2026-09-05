@@ -1740,15 +1740,16 @@ img, video { max-width: 100%; display: block; }
   overflow: hidden;
 }
 .zoom-header {
-  height: 60px;
-  padding: 0 24px;
+  height: 56px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: rgba(10, 10, 18, 0.75);
+  background: rgba(10, 10, 18, 0.85);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   z-index: 20;
+  flex-shrink: 0;
 }
 .zoom-body {
   flex: 1;
@@ -1756,29 +1757,48 @@ img, video { max-width: 100%; display: block; }
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 16px;
+  padding: 12px;
+  gap: 10px;
+  min-height: 0;
 }
 .zoom-grid {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
   height: 100%;
-  align-items: center;
-  justify-content: center;
+  min-height: 0;
+  animation: fadeIn 0.3s ease;
 }
+/* Dynamic grid layouts */
 .zoom-grid-2 {
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: 1fr;
 }
 .zoom-grid-3 {
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: 1fr;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+}
+.zoom-grid-3 > :last-child {
+  grid-column: 1 / -1;
+  max-height: 50%;
+  justify-self: center;
+  width: 50%;
 }
 .zoom-grid-4 {
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
 }
-.zoom-grid-5, .zoom-grid-6 {
+.zoom-grid-5 {
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+}
+.zoom-grid-5 > :nth-child(4) {
+  grid-column: 1 / 2;
+}
+.zoom-grid-5 > :nth-child(5) {
+  grid-column: 2 / 4;
+}
+.zoom-grid-6 {
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(2, 1fr);
 }
@@ -1786,26 +1806,36 @@ img, video { max-width: 100%; display: block; }
   position: relative;
   width: 100%;
   height: 100%;
-  max-height: 100%;
-  background: #0f1019;
-  border-radius: 16px;
+  min-height: 0;
+  background: linear-gradient(135deg, #0f1019, #12141f);
+  border-radius: 14px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: border-color 200ms ease, box-shadow 200ms ease;
+  transition: border-color 250ms ease, box-shadow 250ms ease;
+  animation: tileEnter 0.35s ease;
+}
+@keyframes tileEnter {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
 }
 .zoom-tile.speaking {
   border-color: #10b981;
-  box-shadow: 0 0 0 2px #10b981, 0 0 20px rgba(16, 185, 129, 0.3);
+  box-shadow: 0 0 0 2px #10b981, 0 0 24px rgba(16, 185, 129, 0.25);
+}
+.zoom-tile video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .zoom-tile-name {
   position: absolute;
-  bottom: 12px;
-  left: 14px;
-  background: rgba(0, 0, 0, 0.65);
+  bottom: 10px;
+  left: 10px;
+  background: rgba(0, 0, 0, 0.7);
   backdrop-filter: blur(8px);
   padding: 4px 10px;
   border-radius: 8px;
@@ -1818,8 +1848,8 @@ img, video { max-width: 100%; display: block; }
 }
 .zoom-tile-status {
   position: absolute;
-  top: 12px;
-  right: 14px;
+  top: 10px;
+  right: 10px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1846,29 +1876,59 @@ img, video { max-width: 100%; display: block; }
   flex: 1;
   position: relative;
   width: 100%;
-  height: calc(100% - 130px);
-  border-radius: 16px;
+  min-height: 0;
+  border-radius: 14px;
   overflow: hidden;
   background: #0c0d16;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.06);
+}
+.zoom-spotlight-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .zoom-filmstrip {
-  height: 120px;
+  height: 110px;
   display: flex;
-  gap: 10px;
+  gap: 8px;
   overflow-x: auto;
-  padding: 8px 0;
+  padding: 6px 0;
   align-items: center;
+  flex-shrink: 0;
 }
 .zoom-filmstrip-item {
-  width: 160px;
+  width: 150px;
   height: 100%;
   flex-shrink: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   overflow: hidden;
   position: relative;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 2px solid rgba(255, 255, 255, 0.08);
   cursor: pointer;
+  transition: border-color 150ms ease;
+}
+.zoom-filmstrip-item:hover {
+  border-color: rgba(99, 102, 241, 0.5);
+}
+
+/* Mobile zoom adjustments */
+@media (max-width: 768px) {
+  .zoom-header { height: 48px; padding: 0 12px; }
+  .zoom-header .btn { padding: 4px 8px !important; font-size: 11px !important; }
+  .zoom-body { padding: 6px; gap: 6px; }
+  .zoom-grid { gap: 4px; }
+  .zoom-grid-2 { grid-template-columns: 1fr; grid-template-rows: repeat(2, 1fr); }
+  .zoom-grid-3 { grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); }
+  .zoom-grid-3 > :last-child { grid-column: auto; width: 100%; max-height: none; }
+  .zoom-grid-4 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+  .zoom-grid-5, .zoom-grid-6 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(3, 1fr); }
+  .zoom-grid-5 > :nth-child(4), .zoom-grid-5 > :nth-child(5) { grid-column: auto; }
+  .zoom-tile { border-radius: 10px; border-width: 1px; }
+  .zoom-tile-name { font-size: 10px; padding: 3px 7px; bottom: 6px; left: 6px; }
+  .zoom-tile-status { top: 6px; right: 6px; }
+  .zoom-filmstrip { height: 80px; }
+  .zoom-filmstrip-item { width: 110px; border-radius: 8px; }
+  .zoom-spotlight-stage { border-radius: 10px; }
 }
 
 /* Bottom Control Bar */
