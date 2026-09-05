@@ -344,12 +344,12 @@ img, video { max-width: 100%; display: block; }
 
 /* Message Bubbles with Tails */
 .message-wrapper {
-  display: flex; gap: 10px; max-width: 72%; animation: messageSlideIn 250ms var(--ease-spring) both; position: relative;
+  display: flex; flex-direction: column; gap: 4px; max-width: 72%; animation: messageSlideIn 250ms var(--ease-spring) both; position: relative;
 }
 @keyframes messageSlideIn { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
-.message-wrapper.sent { align-self: flex-end; flex-direction: row-reverse; }
-.message-wrapper.received { align-self: flex-start; }
+.message-wrapper.sent { align-self: flex-end; align-items: flex-end; }
+.message-wrapper.received { align-self: flex-start; align-items: flex-start; }
 
 .message-bubble { padding: 10px 14px; border-radius: 18px; position: relative; word-wrap: break-word; overflow-wrap: break-word; transition: box-shadow var(--transition-fast); }
 
