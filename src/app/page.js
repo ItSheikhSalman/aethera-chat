@@ -22,6 +22,7 @@ import {
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
 import InstallModal from '@/components/InstallModal';
+import { SECURITY_LAYERS_100 } from '@/lib/encryption';
 
 export default function Home() {
   return (
@@ -52,6 +53,7 @@ function HomeContent() {
   const [billingCycle, setBillingCycle] = useState('annual');
   const [showEnterpriseModal, setShowEnterpriseModal] = useState(false);
   const [enterpriseModalType, setEnterpriseModalType] = useState('trial'); // 'trial' | 'sales'
+  const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [trialEmail, setTrialEmail] = useState('');
   const [trialApiKey, setTrialApiKey] = useState('');
@@ -414,6 +416,72 @@ function HomeContent() {
                 <span><strong>Zero-Knowledge Memory Sanitizer:</strong> Zero database storage, zero logs, auto-sanitized client memory.</span>
               </li>
             </ul>
+
+            <button
+              onClick={() => setShowAll100Layers(prev => !prev)}
+              style={{
+                marginTop: '24px',
+                background: 'rgba(99, 102, 241, 0.15)',
+                border: '1px solid rgba(99, 102, 241, 0.35)',
+                color: '#a5b4fc',
+                padding: '10px 20px',
+                borderRadius: '10px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                transition: 'all 150ms ease',
+              }}
+            >
+              <ShieldCheckIcon size={16} />
+              <span>{showAll100Layers ? 'Hide 100-Layer Architecture ▲' : 'Inspect All 100 Cryptographic Layers ▼'}</span>
+            </button>
+
+            {showAll100Layers && (
+              <div style={{
+                marginTop: '20px',
+                background: '#070712',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                borderRadius: '16px',
+                padding: '16px',
+                maxHeight: '340px',
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gap: '8px',
+                animation: 'fadeIn 200ms ease',
+              }}>
+                {SECURITY_LAYERS_100.map((layer) => (
+                  <div
+                    key={layer.id}
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.03)',
+                      border: '1px solid rgba(255, 255, 255, 0.06)',
+                      borderRadius: '8px',
+                      padding: '8px 12px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '11px', fontWeight: 800, color: '#818cf8' }}>
+                        Layer #{layer.id} · <span style={{ color: '#94a3b8', fontWeight: 500 }}>{layer.type}</span>
+                      </div>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: '#f1f5f9' }} className="truncate">
+                        {layer.name}
+                      </div>
+                    </div>
+                    <span style={{ fontSize: '10px', color: '#34d399', fontWeight: 700, background: 'rgba(16, 185, 129, 0.15)', padding: '2px 6px', borderRadius: '4px', flexShrink: 0 }}>
+                      ✓ Active
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </section>

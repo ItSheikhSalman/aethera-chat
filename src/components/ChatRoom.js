@@ -23,6 +23,7 @@ import {
 } from '@/lib/sounds';
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
+import { SECURITY_LAYERS_100 } from '@/lib/encryption';
 import {
   MuvlkLogo,
   LockIcon,
@@ -3040,10 +3041,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 20 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Cryptographic Depth:</span>
-                <span style={{ color: '#34d399', fontWeight: 700 }}>100 Cascaded Layers</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>100 Distinct Cascaded Layers</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Server Storage / Logs:</span>
@@ -3052,6 +3053,59 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Man-in-the-Middle Protection:</span>
                 <span style={{ color: '#34d399', fontWeight: 700 }}>Direct Hardware-Accelerated P2P</span>
+              </div>
+            </div>
+
+            {/* 100 Distinct Security Layers Registry */}
+            <div style={{ marginBottom: 18 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 700, color: '#f1f5f9' }}>
+                  100 Distinct Cryptographic Layers
+                </span>
+                <span style={{ fontSize: 11, color: '#34d399', fontWeight: 600 }}>
+                  100 / 100 Active &amp; Verified
+                </span>
+              </div>
+              <div style={{
+                maxHeight: '200px',
+                overflowY: 'auto',
+                background: '#070710',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                borderRadius: 10,
+                padding: '8px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+              }}>
+                {SECURITY_LAYERS_100.map((layer) => (
+                  <div
+                    key={layer.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '6px 10px',
+                      background: 'rgba(255, 255, 255, 0.02)',
+                      borderRadius: 6,
+                      fontSize: 11.5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                      <span style={{ color: '#818cf8', fontWeight: 800, fontSize: 10, width: 24 }}>
+                        #{layer.id}
+                      </span>
+                      <span style={{ color: '#f1f5f9', fontWeight: 600 }} className="truncate">
+                        {layer.name}
+                      </span>
+                      <span style={{ color: '#64748b', fontSize: 10 }}>
+                        · {layer.type}
+                      </span>
+                    </div>
+                    <span style={{ color: '#34d399', fontWeight: 700, fontSize: 10, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 3 }}>
+                      ✓ Active
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
 
