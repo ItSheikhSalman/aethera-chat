@@ -99,6 +99,7 @@ export class PeerManager {
     this.onRemoteCameraOff = null;
     this.onCallStateUpdate = null;
     this.onMessageSeen = null;
+    this.onScreenShareEnded = null;
 
     // Tracking
     this.hostPeerId = null;       // Actual host peer ID (may differ after host refresh)
@@ -1068,6 +1069,9 @@ export class PeerManager {
       // When screen share ends (user clicks "Stop sharing")
       screenTrack.onended = () => {
         this.stopScreenShare();
+        if (this.onScreenShareEnded) {
+          this.onScreenShareEnded();
+        }
       };
 
       return this.screenStream;

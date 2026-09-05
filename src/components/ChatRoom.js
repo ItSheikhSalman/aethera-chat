@@ -607,6 +607,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           fileReady: true,
           timestamp: Date.now(),
           received: true,
+          isMe: false,
         }];
       });
     };
@@ -667,11 +668,18 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       setRemoteStreams(prev => {
         const remaining = prev.filter(s => s.peerId !== peerId);
         if (remaining.length === 0) {
-          addToast('Call ended.', 'info');
-          handleCallEnd();
+          setTimeout(() => {
+            addToast('Call ended.', 'info');
+            handleCallEnd();
+          }, 0);
         }
         return remaining;
       });
+    };
+
+    peer.onScreenShareEnded = () => {
+      setIsScreenSharing(false);
+      peerRef.current?.broadcastCallState({ isMuted, isCameraOff, isScreenSharing: false });
     };
 
     peer.onCallEndedByHost = () => {
@@ -738,7 +746,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       setConnectionStatus('error');
     });
 
-    return () => peer.destroy();
+    return () => {
+      if (rawStreamRef.current) {
+        rawStreamRef.current.getTracks().forEach(track => track.stop());
+        rawStreamRef.current = null;
+      }
+      peer.destroy();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, username, isHost, optPrivate, optPassword, optApproval]);
 
@@ -1017,6 +1031,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (files.length === 0) return;
     setSelectedFiles(prev => [...prev, ...files]);
     setFilePreviewUrls(prev => [...prev, ...files.map(f => URL.createObjectURL(f))]);
+    if (e.target) e.target.value = '';
   };
 
   const removeSelectedFile = (index) => {

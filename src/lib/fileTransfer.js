@@ -28,10 +28,8 @@ export async function sendFileToPeers(connections, peerPublicKeys, myUsername, f
   const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
 
   const targetConnections = [];
-  for (const [pid, conn] of connections) {
+  for (const [, conn] of connections) {
     if (!conn || !conn.open) continue;
-    const pInfo = peerPublicKeys?.get(pid);
-    if (pInfo?.username === myUsername) continue;
     targetConnections.push(conn);
   }
 
