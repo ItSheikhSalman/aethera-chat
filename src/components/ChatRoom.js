@@ -2024,132 +2024,134 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Floating Rounded Input Pill */}
-          <div className="floating-input-wrap">
-            {showEmoji && (
-              <div
-                className="emoji-picker-floating-wrap"
-                onClick={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-              >
-                <EmojiPicker
-                  onSelect={(emoji) => {
-                    setInputText(prev => prev + emoji);
-                  }}
-                  onSelectSticker={(sticker) => {
-                    sendSticker(sticker);
-                  }}
-                  onClose={() => setShowEmoji(false)}
-                />
-              </div>
-            )}
-
-            {replyTo && (
-              <div className="reply-bar">
-                <div className="reply-info">
-                  Replying to <strong>{replyTo.sender}</strong>: {replyTo.text?.slice(0, 50)}
-                </div>
-                <button className="close-reply" onClick={() => setReplyTo(null)}><CloseIcon size={14} /></button>
-              </div>
-            )}
-
-            {selectedFiles.length > 0 && (
-              <div className="file-preview-bar">
-                {selectedFiles.map((file, i) => (
-                  <div key={i} className="file-preview-item">
-                    {file.type.startsWith('image/') ? (
-                      <img src={filePreviewUrls[i]} alt={file.name} />
-                    ) : (
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'var(--bg-glass)' }}>
-                        <RenderFileIcon mimeType={file.type} size={20} />
-                      </div>
-                    )}
-                    <button className="remove-file" onClick={() => removeSelectedFile(i)}><CloseIcon size={10} /></button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Message Editing Banner */}
-            {editingMsgId && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 14px', background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '8px', margin: '0 0 6px 0', fontSize: '12px', color: '#a5b4fc' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <EditIcon size={14} /> Editing message...
-                </span>
-                <button
-                  style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px' }}
-                  onClick={cancelEdit}
-                  title="Cancel edit"
+          {/* Floating Rounded Input Pill (Hidden during active calls) */}
+          {!callState && (
+            <div className="floating-input-wrap">
+              {showEmoji && (
+                <div
+                  className="emoji-picker-floating-wrap"
+                  onClick={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
                 >
-                  <CloseIcon size={14} />
-                </button>
-              </div>
-            )}
+                  <EmojiPicker
+                    onSelect={(emoji) => {
+                      setInputText(prev => prev + emoji);
+                    }}
+                    onSelectSticker={(sticker) => {
+                      sendSticker(sticker);
+                    }}
+                    onClose={() => setShowEmoji(false)}
+                  />
+                </div>
+              )}
 
-            {isRecording ? (
-              <div className="recording-container">
-                <span className="rec-status-dot" />
-                <span className="recording-timer">Recording: {formatDuration(recordingTime)}</span>
-                <div className="recording-actions">
-                  <button className="btn btn-secondary btn-sm" onClick={cancelRecording}>Cancel</button>
-                  <button className="btn btn-primary btn-sm" onClick={stopRecording}>
-                    <StopIcon size={12} /> Send
+              {replyTo && (
+                <div className="reply-bar">
+                  <div className="reply-info">
+                    Replying to <strong>{replyTo.sender}</strong>: {replyTo.text?.slice(0, 50)}
+                  </div>
+                  <button className="close-reply" onClick={() => setReplyTo(null)}><CloseIcon size={14} /></button>
+                </div>
+              )}
+
+              {selectedFiles.length > 0 && (
+                <div className="file-preview-bar">
+                  {selectedFiles.map((file, i) => (
+                    <div key={i} className="file-preview-item">
+                      {file.type.startsWith('image/') ? (
+                        <img src={filePreviewUrls[i]} alt={file.name} />
+                      ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', background: 'var(--bg-glass)' }}>
+                          <RenderFileIcon mimeType={file.type} size={20} />
+                        </div>
+                      )}
+                      <button className="remove-file" onClick={() => removeSelectedFile(i)}><CloseIcon size={10} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Message Editing Banner */}
+              {editingMsgId && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 14px', background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '8px', margin: '0 0 6px 0', fontSize: '12px', color: '#a5b4fc' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <EditIcon size={14} /> Editing message...
+                  </span>
+                  <button
+                    style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: '2px' }}
+                    onClick={cancelEdit}
+                    title="Cancel edit"
+                  >
+                    <CloseIcon size={14} />
                   </button>
                 </div>
-              </div>
-            ) : (
-              <div className="floating-input-pill" style={{ position: 'relative' }}>
-                <button
-                  className="floating-action-icon-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="Attach"
-                >
-                  <PlusIcon size={17} />
-                </button>
-                <button
-                  className="floating-action-icon-btn"
-                  onClick={() => setShowEmoji(!showEmoji)}
-                  title="Emoji"
-                >
-                  <SmileIcon size={19} />
-                </button>
-                <button
-                  className="floating-action-icon-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                  title="File Attachment"
-                >
-                  <PaperclipIcon size={18} />
-                </button>
-                <button
-                  className="floating-action-icon-btn"
-                  onClick={startRecording}
-                  title="Voice Note"
-                >
-                  <MicIcon size={18} />
-                </button>
+              )}
 
-                <input
-                  type="text"
-                  className="floating-input-field"
-                  value={inputText}
-                  onChange={handleInputChange}
-                  onKeyDown={handleKeyDown}
-                  placeholder={isConnected ? "Type a message..." : "Type a message..."}
-                />
+              {isRecording ? (
+                <div className="recording-container">
+                  <span className="rec-status-dot" />
+                  <span className="recording-timer">Recording: {formatDuration(recordingTime)}</span>
+                  <div className="recording-actions">
+                    <button className="btn btn-secondary btn-sm" onClick={cancelRecording}>Cancel</button>
+                    <button className="btn btn-primary btn-sm" onClick={stopRecording}>
+                      <StopIcon size={12} /> Send
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="floating-input-pill" style={{ position: 'relative' }}>
+                  <button
+                    className="floating-action-icon-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Attach"
+                  >
+                    <PlusIcon size={17} />
+                  </button>
+                  <button
+                    className="floating-action-icon-btn"
+                    onClick={() => setShowEmoji(!showEmoji)}
+                    title="Emoji"
+                  >
+                    <SmileIcon size={19} />
+                  </button>
+                  <button
+                    className="floating-action-icon-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="File Attachment"
+                  >
+                    <PaperclipIcon size={18} />
+                  </button>
+                  <button
+                    className="floating-action-icon-btn"
+                    onClick={startRecording}
+                    title="Voice Note"
+                  >
+                    <MicIcon size={18} />
+                  </button>
 
-                <button
-                  className="floating-send-btn"
-                  onClick={sendMessage}
-                  disabled={!inputText.trim() && selectedFiles.length === 0}
-                  title="Send"
-                >
-                  <SendIcon size={16} />
-                </button>
-              </div>
-            )}
+                  <input
+                    type="text"
+                    className="floating-input-field"
+                    value={inputText}
+                    onChange={handleInputChange}
+                    onKeyDown={handleKeyDown}
+                    placeholder={isConnected ? "Type a message..." : "Type a message..."}
+                  />
 
-            <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip" style={{ display: 'none' }} onChange={handleFileSelect} />
-          </div>
+                  <button
+                    className="floating-send-btn"
+                    onClick={sendMessage}
+                    disabled={!inputText.trim() && selectedFiles.length === 0}
+                    title="Send"
+                  >
+                    <SendIcon size={16} />
+                  </button>
+                </div>
+              )}
+
+              <input ref={fileInputRef} type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.txt,.zip" style={{ display: 'none' }} onChange={handleFileSelect} />
+            </div>
+          )}
         </main>
       </div>
 
@@ -2401,7 +2403,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           </div>
         ) : (
           /* 1-on-1 PiP Layout (Preserved Exactly as User Requested) */
-          <div className="call-overlay video-call-mode" style={{ position: 'fixed', inset: 0, zIndex: 500, background: '#050508', display: 'flex', flexDirection: 'column' }}>
+          <div className="call-overlay video-call-mode" style={{ position: 'fixed', inset: 0, zIndex: 9999, background: '#050508', display: 'flex', flexDirection: 'column' }}>
             {/* Top Header Bar */}
             <div style={{ position: 'absolute', top: 20, left: 20, right: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 40, pointerEvents: 'none' }}>
               <div className="call-status" style={{ pointerEvents: 'auto' }}>
