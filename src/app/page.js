@@ -47,13 +47,18 @@ function HomeContent() {
   useEffect(() => {
     const urlAction = searchParams.get('action');
     const urlRoom = searchParams.get('room');
+    const urlError = searchParams.get('error');
     const savedName = typeof localStorage !== 'undefined' ? localStorage.getItem('sv_username') : '';
     if (savedName && !username) setUsername(savedName);
 
-    if (urlAction === 'join' || urlRoom) {
+    if (urlAction === 'join' || urlRoom || urlError) {
       setAction('join');
+      setIsModalOpen(true);
       if (urlRoom && urlRoom.length === 6) {
         setRoomCode(urlRoom.toUpperCase());
+      }
+      if (urlError === 'invalid_room') {
+        setError('Invalid room code. Room does not exist or host is offline.');
       }
     } else {
       setAction('create');
@@ -86,10 +91,14 @@ function HomeContent() {
 
   const handleJoinRoom = () => {
     if (!username.trim()) { setError('Please enter your name'); return; }
-    if (!roomCode.trim() || roomCode.trim().length < 6) { setError('Please enter a 6-character room code'); return; }
+    const cleanCode = roomCode.trim().toUpperCase();
+    if (!cleanCode || cleanCode.length !== 6 || !/^[A-Z0-9]{6}$/.test(cleanCode)) {
+      setError('Invalid room code. Please enter a valid 6-character room code.');
+      return;
+    }
     setError('');
     setIsStarting(true);
-    const code = roomCode.trim().toUpperCase();
+    const code = cleanCode;
     localStorage.setItem('sv_username', username.trim());
     if (roomPassword) {
       sessionStorage.setItem(`sv_room_pass_${code}`, roomPassword);
@@ -370,21 +379,47 @@ function HomeContent() {
               </>
             ) : (
               <>
-                <div className="input-group" style={{ marginBottom: '24px' }}>
+                <div className="input-group" style={{ marginBottom: (error && action === 'join') ? '12px' : '24px' }}>
                   <label htmlFor="room-code-input">Room Code</label>
                   <input
                     id="room-code-input"
                     type="text"
-                    className="input-field"
+                    className={`input-field ${(error && action === 'join') ? 'input-error' : ''}`}
                     placeholder="Enter 6-digit code"
                     value={roomCode}
                     onChange={handleRoomCodeChange}
                     onKeyDown={handleKeyDown}
                     maxLength={6}
                     autoFocus={!roomCode}
-                    style={{ textAlign: 'center', fontSize: '24px', letterSpacing: '8px', fontWeight: 800, fontFamily: 'var(--font-mono)' }}
+                    style={{
+                      textAlign: 'center',
+                      fontSize: '24px',
+                      letterSpacing: '8px',
+                      fontWeight: 800,
+                      fontFamily: 'var(--font-mono)',
+                      borderColor: (error && action === 'join') ? '#ef4444' : undefined,
+                      boxShadow: (error && action === 'join') ? '0 0 14px rgba(239, 68, 68, 0.35)' : undefined,
+                    }}
                     autoComplete="off"
                   />
+                  {error && action === 'join' && (
+                    <div style={{
+                      color: '#ef4444',
+                      fontSize: '13px',
+                      marginTop: '8px',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                      background: 'rgba(239, 68, 68, 0.1)',
+                      padding: '6px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(239, 68, 68, 0.25)',
+                    }}>
+                      <span>⚠️</span> {error}
+                    </div>
+                  )}
                 </div>
 
                 <div className="input-group" style={{ marginBottom: '32px' }}>
@@ -404,7 +439,7 @@ function HomeContent() {
                   className="btn btn-primary btn-lg"
                   style={{ width: '100%' }}
                   onClick={handleJoinRoom}
-                  disabled={isStarting || roomCode.length < 6}
+                  disabled={isStarting}
                 >
                   {isStarting ? (
                     <><div className="spinner spinner-sm" /> Connecting...</>
@@ -415,7 +450,7 @@ function HomeContent() {
               </>
             )}
 
-            {error && (
+            {error && (action === 'create' || !error.toLowerCase().includes('room')) && (
               <p style={{ color: 'var(--danger)', fontSize: '13px', marginTop: '16px', textAlign: 'center', fontWeight: 600 }}>
                 {error}
               </p>

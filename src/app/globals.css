@@ -520,7 +520,6 @@ img, video { max-width: 100%; display: block; }
 /* Message Action Sheet (Click 3-dots - 2 Lines Clean Layout) */
 .message-action-sheet {
   position: absolute;
-  bottom: calc(100% + 8px);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -532,15 +531,28 @@ img, video { max-width: 100%; display: block; }
   padding: 8px 12px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 28px rgba(99, 102, 241, 0.25);
   z-index: 50;
-  animation: actionSheetPop 180ms var(--ease-spring);
   min-width: 250px;
   max-width: 320px;
+}
+.message-action-sheet.open-up,
+.message-action-sheet:not(.open-down) {
+  bottom: calc(100% + 8px);
+  animation: actionSheetPop 180ms var(--ease-spring);
+}
+.message-action-sheet.open-down {
+  top: calc(100% + 8px);
+  bottom: auto;
+  animation: actionSheetPopDown 180ms var(--ease-spring);
 }
 .message-wrapper.sent .message-action-sheet { right: 0; }
 .message-wrapper.received .message-action-sheet { left: 36px; }
 
 @keyframes actionSheetPop {
   from { opacity: 0; transform: scale(0.85) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes actionSheetPopDown {
+  from { opacity: 0; transform: scale(0.85) translateY(-8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
@@ -1322,6 +1334,19 @@ img, video { max-width: 100%; display: block; }
   background: rgba(255, 255, 255, 0.08);
   color: #f8fafc;
   border-color: rgba(255, 255, 255, 0.15);
+}
+
+/* Ensure sidebar never collapses or closes on desktop */
+@media (min-width: 769px) {
+  .sidebar-collapse-btn,
+  .mobile-only {
+    display: none !important;
+  }
+  .chat-sidebar {
+    width: 290px !important;
+    transform: none !important;
+    display: flex !important;
+  }
 }
 
 /* Room Section Box */
@@ -2484,12 +2509,19 @@ img, video { max-width: 100%; display: block; }
   }
 
   .message-action-sheet {
-    bottom: calc(100% + 6px) !important;
-    top: auto !important;
     padding: 8px 10px !important;
     gap: 6px !important;
     min-width: 210px !important;
     max-width: calc(100vw - 32px) !important;
+  }
+  .message-action-sheet.open-up,
+  .message-action-sheet:not(.open-down) {
+    bottom: calc(100% + 6px) !important;
+    top: auto !important;
+  }
+  .message-action-sheet.open-down {
+    top: calc(100% + 6px) !important;
+    bottom: auto !important;
   }
 
   .action-sheet-reactions button {

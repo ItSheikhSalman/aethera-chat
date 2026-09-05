@@ -293,6 +293,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [peerMediaStates, setPeerMediaStates] = useState({});
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [currentDisplayName, setCurrentDisplayName] = useState(username || 'User');
+  const [menuDirection, setMenuDirection] = useState('up');
+  const [invalidRoomError, setInvalidRoomError] = useState(false);
 
   // Call state
   const [callState, setCallState] = useState(null);
@@ -328,7 +330,12 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSwapped, setIsSwapped] = useState(false); // PiP view swap
   const rawStreamRef = useRef(null);
-  const [videoQuality, setVideoQuality] = useState('auto');
+  const [videoQuality, setVideoQuality] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('sv_video_quality') || 'auto';
+    }
+    return 'auto';
+  });
   const [showQualityPicker, setShowQualityPicker] = useState(false);
 
   const VIDEO_QUALITY_PRESETS = {
@@ -341,6 +348,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
   const changeVideoQuality = async (quality) => {
     setVideoQuality(quality);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('sv_video_quality', quality);
+    }
     setShowQualityPicker(false);
     const preset = VIDEO_QUALITY_PRESETS[quality];
     if (!preset) return;
@@ -462,8 +472,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       console.error('Peer error:', err);
       if (err.type === 'peer-unavailable') {
         setConnectionStatus('error');
-        addToast('Room not found. The host may not be online.', 'error');
-        addSystemMessage('Could not connect. Make sure the host is online.');
+        setInvalidRoomError(true);
+        addToast('Invalid Room Code: Host is offline or room does not exist.', 'error');
+        addSystemMessage('Could not connect: Invalid room code or host is offline.');
       }
     };
 
@@ -1032,12 +1043,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     if (!peerList?.length) { addToast('No one else is in the room', 'warning'); return; }
     try {
       setCallState(type);
+      const preset = VIDEO_QUALITY_PRESETS[videoQuality] || VIDEO_QUALITY_PRESETS.auto;
       const rawStream = await getUserMediaSafe({
         video: type === 'video' ? {
           facingMode: 'user',
-          width: { min: 640, ideal: 1280, max: 1920 },
-          height: { min: 360, ideal: 720, max: 1080 },
-          frameRate: { ideal: 30, max: 30 },
+          width: preset.width,
+          height: preset.height,
+          frameRate: preset.frameRate,
         } : false,
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
@@ -1295,7 +1307,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
 
         {/* Message Action Sheet (2 Lines: Emojis on top, Actions below - Only on Click/Press) */}
         {activeMenuMsgId === msg.id && (
-          <div className="message-action-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className={`message-action-sheet ${menuDirection === 'down' ? 'open-down' : 'open-up'}`} onClick={(e) => e.stopPropagation()}>
             <div className="action-sheet-reactions">
               {['👍', '❤️', '😂', '🔥', '👏', '🚀'].map(emoji => (
                 <button
@@ -1371,7 +1383,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
           onClick={(e) => handleMessageTap(msg, e)}
           onDoubleClick={(e) => {
             e.stopPropagation();
-            setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
+            if (activeMenuMsgId === msg.id) {
+              setActiveMenuMsgId(null);
+            } else {
+              const rect = e.currentTarget.getBoundingClientRect();
+              setMenuDirection(rect.top < 220 ? 'down' : 'up');
+              setActiveMenuMsgId(msg.id);
+            }
           }}
         >
           {/* Header Row: Sender Name + 3-Dots Button */}
@@ -1385,7 +1403,13 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               className="msg-dots-btn"
               onClick={(e) => {
                 e.stopPropagation();
-                setActiveMenuMsgId(prev => prev === msg.id ? null : msg.id);
+                if (activeMenuMsgId === msg.id) {
+                  setActiveMenuMsgId(null);
+                } else {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  setMenuDirection(rect.top < 220 ? 'down' : 'up');
+                  setActiveMenuMsgId(msg.id);
+                }
               }}
               title="Message options"
               style={{
@@ -1500,17 +1524,15 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               )}
             </div>
             <button
-              className="sidebar-collapse-btn"
+              className="sidebar-collapse-btn mobile-only"
               onClick={() => {
                 if (typeof window !== 'undefined' && window.innerWidth <= 768) {
                   setShowSidebar(false);
-                } else {
-                  setIsSidebarCollapsed(prev => !prev);
                 }
               }}
-              title={isSidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              title="Close sidebar"
             >
-              {isSidebarCollapsed ? <ChevronRightIcon size={18} /> : <ChevronLeftIcon size={18} />}
+              <CloseIcon size={18} />
             </button>
           </div>
 
@@ -1670,7 +1692,11 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                   )}
                 </h2>
                 <div className={`status ${remoteTyping ? 'typing' : ''}`}>
-                  {remoteTyping ? 'typing...' : peers.length === 0 ? 'Waiting for connection...' : `${peers.length + 1} participants online · Encrypted`}
+                  {remoteTyping
+                    ? 'typing...'
+                    : peers.length === 0
+                      ? (isHost ? 'Waiting for connection...' : 'Joining room...')
+                      : `${peers.length + 1} participants online · Encrypted`}
                 </div>
               </div>
             </div>
@@ -1851,7 +1877,36 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               setShowMembersPopover(false);
             }}
           >
-            {messages.length === 0 ? (
+            {invalidRoomError ? (
+              <div className="radar-hero-wrap">
+                <div className="radar-stage">
+                  <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }} />
+                  <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(185, 28, 28, 0.45))', borderColor: 'rgba(239, 68, 68, 0.7)' }}>
+                    <span style={{ fontSize: 26 }}>⚠️</span>
+                  </div>
+                </div>
+                <h3 className="radar-title" style={{ color: '#f87171' }}>Invalid Room Code</h3>
+                <p className="radar-sub" style={{ maxWidth: 440, margin: '0 auto 18px' }}>
+                  No active room found with code <strong style={{ color: '#fff', letterSpacing: 2 }}>{roomId}</strong>. The host is offline or the code was entered incorrectly.
+                </p>
+                <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => router.push(`/?action=join&room=${roomId}&error=invalid_room`)}
+                    style={{ padding: '10px 20px', borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    ← Back to Join Room
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => router.push('/')}
+                    style={{ padding: '10px 20px', borderRadius: 12, background: 'rgba(255,255,255,0.08)', color: '#fff' }}
+                  >
+                    Create a New Room
+                  </button>
+                </div>
+              </div>
+            ) : messages.length === 0 ? (
               <div className="radar-hero-wrap">
                 <div className="radar-stage">
                   <div className="radar-ring radar-ring-3" />
@@ -1861,8 +1916,20 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
                     <ChatIcon size={26} />
                   </div>
                 </div>
-                <h3 className="radar-title">Room created. Waiting for someone to join...</h3>
-                <p className="radar-sub">Share the room code or invite your friends.</p>
+                <h3 className="radar-title">
+                  {isHost
+                    ? 'Room created. Waiting for someone to join...'
+                    : (peers.length > 0
+                        ? 'Connected to room!'
+                        : 'Joining room... Connecting to host...')}
+                </h3>
+                <p className="radar-sub">
+                  {isHost
+                    ? 'Share the room code or invite your friends.'
+                    : (peers.length > 0
+                        ? 'Send a message to start the encrypted conversation.'
+                        : 'Establishing secure peer-to-peer connection...')}
+                </p>
                 <div className="radar-cards-row">
                   <div className="radar-feature-card" onClick={copyRoomCode}>
                     <div className="radar-card-icon">
@@ -2554,6 +2621,45 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               >
                 {soundEnabled ? 'ON' : 'OFF'}
               </button>
+            </div>
+
+            {/* Video Call Quality Pre-call Selector */}
+            <div style={{ padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>Default Video Call Quality</div>
+                <div style={{ fontSize: 11, color: '#64748b' }}>Select preferred resolution before starting calls</div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(76px, 1fr))', gap: 6 }}>
+                {[
+                  { id: 'auto', label: 'Auto', sub: 'Adaptive' },
+                  { id: 'normal', label: '480p', sub: 'Normal' },
+                  { id: 'hd', label: '720p HD', sub: 'Crisp' },
+                  { id: 'fhd', label: '1080p FHD', sub: 'High Res' },
+                  { id: '4k', label: '4K Ultra', sub: 'Max Quality' },
+                ].map((q) => (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => changeVideoQuality(q.id)}
+                    style={{
+                      padding: '8px 4px',
+                      borderRadius: 10,
+                      border: videoQuality === q.id ? '1.5px solid #6366f1' : '1px solid rgba(255,255,255,0.08)',
+                      background: videoQuality === q.id ? 'rgba(99, 102, 241, 0.22)' : 'rgba(255,255,255,0.04)',
+                      color: videoQuality === q.id ? '#c7d2fe' : '#94a3b8',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: 2,
+                      transition: 'all 140ms ease',
+                    }}
+                  >
+                    <span style={{ fontSize: 11.5, fontWeight: 700, color: videoQuality === q.id ? '#fff' : '#e2e8f0' }}>{q.label}</span>
+                    <span style={{ fontSize: 9, opacity: 0.75 }}>{q.sub}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>

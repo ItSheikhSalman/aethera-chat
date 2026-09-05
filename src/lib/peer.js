@@ -20,19 +20,12 @@ import {
   sha256Digest,
 } from './encryption';
 
-// ICE Server configuration — Multiple STUN + TURN for maximum compatibility
-// Covers: mobile↔mobile, PC↔PC, mobile↔PC, symmetric NAT, carrier-grade NAT
+// ICE Server configuration — Fast STUN + reliable OpenRelay TURN
 const ICE_SERVERS = [
-  // STUN servers (free, reliable)
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun3.l.google.com:19302' },
-  { urls: 'stun:stun4.l.google.com:19302' },
-  { urls: 'stun:global.stun.twilio.com:3478' },
   { urls: 'stun:stun.cloudflare.com:3478' },
-
-  // TURN servers — critical for mobile-to-mobile & symmetric NAT
   {
     urls: 'turn:openrelay.metered.ca:80',
     username: 'openrelayproject',
@@ -47,23 +40,6 @@ const ICE_SERVERS = [
     urls: 'turn:openrelay.metered.ca:443?transport=tcp',
     username: 'openrelayproject',
     credential: 'openrelayproject',
-  },
-  // Additional free relay
-  {
-    urls: 'turn:relay1.expressturn.com:443',
-    username: 'efFGPMFMIE3XLZPQWF',
-    credential: 'uicrJvQ2Ck8mEd0h',
-  },
-  // Twilio TURN (NTS STUN also works as TURN in some configs)
-  {
-    urls: 'turn:global.turn.twilio.com:3478?transport=udp',
-    username: 'f4b4035eaa76f4a55de5f4351567653ee4ff6fa97b50b6b334fcc1be9c27212d',
-    credential: 'w1uxM55V9yVoqyVFjt+mxDBV0F87AUCemaYVQGxsPLw=',
-  },
-  {
-    urls: 'turn:global.turn.twilio.com:443?transport=tcp',
-    username: 'f4b4035eaa76f4a55de5f4351567653ee4ff6fa97b50b6b334fcc1be9c27212d',
-    credential: 'w1uxM55V9yVoqyVFjt+mxDBV0F87AUCemaYVQGxsPLw=',
   },
 ];
 
@@ -171,10 +147,11 @@ export class PeerManager {
           config: {
             iceServers: ICE_SERVERS,
             sdpSemantics: 'unified-plan',
-            iceCandidatePoolSize: 10,
+            iceCandidatePoolSize: 2,
             bundlePolicy: 'max-bundle',
             rtcpMuxPolicy: 'require',
           },
+          pingInterval: 5000,
           debug: 1,
         });
 
@@ -265,7 +242,7 @@ export class PeerManager {
   _connectToHostWithRetry() {
     const hostId = `sv_${this.roomId}_host`;
     let attempts = 0;
-    const maxAttempts = 8;
+    const maxAttempts = 6;
 
     const tryHost = () => {
       if (this._hostConnected || this.connections.has(hostId)) {
@@ -280,13 +257,13 @@ export class PeerManager {
       if (attempts >= maxAttempts) {
         console.error('[Peer] Could not connect to host after', maxAttempts, 'attempts');
         if (this.onPeerError) {
-          this.onPeerError({ type: 'peer-unavailable', message: 'Host not found after multiple attempts. Room may not exist.' });
+          this.onPeerError({ type: 'peer-unavailable', message: 'Host not found. Room may not exist or host is offline.' });
         }
         return;
       }
 
       attempts++;
-      const delay = Math.min(1000 * Math.pow(1.3, attempts), 8000);
+      const delay = Math.min(800 * Math.pow(1.2, attempts - 1), 3000);
       console.log(`[Peer] Connecting to host (attempt ${attempts}/${maxAttempts})...`);
 
       try {
