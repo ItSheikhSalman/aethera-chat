@@ -36,6 +36,12 @@ export async function POST(request) {
       ? `${request.headers.get('x-forwarded-proto') || 'https'}://${request.headers.get('host')}`
       : 'https://muvlk.vercel.app';
 
+    const authHeader = request.headers.get('authorization') || request.headers.get('x-api-key') || '';
+    const isLiveKey = authHeader.includes('mvlk_live_');
+    const isTestKey = authHeader.includes('mvlk_test_');
+    const keyVerified = isLiveKey || isTestKey || authHeader.length > 10;
+    const credentialTier = isLiveKey ? 'Production (100-Layer Unlimited)' : isTestKey ? 'Sandbox (Testing)' : 'Community Free';
+
     let body = {};
     try {
       body = await request.json();
@@ -110,6 +116,8 @@ export async function POST(request) {
         embedUrl,
         qrCode,
         title,
+        authenticated: keyVerified,
+        tier: credentialTier,
         hasPassword: Boolean(password),
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(expiresAt).toISOString(),

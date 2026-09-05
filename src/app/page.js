@@ -19,6 +19,12 @@ import {
   ShieldCheckIcon,
   QrCodeIcon,
   DownloadIcon,
+  CreditCardIcon,
+  ZapIcon,
+  MedicalIcon,
+  BankIcon,
+  GlobeIcon,
+  CodeIcon,
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
 import InstallModal from '@/components/InstallModal';
@@ -425,10 +431,10 @@ function HomeContent() {
             justifyContent: 'center',
           }}>
             {[
-              { id: 'telehealth', label: 'Telehealth & Medicine', icon: '🩺' },
-              { id: 'banking', label: 'Private Wealth & Banking', icon: '🏛️' },
-              { id: 'web3', label: 'Web3 & Crypto DAOs', icon: '🌐' },
-              { id: 'inapp', label: 'Embedded SaaS Calling', icon: '💻' },
+              { id: 'telehealth', label: 'Telehealth & Medicine', icon: <MedicalIcon size={16} /> },
+              { id: 'banking', label: 'Private Wealth & Banking', icon: <BankIcon size={16} /> },
+              { id: 'web3', label: 'Web3 & Crypto DAOs', icon: <GlobeIcon size={16} /> },
+              { id: 'inapp', label: 'Embedded SaaS Calling', icon: <CodeIcon size={16} /> },
             ].map(tab => (
               <button
                 key={tab.id}
@@ -962,17 +968,17 @@ function HomeContent() {
             <div style={{ display: 'flex', gap: '8px' }}>
               <button
                 className="pricing-cta primary"
-                style={{ flex: 1 }}
+                style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}
                 onClick={() => { setEnterpriseModalType('trial'); setShowEnterpriseModal(true); }}
               >
-                14-Day Free Trial ⚡
+                <ZapIcon size={15} /> 14-Day Free Trial
               </button>
               <Link
                 href="/console?tab=billing&action=checkout&plan=pro"
                 className="pricing-cta secondary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
               >
-                Buy Now 💳
+                <CreditCardIcon size={15} /> Buy Now
               </Link>
             </div>
           </div>
@@ -1020,9 +1026,9 @@ function HomeContent() {
               <Link
                 href="/console?tab=billing&action=checkout&plan=enterprise"
                 className="pricing-cta primary"
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', textDecoration: 'none', padding: '0 16px', fontSize: '13px' }}
               >
-                Subscribe 💳
+                <CreditCardIcon size={15} /> Subscribe
               </Link>
             </div>
           </div>
