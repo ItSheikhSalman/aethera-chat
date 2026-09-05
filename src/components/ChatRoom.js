@@ -328,6 +328,38 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSwapped, setIsSwapped] = useState(false); // PiP view swap
   const rawStreamRef = useRef(null);
+  const [videoQuality, setVideoQuality] = useState('auto');
+  const [showQualityPicker, setShowQualityPicker] = useState(false);
+
+  const VIDEO_QUALITY_PRESETS = {
+    auto: { label: 'Auto', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    normal: { label: '480p', width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24 } },
+    hd: { label: 'HD 720p', width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+    fhd: { label: 'Full HD 1080p', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+    '4k': { label: '4K Ultra HD', width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } },
+  };
+
+  const changeVideoQuality = async (quality) => {
+    setVideoQuality(quality);
+    setShowQualityPicker(false);
+    const preset = VIDEO_QUALITY_PRESETS[quality];
+    if (!preset) return;
+    const stream = rawStreamRef.current || localStream;
+    if (!stream) return;
+    const videoTrack = stream.getVideoTracks()[0];
+    if (!videoTrack) return;
+    try {
+      await videoTrack.applyConstraints({
+        width: preset.width,
+        height: preset.height,
+        frameRate: preset.frameRate,
+      });
+      addToast(`Video quality: ${preset.label}`, 'success');
+    } catch (err) {
+      console.warn('[Quality] Could not apply constraints:', err);
+      addToast(`${preset.label} not supported by camera`, 'warning');
+    }
+  };
 
   // Message Reactions, Hover State & Action Sheet
   const [messageReactions, setMessageReactions] = useState({});
@@ -2224,6 +2256,26 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               <button className={`zoom-control-btn ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Share Screen">
                 <ScreenShareIcon size={20} />
               </button>
+              <div style={{ position: 'relative' }}>
+                <button className={`zoom-control-btn ${showQualityPicker ? 'active' : ''}`} onClick={() => setShowQualityPicker(!showQualityPicker)} title="Video Quality">
+                  <SettingsIcon size={18} />
+                </button>
+                {showQualityPicker && (
+                  <div className="quality-picker-dropdown">
+                    <div style={{ padding: '8px 12px', fontSize: 11, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Video Quality</div>
+                    {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
+                      <button
+                        key={key}
+                        className={`quality-option ${videoQuality === key ? 'active' : ''}`}
+                        onClick={() => changeVideoQuality(key)}
+                      >
+                        <span>{preset.label}</span>
+                        {videoQuality === key && <span style={{ color: 'var(--success)', fontSize: 14 }}>✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button className="zoom-leave-btn" onClick={handleCallEnd} title="Leave Call">
                 <PhoneOffIcon size={18} /> End Call
               </button>
@@ -2355,6 +2407,26 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
               <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
                 <ScreenShareIcon size={20} />
               </button>
+              <div style={{ position: 'relative' }}>
+                <button className={`btn-icon ${showQualityPicker ? 'active' : ''}`} onClick={() => setShowQualityPicker(!showQualityPicker)} title="Video Quality">
+                  <SettingsIcon size={18} />
+                </button>
+                {showQualityPicker && (
+                  <div className="quality-picker-dropdown" style={{ bottom: '60px' }}>
+                    <div style={{ padding: '8px 12px', fontSize: 11, color: '#64748b', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Video Quality</div>
+                    {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
+                      <button
+                        key={key}
+                        className={`quality-option ${videoQuality === key ? 'active' : ''}`}
+                        onClick={() => changeVideoQuality(key)}
+                      >
+                        <span>{preset.label}</span>
+                        {videoQuality === key && <span style={{ color: 'var(--success)', fontSize: 14 }}>✓</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
                 <PhoneOffIcon size={22} />
               </button>
