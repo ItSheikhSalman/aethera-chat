@@ -3068,4 +3068,21 @@ img, video { max-width: 100%; display: block; }
   color: #a5b4fc;
 }
 
+/* Responsive adjustments for Enterprise SaaS features */
+@media (max-width: 960px) {
+  .solutions-section > div:last-child {
+    grid-template-columns: 1fr !important;
+  }
+  #compliance > div:last-child {
+    grid-template-columns: repeat(2, 1fr) !important;
+  }
+}
+
+@media (max-width: 640px) {
+  #compliance > div:last-child {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+
 

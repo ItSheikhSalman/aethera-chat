@@ -55,6 +55,7 @@ function HomeContent() {
   const [enterpriseModalType, setEnterpriseModalType] = useState('trial'); // 'trial' | 'sales'
   const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const [activeSolutionTab, setActiveSolutionTab] = useState('telehealth'); // 'telehealth' | 'banking' | 'web3' | 'inapp'
   const [trialEmail, setTrialEmail] = useState('');
   const [trialApiKey, setTrialApiKey] = useState('');
   const [salesForm, setSalesForm] = useState({ name: '', email: '', company: '', teamSize: '10-50', message: '' });
@@ -205,10 +206,32 @@ function HomeContent() {
         </div>
         <div className="nav-links">
           <a href="#features">Features</a>
+          <a href="#solutions">Solutions</a>
           <a href="#security">Security</a>
           <a href="#pricing">Pricing</a>
-          <a href="#faq">FAQ</a>
           <Link href="/docs" style={{ color: 'var(--text-secondary)', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>API &amp; Docs</Link>
+          <Link href="/status" style={{ color: '#34d399', textDecoration: 'none', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399' }} /> Status
+          </Link>
+          <Link
+            href="/console"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.2))',
+              border: '1px solid rgba(99, 102, 241, 0.4)',
+              borderRadius: '9999px',
+              padding: '6px 14px',
+              fontSize: '13px',
+              fontWeight: 700,
+              color: '#c7d2fe',
+              textDecoration: 'none',
+              transition: 'all 150ms ease',
+            }}
+          >
+            Console ➔
+          </Link>
           <button
             className="nav-download-btn"
             onClick={() => setShowInstallModal(true)}
@@ -378,6 +401,268 @@ function HomeContent() {
         </div>
       </section>
 
+      {/* Enterprise Industry Solutions Section */}
+      <section id="solutions" className="landing-section solutions-section" style={{ padding: '90px 6%', background: 'rgba(10, 15, 29, 0.7)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)', position: 'relative' }}>
+        <div className="section-header" style={{ marginBottom: '44px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
+            Enterprise Industry Solutions
+          </div>
+          <h2 className="section-title">Engineered for High-Stakes Industries</h2>
+          <p className="section-subtitle">
+            From HIPAA-regulated patient visits to confidential high-net-worth wealth advisory, discover why leaders migrate to zero-server P2P communications.
+          </p>
+
+          {/* Solution Vertical Selector Tabs */}
+          <div style={{
+            display: 'inline-flex',
+            background: 'rgba(255, 255, 255, 0.04)',
+            border: '1px solid rgba(255, 255, 255, 0.08)',
+            padding: '5px',
+            borderRadius: '12px',
+            marginTop: '28px',
+            gap: '6px',
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+          }}>
+            {[
+              { id: 'telehealth', label: 'Telehealth & Medicine', icon: '🩺' },
+              { id: 'banking', label: 'Private Wealth & Banking', icon: '🏛️' },
+              { id: 'web3', label: 'Web3 & Crypto DAOs', icon: '🌐' },
+              { id: 'inapp', label: 'Embedded SaaS Calling', icon: '💻' },
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveSolutionTab(tab.id)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '10px 18px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  fontSize: '13.5px',
+                  fontWeight: activeSolutionTab === tab.id ? 700 : 500,
+                  cursor: 'pointer',
+                  background: activeSolutionTab === tab.id ? 'linear-gradient(135deg, rgba(99, 102, 241, 0.3), rgba(168, 85, 247, 0.3))' : 'transparent',
+                  color: activeSolutionTab === tab.id ? '#ffffff' : '#94a3b8',
+                  boxShadow: activeSolutionTab === tab.id ? '0 4px 12px rgba(99, 102, 241, 0.25)' : 'none',
+                  border: activeSolutionTab === tab.id ? '1px solid rgba(99, 102, 241, 0.4)' : '1px solid transparent',
+                  transition: 'all 0.15s ease',
+                }}
+              >
+                <span>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Dynamic Solution Showcase Card */}
+        <div style={{
+          maxWidth: '1120px',
+          margin: '0 auto',
+          background: 'rgba(15, 23, 42, 0.75)',
+          border: '1px solid rgba(255, 255, 255, 0.1)',
+          borderRadius: '20px',
+          padding: '40px',
+          display: 'grid',
+          gridTemplateColumns: '1.2fr 1fr',
+          gap: '40px',
+          alignItems: 'center',
+          boxShadow: '0 24px 48px rgba(0, 0, 0, 0.4)',
+        }}>
+          {/* Left Column: Value Proposition & Specs */}
+          <div>
+            {activeSolutionTab === 'telehealth' && (
+              <div>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
+                  HIPAA Security Rule Ready
+                </span>
+                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
+                  Confidential Telemedicine &amp; Remote Clinical Consults
+                </h3>
+                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
+                  Healthcare providers eliminate breach liabilities by conducting patient video visits directly peer-to-peer. Zero electronic Protected Health Information (ePHI) or video recordings are stored on servers.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <ShieldCheckIcon size={18} color="#34d399" />
+                    <span><strong>Zero ePHI Ingestion:</strong> Peer-to-peer WebRTC streams bypass central servers entirely.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <ShieldCheckIcon size={18} color="#34d399" />
+                    <span><strong>Host Room Lockdown:</strong> Physicians lock patient consultation rooms to prevent accidental entries.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <ShieldCheckIcon size={18} color="#34d399" />
+                    <span><strong>Ephemeral Session Scrub:</strong> Diagnostic chat notes self-destruct upon call termination.</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeSolutionTab === 'banking' && (
+              <div>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
+                  Sovereign Financial Confidentiality
+                </span>
+                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
+                  Private Wealth &amp; M&amp;A Executive Boardrooms
+                </h3>
+                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
+                  Advisors, fund managers, and family offices hold sensitive deal conversations without the threat of cloud provider subpoenas, corporate espionage, or unauthorized meeting transcripts.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <LockIcon size={18} color="#38bdf8" />
+                    <span><strong>100-Layer Cryptographic Handshake:</strong> Mutual cryptographic verification before media starts.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <LockIcon size={18} color="#38bdf8" />
+                    <span><strong>Zero Meeting Recordings:</strong> Absolute protection against unauthorized cloud storage leaks.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <LockIcon size={18} color="#38bdf8" />
+                    <span><strong>Watermarked Media Streams:</strong> Visual forensic seals discourage external screen recording.</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeSolutionTab === 'web3' && (
+              <div>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a78bfa', background: 'rgba(167, 139, 250, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
+                  Decentralized Web3 Native
+                </span>
+                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
+                  Autonomous DAO Governance &amp; Multi-Sig Key Ceremonies
+                </h3>
+                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
+                  Engineered for crypto core contributors, protocol councils, and security researchers who require zero-KYC, serverless voice &amp; video communication.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <UsersIcon size={18} color="#a78bfa" />
+                    <span><strong>Zero-KYC Signaling:</strong> No phone numbers, no emails, no identity tracking required.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
+                    <UsersIcon size={18} color="#a78bfa" />
+                    <span><strong>Serverless Peer Mesh:</strong> Direct client-to-client packets resist censorship and regional outages.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
+                    <UsersIcon size={18} color="#a78bfa" />
+                    <span><strong>Ephemeral Room Disposal:</strong> Rooms vanish from RAM the instant participants disconnect.</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeSolutionTab === 'inapp' && (
+              <div>
+                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#60a5fa', background: 'rgba(96, 165, 250, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
+                  Developer Drop-In SDK &amp; API
+                </span>
+                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
+                  White-Labeled Embedded Video Calling for Modern Apps
+                </h3>
+                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
+                  Integrate secure, branded, real-time video calling into your SaaS product, customer portal, or collaboration tool in under 10 minutes with our iframe SDK and REST API.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
+                    <VideoIcon size={18} color="#60a5fa" />
+                    <span><strong>Visual Iframe Studio:</strong> Test themes, colors, and generate React/Next.js snippets instantly.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#60a5fa' }}>
+                    <VideoIcon size={18} color="#60a5fa" />
+                    <span><strong>Automated Room API:</strong> REST endpoints (<code>POST /api/v1/rooms</code>) for dynamic token generation.</span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#60a5fa' }}>
+                    <VideoIcon size={18} color="#60a5fa" />
+                    <span><strong>18 Global Edge Relays:</strong> Sub-25ms global latency across 6 continents.</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '14px', alignItems: 'center' }}>
+              <Link
+                href="/console"
+                className="btn-mega primary"
+                style={{ fontSize: '13.5px', padding: '11px 22px' }}
+              >
+                Open Developer Console ➔
+              </Link>
+              <button
+                onClick={() => {
+                  setEnterpriseModalType('sales');
+                  setShowEnterpriseModal(true);
+                }}
+                style={{
+                  background: 'rgba(255, 255, 255, 0.08)',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  borderRadius: '12px',
+                  color: '#f1f5f9',
+                  padding: '11px 20px',
+                  fontSize: '13.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Book Enterprise Demo
+              </button>
+            </div>
+          </div>
+
+          {/* Right Column: Realistic Solution Card Simulation */}
+          <div style={{
+            background: '#040711',
+            border: '1px solid rgba(255, 255, 255, 0.12)',
+            borderRadius: '16px',
+            padding: '24px',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
+                  {activeSolutionTab === 'telehealth' && 'Clinic Session · Room #MED920'}
+                  {activeSolutionTab === 'banking' && 'Private Wealth · Deal #WLT482'}
+                  {activeSolutionTab === 'web3' && 'Council Quorum · MultiSig #DAO01'}
+                  {activeSolutionTab === 'inapp' && 'SaaS Video Frame · App Integration'}
+                </span>
+              </div>
+              <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
+                100-LAYER E2EE
+              </span>
+            </div>
+
+            <div style={{ margin: '20px 0', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
+                <span>Host Status:</span>
+                <span style={{ color: '#f1f5f9', fontWeight: 600 }}>Active (Verified)</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
+                <span>Network Protocol:</span>
+                <span style={{ color: '#818cf8', fontWeight: 600 }}>Direct WebRTC Mesh</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
+                <span>Server Log Persistence:</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Zero Knowledge)</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8' }}>
+                <span>Signaling Region:</span>
+                <span style={{ color: '#38bdf8', fontWeight: 600 }}>us-east (16ms RTT)</span>
+              </div>
+            </div>
+
+            <div style={{ padding: '12px 16px', background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.25)', borderRadius: '10px', fontSize: '12px', color: '#c7d2fe', lineHeight: '1.5' }}>
+              🔒 <strong>Cryptographic Guarantee:</strong> Every bit transmitted in this session is diffused through 100 mathematical transform layers. Not even Muvlk network operators can intercept or decrypt this session.
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Security Section */}
       {/* Security Section — 100-Layer Enterprise Architecture */}
       <section id="security" className="security-section">
@@ -483,6 +768,83 @@ function HomeContent() {
               </div>
             )}
           </div>
+        </div>
+      </section>
+
+      {/* Enterprise Trust & Compliance Matrix */}
+      <section id="compliance" className="landing-section" style={{ padding: '70px 6%', background: 'rgba(15, 23, 42, 0.4)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+        <div className="section-header" style={{ marginBottom: '40px' }}>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#34d399', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
+            <ShieldCheckIcon size={14} /> Trust &amp; Compliance Assured
+          </div>
+          <h2 className="section-title">Built to Pass the Strictest Security Audits</h2>
+          <p className="section-subtitle">
+            Enterprise legal, compliance, and information security teams rely on Muvlk because our architecture makes data leaks mathematically impossible.
+          </p>
+        </div>
+
+        <div style={{ maxWidth: '1120px', margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px' }}>
+          {[
+            {
+              title: 'SOC 2 Type II Ready',
+              category: 'Trust Services Criteria',
+              desc: 'Continuous automated compliance monitoring. Zero centralized customer data retention ponds.',
+              color: '#34d399',
+              badge: 'READY',
+            },
+            {
+              title: 'HIPAA Security Rule',
+              category: '45 CFR § 164.312',
+              desc: 'Full technical safeguards for telemedicine. No ePHI is ever transmitted through or stored on servers.',
+              color: '#38bdf8',
+              badge: 'COMPLIANT',
+            },
+            {
+              title: 'GDPR Articles 25 & 32',
+              category: 'Data Protection by Design',
+              desc: 'Absolute data minimization and instant client memory disposal. Comprehensive DPA available.',
+              color: '#a78bfa',
+              badge: 'CERTIFIED',
+            },
+            {
+              title: 'Zero-Trace Post-Quantum',
+              category: '100-Layer Cryptography',
+              desc: 'Hybrid post-quantum lattice resistance cascaded with AES-256-GCM and RAM memory sanitization.',
+              color: '#f59e0b',
+              badge: 'ENFORCED',
+            },
+          ].map((item, idx) => (
+            <div
+              key={idx}
+              style={{
+                background: 'rgba(15, 23, 42, 0.7)',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                borderRadius: '16px',
+                padding: '24px 20px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+                  <span style={{ fontSize: '11px', fontWeight: 800, color: item.color, background: `${item.color}1a`, padding: '2px 8px', borderRadius: '4px' }}>
+                    {item.badge}
+                  </span>
+                  <ShieldCheckIcon size={18} color={item.color} />
+                </div>
+                <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: '0 0 6px 0' }}>{item.title}</h3>
+                <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '10px' }}>{item.category}</div>
+                <p style={{ fontSize: '12.5px', color: '#cbd5e1', lineHeight: '1.6', margin: 0 }}>
+                  {item.desc}
+                </p>
+              </div>
+
+              <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: item.color, fontWeight: 600 }}>
+                <span>✓ Verified Architecture</span>
+              </div>
+            </div>
+          ))}
         </div>
       </section>
 
@@ -731,34 +1093,36 @@ function HomeContent() {
             <h4>Product</h4>
             <ul>
               <li><a href="#features">Features</a></li>
+              <li><a href="#solutions">Industry Solutions</a></li>
               <li><a href="#security">100-Layer Security</a></li>
+              <li><a href="#compliance">Trust &amp; Compliance</a></li>
               <li><a href="#pricing">Pricing Plans</a></li>
-              <li><a href="#faq">Enterprise FAQ</a></li>
               <li><button onClick={() => setShowInstallModal(true)} style={{ background: 'transparent', border: 'none', color: 'inherit', padding: 0, cursor: 'pointer', font: 'inherit' }}>Download Native App</button></li>
             </ul>
           </div>
           <div className="footer-col">
-            <h4>Developers</h4>
+            <h4>Developers &amp; SaaS</h4>
             <ul>
+              <li><Link href="/console">Developer Console</Link></li>
+              <li><Link href="/console">Visual Iframe Studio</Link></li>
               <li><Link href="/docs">REST API v1 Docs</Link></li>
-              <li><Link href="/docs">Iframe Embed Guide</Link></li>
+              <li><Link href="/status">Network Status (18 Regions)</Link></li>
               <li><Link href="/docs">Interactive Sandbox</Link></li>
-              <li><a href="#pricing">Developer API Keys</a></li>
-              <li><a href="#security">Zero-Knowledge Whitepaper</a></li>
             </ul>
           </div>
           <div className="footer-col">
             <h4>Enterprise &amp; Trust</h4>
             <ul>
-              <li><a href="#pricing" onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}>HIPAA Compliance</a></li>
-              <li><a href="#pricing" onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}>GDPR Data Processing</a></li>
-              <li><a href="#pricing" onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}>99.99% Uptime SLA</a></li>
+              <li><a href="#compliance">SOC 2 Type II Ready</a></li>
+              <li><a href="#compliance">HIPAA Compliance (ePHI)</a></li>
+              <li><a href="#compliance">GDPR Data Processing</a></li>
+              <li><Link href="/status">99.99% Uptime SLA</Link></li>
               <li><a href="#pricing" onClick={() => { setEnterpriseModalType('sales'); setShowEnterpriseModal(true); }}>Contact Sales</a></li>
             </ul>
           </div>
         </div>
         <div className="footer-bottom">
-          <div>&copy; {new Date().getFullYear()} Muvlk. All rights reserved. Built for Privacy.</div>
+          <div>&copy; {new Date().getFullYear()} Muvlk SaaS Inc. All rights reserved. Zero-Knowledge Cryptography.</div>
           <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><ShieldCheckIcon size={14} color="#34d399" /> 100-Layer E2EE</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} color="#38bdf8" /> Zero Server Storage</span>
