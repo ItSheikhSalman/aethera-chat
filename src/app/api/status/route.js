@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
-if (!globalThis._aetheraRooms) {
-  globalThis._aetheraRooms = new Map();
+if (!globalThis._muvlkRooms) {
+  globalThis._muvlkRooms = new Map();
 }
 if (!globalThis._muvlkSubscribers) {
   globalThis._muvlkSubscribers = new Set();
@@ -44,8 +44,8 @@ export async function GET() {
   let activePeersCount = 0;
   const now = Date.now();
 
-  if (globalThis._aetheraRooms) {
-    for (const [roomId, peersMap] of globalThis._aetheraRooms.entries()) {
+  if (globalThis._muvlkRooms) {
+    for (const [roomId, peersMap] of globalThis._muvlkRooms.entries()) {
       if (peersMap && peersMap.size > 0) {
         let livePeers = 0;
         for (const [peerId, meta] of peersMap.entries()) {

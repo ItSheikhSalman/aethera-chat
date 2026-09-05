@@ -7,7 +7,7 @@ export const MuvlkLogo = ({ size = 24, className = "" }) => (
   </svg>
 );
 
-export const AetheraLogo = MuvlkLogo;
+export const muvlkLogo = MuvlkLogo;
 
 export const LockIcon = ({ size = 24, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -424,7 +424,7 @@ export const PlusIcon = ({ size = 24, className = "" }) => (
 
 export const CrownIcon = ({ size = 16, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="currentColor" stroke="none" className={className}>
-    <path d="M2 19h20v2H2zM2 5l5 7 5-8 5 8 5-7v12H2z"/>
+    <path d="M2 19h20v2H2zM2 5l5 7 5-8 5 8 5-7v12H2z" />
   </svg>
 );
 

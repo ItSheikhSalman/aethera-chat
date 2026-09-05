@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 
 // Initialize global room stores
-if (!globalThis._aetheraRooms) {
-  globalThis._aetheraRooms = new Map();
+if (!globalThis._muvlkRooms) {
+  globalThis._muvlkRooms = new Map();
 }
 if (!globalThis._muvlkRoomMeta) {
   globalThis._muvlkRoomMeta = new Map(); // roomId -> { title, password, createdAt, expiresAt, maxParticipants }
@@ -70,10 +70,10 @@ export async function POST(request) {
     const expiresAt = now + (Number(expiresInMinutes) || 120) * 60 * 1000;
 
     // Register room in global store with an active placeholder so room verification passes
-    if (!globalThis._aetheraRooms.has(roomId)) {
-      globalThis._aetheraRooms.set(roomId, new Map());
+    if (!globalThis._muvlkRooms.has(roomId)) {
+      globalThis._muvlkRooms.set(roomId, new Map());
     }
-    const room = globalThis._aetheraRooms.get(roomId);
+    const room = globalThis._muvlkRooms.get(roomId);
     room.set(`sv_${roomId}_host_init`, {
       username: title || 'Host',
       isHost: true,
@@ -147,7 +147,7 @@ export async function GET(request) {
       );
     }
 
-    const room = globalThis._aetheraRooms.get(roomId);
+    const room = globalThis._muvlkRooms.get(roomId);
     const meta = globalThis._muvlkRoomMeta.get(roomId) || null;
 
     if (!room && !meta) {
@@ -186,12 +186,12 @@ export async function GET(request) {
         peers: activePeers,
         metadata: meta
           ? {
-              title: meta.title,
-              hasPassword: meta.hasPassword,
-              createdAt: meta.createdAt,
-              expiresAt: meta.expiresAt,
-              maxParticipants: meta.maxParticipants,
-            }
+            title: meta.title,
+            hasPassword: meta.hasPassword,
+            createdAt: meta.createdAt,
+            expiresAt: meta.expiresAt,
+            maxParticipants: meta.maxParticipants,
+          }
           : null,
       },
       { status: 200, headers: corsHeaders }
@@ -217,8 +217,8 @@ export async function DELETE(request) {
       );
     }
 
-    if (globalThis._aetheraRooms.has(roomId)) {
-      globalThis._aetheraRooms.delete(roomId);
+    if (globalThis._muvlkRooms.has(roomId)) {
+      globalThis._muvlkRooms.delete(roomId);
     }
     if (globalThis._muvlkRoomMeta.has(roomId)) {
       globalThis._muvlkRoomMeta.delete(roomId);

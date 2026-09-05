@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 
 // In-memory ephemeral room registry for zero-trace peer discovery
 // Zero database writes, zero disk logs, auto-purged on disconnect
-if (!globalThis._aetheraRooms) {
-  globalThis._aetheraRooms = new Map(); // roomId -> Map(peerId -> { username, isHost, lastSeen, blindToken })
+if (!globalThis._muvlkRooms) {
+  globalThis._muvlkRooms = new Map(); // roomId -> Map(peerId -> { username, isHost, lastSeen, blindToken })
 }
 
 // Rotating ephemeral blind salt (mutates hourly to prevent cross-session correlation)
@@ -15,7 +15,7 @@ if (!globalThis._blindSignalingSalt) {
 }
 
 function getRoomPeers(roomId) {
-  const room = globalThis._aetheraRooms.get(roomId);
+  const room = globalThis._muvlkRooms.get(roomId);
   const meta = globalThis._muvlkRoomMeta?.get(roomId);
   const now = Date.now();
   const active = [];
@@ -36,7 +36,7 @@ function getRoomPeers(roomId) {
   const isMetaValid = meta && (!meta.expiresAt || new Date(meta.expiresAt).getTime() > now);
 
   if (room && room.size === 0 && !isMetaValid) {
-    globalThis._aetheraRooms.delete(roomId);
+    globalThis._muvlkRooms.delete(roomId);
   }
   return { peers: active, exists: active.length > 0 || Boolean(isMetaValid) };
 }
@@ -73,10 +73,10 @@ export async function POST(request) {
       return NextResponse.json({ error: 'roomId and peerId required' }, { status: 400, headers: privacyHeaders });
     }
     const cleanRoomId = roomId.trim().toUpperCase();
-    if (!globalThis._aetheraRooms.has(cleanRoomId)) {
-      globalThis._aetheraRooms.set(cleanRoomId, new Map());
+    if (!globalThis._muvlkRooms.has(cleanRoomId)) {
+      globalThis._muvlkRooms.set(cleanRoomId, new Map());
     }
-    const room = globalThis._aetheraRooms.get(cleanRoomId);
+    const room = globalThis._muvlkRooms.get(cleanRoomId);
     if (isHost && peerId !== `sv_${cleanRoomId}_host_init`) {
       room.delete(`sv_${cleanRoomId}_host_init`);
     }
@@ -110,11 +110,11 @@ export async function DELETE(request) {
     const { searchParams } = new URL(request.url);
     const roomId = searchParams.get('roomId')?.trim().toUpperCase();
     const peerId = searchParams.get('peerId');
-    if (roomId && peerId && globalThis._aetheraRooms.has(roomId)) {
-      const room = globalThis._aetheraRooms.get(roomId);
+    if (roomId && peerId && globalThis._muvlkRooms.has(roomId)) {
+      const room = globalThis._muvlkRooms.get(roomId);
       room.delete(peerId);
       if (room.size === 0) {
-        globalThis._aetheraRooms.delete(roomId);
+        globalThis._muvlkRooms.delete(roomId);
       }
     }
     return NextResponse.json({ success: true, scrubbed: true }, { headers: privacyHeaders });

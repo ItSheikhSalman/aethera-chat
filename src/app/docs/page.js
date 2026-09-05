@@ -18,7 +18,7 @@ import {
 export default function DocsPage() {
   const [activeTab, setActiveTab] = useState('curl');
   const [copiedSection, setCopiedSection] = useState('');
-  
+
   // Interactive Live Tester state
   const [testTitle, setTestTitle] = useState('My Medical App Consultation');
   const [testExpires, setTestExpires] = useState(60);
@@ -154,7 +154,7 @@ export default function VideoCallWidget({ roomId }) {
 
       {/* Main Container */}
       <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '48px 24px 80px', display: 'grid', gridTemplateColumns: '1fr', gap: '48px' }}>
-        
+
         {/* Hero Introduction */}
         <section>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '4px 12px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', color: '#34d399', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
@@ -428,7 +428,7 @@ window.addEventListener('message', (event) => {
         <div style={{ marginTop: '8px' }}>
           <Link href="/" style={{ color: '#818cf8', textDecoration: 'none', marginRight: '16px' }}>Home</Link>
           <a href="#quickstart" style={{ color: '#94a3b8', textDecoration: 'none', marginRight: '16px' }}>Documentation</a>
-          <a href="https://github.com/ItSheikhSalman/aethera-chat" target="_blank" rel="noreferrer" style={{ color: '#94a3b8', textDecoration: 'none' }}>GitHub Repository</a>
+          <a href="https://github.com/ItSheikhSalman/muvlk-chat" target="_blank" rel="noreferrer" style={{ color: '#94a3b8', textDecoration: 'none' }}>GitHub Repository</a>
         </div>
       </footer>
     </div>
