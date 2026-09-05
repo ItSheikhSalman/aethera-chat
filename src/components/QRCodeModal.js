@@ -11,7 +11,7 @@ export default function QRCodeModal({ isOpen, onClose, roomId }) {
 
   const inviteUrl = typeof window !== 'undefined'
     ? `${window.location.origin}/chat/${roomId}`
-    : `https://aethera-chat.vercel.app/chat/${roomId}`;
+    : `https://muvlk.vercel.app/chat/${roomId}`;
 
   useEffect(() => {
     if (!roomId) return;

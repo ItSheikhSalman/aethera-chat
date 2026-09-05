@@ -1,6 +1,7 @@
 import './globals.css';
 
 export const metadata = {
+  metadataBase: new URL('https://muvlk.vercel.app'),
   title: 'Muvlk | Encrypted P2P Communication',
   description: 'Fully encrypted peer-to-peer chat with video calls, audio calls, and file sharing. No database, no 3rd party — your conversations stay private.',
   keywords: 'encrypted chat, P2P, video call, secure messaging, WebRTC, private chat, muvlk',
@@ -14,6 +15,7 @@ export const metadata = {
   openGraph: {
     title: 'Muvlk | Encrypted P2P Communication',
     description: 'Private, encrypted peer-to-peer chat with video/audio calls and file sharing.',
+    url: 'https://muvlk.vercel.app',
     type: 'website',
   },
 };
