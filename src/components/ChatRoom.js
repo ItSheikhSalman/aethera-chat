@@ -516,6 +516,9 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         });
         call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId)));
       }
+
+      // Acknowledge read status of prior messages to the newly connected peer
+      peer.sendSeenReceipt(null, Date.now());
     };
 
     peer.onPeerDisconnected = (peerId) => {
@@ -535,8 +538,8 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       // Never render echo from ourselves (by peer ID)
       if (peerId === peer.peer?.id) return;
 
-      // Send seen receipt back to sender so they get double tick
-      peer.sendSeenReceipt(message.id);
+      // Send seen receipt back to sender so they get double tick (with timestamp)
+      peer.sendSeenReceipt(message.id, message.timestamp || Date.now());
 
       setMessages(prev => {
         const existingIdx = prev.findIndex(m => m.id === message.id);
@@ -548,18 +551,27 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
             fileUrl: existing.fileUrl || message.fileUrl,
             fileReady: existing.fileReady || message.fileReady,
             received: true,
+            isMe: false,
           };
           const next = [...prev];
           next[existingIdx] = merged;
           return next;
         }
-        return [...prev, { ...message, received: true }];
+        return [...prev, { ...message, received: true, isMe: false }];
       });
       playMessageSound();
     };
 
-    peer.onMessageSeen = (peerId, messageId) => {
-      setMessages(prev => prev.map(m => (m.id === messageId ? { ...m, status: 'seen', seen: true } : m)));
+    peer.onMessageSeen = (peerId, messageId, timestamp) => {
+      setMessages(prev =>
+        prev.map(m => {
+          const isSentMsg = m.isMe === true || (!m.received && m.sender === username);
+          if (m.id === messageId || (isSentMsg && timestamp && m.timestamp <= timestamp)) {
+            return { ...m, status: 'seen', seen: true };
+          }
+          return m;
+        })
+      );
     };
 
     peer.onTyping = (peerId, typing) => setRemoteTyping(typing);
@@ -733,6 +745,19 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
   // Auto-scroll
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
+  // When window/tab gains focus or becomes visible, send seen receipt for all received messages
+  useEffect(() => {
+    const handleFocus = () => {
+      peerRef.current?.sendSeenReceipt(null, Date.now());
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleFocus);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleFocus);
+    };
+  }, []);
+
   // Load/restore chat history (restoring meaningful user messages)
   useEffect(() => {
     if (typeof window !== 'undefined' && roomId) {
@@ -830,7 +855,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
     const messageObj = {
       id: generateMessageId(), type: 'text', text, sender: username,
       color: getUserColor(username), timestamp: Date.now(),
-      status: 'sent', seen: false,
+      status: 'sent', seen: false, isMe: true,
       replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
     };
 
@@ -845,7 +870,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
-          status: 'sent', seen: false,
+          status: 'sent', seen: false, isMe: true,
           fileName: file.name, fileSize: file.size, fileType: file.type || 'application/octet-stream',
           fileUrl: fileDataUrl, fileReady: true,
         };
@@ -891,6 +916,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       timestamp: Date.now(),
       status: 'sent',
       seen: false,
+      isMe: true,
       replyTo: replyTo ? { id: replyTo.id, text: replyTo.text, sender: replyTo.sender } : null,
     };
 
@@ -936,7 +962,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
-          status: 'sent', seen: false,
+          status: 'sent', seen: false, isMe: true,
           fileName: file.name, fileSize: file.size, fileType: file.type,
           fileUrl: fileDataUrl, fileReady: true,
         };
@@ -1309,7 +1335,7 @@ export default function ChatRoom({ roomId, username, isHost, options = {} }) {
       return <div key={msg.id} className="system-message">{msg.text}</div>;
     }
 
-    const isSent = msg.sender === username;
+    const isSent = msg.isMe === true || (msg.received !== true && msg.sender === username);
     const isHovered = hoveredMsgId === msg.id;
     const isReacting = reactingMsgId === msg.id;
 

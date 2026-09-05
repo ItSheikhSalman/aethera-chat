@@ -717,7 +717,7 @@ export class PeerManager {
     // Message Seen (Read Receipt)
     if (data.type === 'message-seen') {
       if (this.onMessageSeen) {
-        this.onMessageSeen(peerId, data.messageId);
+        this.onMessageSeen(peerId, data.messageId, data.timestamp);
       }
       if (this.isHost) {
         for (const [otherId, otherConn] of this.connections) {
@@ -864,11 +864,10 @@ export class PeerManager {
   /**
    * Send message seen / read receipt
    */
-  sendSeenReceipt(messageId) {
-    if (!messageId) return;
+  sendSeenReceipt(messageId, timestamp) {
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
-        conn.send({ type: 'message-seen', messageId });
+        conn.send({ type: 'message-seen', messageId: messageId || null, timestamp: timestamp || Date.now() });
       }
     }
   }
