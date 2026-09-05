@@ -24,6 +24,7 @@ import {
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
 import { SECURITY_LAYERS_100 } from '@/lib/encryption';
+import { secureMemoryWipe, sanitizeSessionRAM } from '@/lib/memorySanitizer';
 import {
   MuvlkLogo,
   LockIcon,
@@ -329,6 +330,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       try {
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem(`aethera_call_active_${roomId}`);
+        }
+        if (audioChunksRef.current) {
+          audioChunksRef.current.forEach(chunk => {
+            if (chunk && chunk.size) {
+              chunk.arrayBuffer?.().then(buf => secureMemoryWipe(buf)).catch(() => {});
+            }
+          });
+          audioChunksRef.current = [];
         }
       } catch (e) {}
     };
