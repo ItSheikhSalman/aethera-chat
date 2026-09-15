@@ -1901,53 +1901,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
             </div>
             <div className="chat-header-actions" style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <button
-                className="btn-shield-pill"
-                onClick={() => setShowSecurityModal(true)}
-                title={`${trustInfo.label} — ${trustInfo.detail} Click to inspect the active suite.`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 11px',
-                  background: trustInfo.bg,
-                  border: `1px solid ${trustInfo.border}`,
-                  borderRadius: 20,
-                  color: trustInfo.color,
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'all 150ms ease',
-                }}
-              >
-                <ShieldCheckIcon size={14} color={trustInfo.color} />
-                <span className="hide-mobile">{trustInfo.label}</span>
-                <span className="show-mobile-only">{trustInfo.short}</span>
-              </button>
-
-              <button
-                className="btn-shield-pill"
-                onClick={() => setShowQuantumProof(true)}
-                title="50-Year Post-Quantum Lattice Active (NIST FIPS 203) — Click for mathematical proof & benchmark"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '5px 11px',
-                  background: 'rgba(56, 189, 248, 0.12)',
-                  border: '1px solid rgba(56, 189, 248, 0.35)',
-                  borderRadius: 20,
-                  color: '#38bdf8',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'all 150ms ease',
-                }}
-              >
-                <span style={{ fontSize: 13 }}>⚛️</span>
-                <span className="hide-mobile">50-Yr Quantum Proof</span>
-              </button>
-
               {isHost && (
                 <button
                   className={`btn-icon ${isRoomLocked ? 'active-lock' : ''}`}

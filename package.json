@@ -5,9 +5,12 @@
   "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party",
   "scripts": {
     "dev": "next dev",
+    "dev:full": "node scripts/dev-full.mjs",
+    "signaling": "node services/signaling-server/server.js",
     "build": "next build",
     "start": "next start",
-    "test:security": "node src/lib/crypto/production/test_security_v3.mjs"
+    "test:security": "node src/lib/crypto/production/test_security_v3.mjs",
+    "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
