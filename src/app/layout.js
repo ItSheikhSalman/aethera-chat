@@ -1,5 +1,19 @@
 import './globals.css';
 
+// MZ-P2-005 (static-route CSP hydration): force per-request (dynamic) rendering
+// for the entire App Router segment tree. The CSP nonce is minted per request by
+// src/middleware.js and injected on the incoming request's Content-Security-Policy
+// header; Next.js only reads that nonce and stamps it onto framework/bootstrap
+// <script> tags when a route is rendered dynamically. Statically prerendered
+// routes (/, /chat, /console, /docs, /status) are built once with no request in
+// scope, so their scripts carry no nonce and Chromium's strict-dynamic CSP blocks
+// them (hydration never runs). Declaring force-dynamic here makes every route
+// render at request time so the nonce propagates to all emitted scripts. This does
+// NOT weaken CSP, add 'unsafe-inline', or change client behavior — the app is
+// database-free P2P, so per-request rendering has negligible cost, and the dynamic
+// /chat/[roomId] route already proves this path hydrates cleanly.
+export const dynamic = 'force-dynamic';
+
 export const metadata = {
   metadataBase: new URL('https://muvlk.vercel.app'),
   title: 'Muvlk | Encrypted P2P Communication',

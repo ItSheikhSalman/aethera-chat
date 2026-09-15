@@ -1,5 +1,6 @@
 # dependencies
 /node_modules
+node_modules/
 /.pnp
 .pnp.js
 
@@ -21,6 +22,9 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# local ad-hoc test output dumps (structured evidence lives in closure_logs/)
+test_output.txt
 
 # local env files
 .env*.local

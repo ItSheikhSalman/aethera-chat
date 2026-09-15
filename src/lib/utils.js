@@ -107,10 +107,18 @@ export function getInitials(username) {
 }
 
 /**
- * Generate a unique message ID
+ * Generate a unique message ID using CSPRNG
  */
 export function generateMessageId() {
-  return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const bytes = new Uint8Array(5);
+  try {
+    crypto.getRandomValues(bytes);
+  } catch (e) {
+    // Fallback if somehow crypto is not globally available
+    return `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  }
+  const randomHex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+  return `msg_${Date.now()}_${randomHex}`;
 }
 
 /**

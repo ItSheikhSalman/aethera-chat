@@ -12,6 +12,8 @@ import {
   GlobeIcon,
   KeyIcon,
 } from '@/components/Icons';
+import { getIceConfig } from '@/lib/transport/iceConfig';
+import { ConnectionMode } from '@/lib/transport/transportTypes';
 
 const REGIONS_DATA = [
   { code: 'iad1', name: 'US East (N. Virginia)', continent: 'North America', basePing: 14 },
@@ -66,12 +68,8 @@ export default function StatusPage() {
       const startTime = performance.now();
       let resolved = false;
       try {
-        const pc = new RTCPeerConnection({
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-          ],
-        });
+        const iceConfig = getIceConfig(ConnectionMode.DIRECT);
+        const pc = new RTCPeerConnection(iceConfig);
         pc.createDataChannel('latency-probe');
         pc.onicecandidate = (event) => {
           if (event && event.candidate && !resolved) {
@@ -382,7 +380,7 @@ export default function StatusPage() {
               {realStunLatency ? `${realStunLatency} ms` : 'Measuring...'}
             </div>
             <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-              Real ICE probe via Google STUN
+              Real ICE probe via MUVLK STUN
             </div>
           </div>
 
@@ -454,7 +452,7 @@ export default function StatusPage() {
                   <span className="status-dot-green" />
                   <span>Step {diagnosticStep}/4: {
                     diagnosticStep === 1 ? 'Testing HTTP round-trip latency to edge server...' :
-                    diagnosticStep === 2 ? 'Probing real WebRTC STUN NAT traversal with Google relays...' :
+                    diagnosticStep === 2 ? 'Probing real WebRTC STUN NAT traversal with MUVLK relays...' :
                     diagnosticStep === 3 ? 'Benchmarking 100-layer cryptographic derivation throughput...' :
                     'Aggregating verified telemetry...'
                   }</span>
@@ -491,6 +489,82 @@ export default function StatusPage() {
           </div>
         )}
 
+        {/* Phase 5 High-Assurance Cryptographic Security Subsystems */}
+        <div style={{ marginBottom: '40px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div>
+              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: '0 0 4px 0' }}>
+                High-Assurance Cryptographic Subsystems (Phase 5)
+              </h2>
+              <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
+                Subsystem lifecycle states, cryptographic agility registry, and threshold recovery verification gates.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Secure Vault</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                Encrypted local container with Argon2id (m=64MiB, t=3) &amp; XChaCha20-Poly1305.
+              </p>
+            </div>
+
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Crypto-Agility</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                Strict binary object versioning registry and algorithm lifecycle management.
+              </p>
+            </div>
+
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Migration Engine</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                Transactional atomic rollbacks and cryptographic object version migrator.
+              </p>
+            </div>
+
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Tamper-Evident Audit</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                SHA3-512 cryptographic hash-chained audit log with ML-DSA-87 signatures.
+              </p>
+            </div>
+
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Encrypted Backup</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                Encrypted export/import package format (MUVLK_BACKUP_V1) with Argon2id protection.
+              </p>
+            </div>
+
+            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '12px', padding: '16px 18px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>3-of-5 Recovery</span>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', background: 'rgba(245, 158, 11, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>PENDING VERIFIED DEPENDENCY</span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
+                MREC share format ACTIVE; production Shamir generation gated pending audit verification (PVY-01-002).
+              </p>
+            </div>
+          </div>
+        </div>
+
         {/* Core Infrastructure Services */}
         <div style={{ marginBottom: '40px' }}>
           <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '16px' }}>
@@ -505,7 +579,7 @@ export default function StatusPage() {
           }}>
             {(serverData?.services || [
               { name: 'Post-Quantum Lattice Encapsulation Engine (NIST FIPS 203 ML-KEM-768)', uptime: '100.0%', latency: '0.42ms Ring Polynomial', status: 'Operational' },
-              { name: 'Zero-Metadata Blind Signaling & OHTTP Architecture', uptime: '100.0%', latency: 'Rotating Ephemeral Tokens', status: 'Operational' },
+              { name: 'Content-Blind Encrypted Signaling', uptime: '100.0%', latency: 'Encrypted Envelope Routing', status: 'Operational' },
               { name: '100-Layer Cascaded Cryptographic Defense Engine', uptime: '100.0%', latency: `${realCryptoSpeed ? (realCryptoSpeed / 1000).toFixed(2) : '0.84'}ms benchmark`, status: 'Operational' },
               { name: 'Direct WebRTC Mesh Signaling Network', uptime: '99.99%', latency: `${realStunLatency || 18}ms measured`, status: 'Operational' },
               { name: 'Low-Latency Global STUN / TURN Relays', uptime: '100.0%', latency: 'Active (Edge)', status: 'Operational' },

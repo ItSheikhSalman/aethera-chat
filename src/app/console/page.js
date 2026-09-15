@@ -26,8 +26,12 @@ export default function DeveloperConsolePage() {
   const [environment, setEnvironment] = useState('production'); // 'production' | 'sandbox'
   
   // API Keys state
-  const [liveKey, setLiveKey] = useState('mvlk_live_948f20b38c2940e7a5c1b');
-  const [testKey, setTestKey] = useState('mvlk_test_301e74f88d1209b5c3d2e');
+  // MZ-P3-005: this developer console is a UI demonstration; this self-hosted build
+  // has no SaaS key-issuance/verification backend. Use unmistakable non-secret demo
+  // placeholders rather than committing realistic-looking `mvlk_live_...` values
+  // (which mislead readers and are flagged by secret-scanning tooling).
+  const [liveKey, setLiveKey] = useState('demo_live_key_not_a_real_secret');
+  const [testKey, setTestKey] = useState('demo_test_key_not_a_real_secret');
   const [showLiveKey, setShowLiveKey] = useState(false);
   const [showTestKey, setShowTestKey] = useState(false);
   const [copiedKey, setCopiedKey] = useState(null);
@@ -142,18 +146,21 @@ export default function DeveloperConsolePage() {
   };
 
   const handleRollKey = (type) => {
+    // MZ-P3-005: UI-only regeneration. No SaaS key backend exists in this self-hosted
+    // build, so the value is a clearly-labeled demo placeholder — never a realistic
+    // `mvlk_live_...`/`mvlk_test_...` secret — and the notice does not claim a real rotation.
     const randomHex = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
     if (type === 'live') {
-      const newK = `mvlk_live_${randomHex}`;
+      const newK = `demo_live_${randomHex}`;
       setLiveKey(newK);
       if (typeof window !== 'undefined') localStorage.setItem('muvlk_live_key', newK);
-      setWebhookStatusNotice('Production Live API Key rolled successfully: ' + newK);
+      setWebhookStatusNotice('Demo live key regenerated (console preview only — no live key backend): ' + newK);
       setTimeout(() => setWebhookStatusNotice(null), 5000);
     } else {
-      const newT = `mvlk_test_${randomHex}`;
+      const newT = `demo_test_${randomHex}`;
       setTestKey(newT);
       if (typeof window !== 'undefined') localStorage.setItem('muvlk_test_key', newT);
-      setWebhookStatusNotice('Sandbox Test API Key rolled successfully: ' + newT);
+      setWebhookStatusNotice('Demo test key regenerated (console preview only — no test key backend): ' + newT);
       setTimeout(() => setWebhookStatusNotice(null), 5000);
     }
   };
@@ -251,9 +258,10 @@ export default function DeveloperConsolePage() {
         // ignore
       }
 
-      // Generate a fresh authentic live key
+      // MZ-P3-005: UI demo only — no SaaS backend issues real keys in this self-hosted
+      // build. Use a clearly non-secret demo placeholder, not a realistic `mvlk_live_...`.
       const randomHex = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
-      setLiveKey(`mvlk_live_${randomHex}`);
+      setLiveKey(`demo_live_${randomHex}`);
 
       setCheckoutLoading(false);
       setCheckoutSuccess(true);
@@ -309,7 +317,7 @@ export default function DeveloperConsolePage() {
     <div class="header">
       <div>
         <div class="logo">Muvlk SaaS Inc.</div>
-        <div style="font-size: 13px; color: #64748b; margin-top: 4px;">Zero-Knowledge Cryptographic Communications</div>
+        <div style="font-size: 13px; color: #64748b; margin-top: 4px;">Content-Blind Cryptographic Communications</div>
         <div style="font-size: 12px; color: #94a3b8;">Tax ID: US-EIN-948102941 · Delaware, USA</div>
       </div>
       <div style="text-align: right;">
@@ -1113,7 +1121,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
               <div style={{ marginBottom: '24px' }}>
                 <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#f8fafc', margin: '0 0 6px 0' }}>Webhooks &amp; Lifecycle Events</h2>
                 <p style={{ color: '#94a3b8', fontSize: '14px', margin: 0 }}>
-                  Receive secure POST payloads on your backend whenever rooms are provisioned, peers connect, or zero-trace rooms auto-destruct.
+                  Receive secure POST payloads on your backend whenever rooms are provisioned, peers connect, or ephemeral rooms auto-destruct.
                 </p>
               </div>
 
@@ -1195,7 +1203,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
               <div style={{ marginBottom: '24px' }}>
                 <h2 style={{ fontSize: '24px', fontWeight: 800, color: '#f8fafc', margin: '0 0 6px 0' }}>Cryptographic Policy &amp; Compliance</h2>
                 <p style={{ color: '#94a3b8', fontSize: '14px', margin: 0 }}>
-                  Active verification certificates for 100-layer E2EE cascades, zero-knowledge architecture, and enterprise regulatory compliance.
+                  Active verification certificates for 100-layer E2EE cascades, content-blind signaling architecture, and enterprise regulatory compliance.
                 </p>
               </div>
 
@@ -1206,7 +1214,7 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
                     <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>100-Layer Cascaded Policy</h3>
                   </div>
                   <p style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.6 }}>
-                    Every room provisioned via your Developer Account forces all 100 cryptographic layers active (Layer 1 AES-256-GCM through Layer 100 Zero-Trace RAM Purge). Downgrade attacks are cryptographically blocked.
+                    Every room provisioned via your Developer Account forces all 100 cryptographic layers active (Layer 1 AES-256-GCM through Layer 100 RAM Purge). Downgrade attacks are cryptographically blocked.
                   </p>
                   <div style={{ fontSize: '12px', color: '#34d399', fontWeight: 700, marginTop: '12px' }}>
                     Status: ENFORCED · Zero Exceptions
@@ -1216,27 +1224,27 @@ curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
                 <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(56, 189, 248, 0.25)', borderRadius: '14px', padding: '22px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
                     <LockIcon size={22} color="#38bdf8" />
-                    <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>Zero-Knowledge Verification</h3>
+                    <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: 0 }}>Content-Blind Verification</h3>
                   </div>
                   <p style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.6 }}>
                     Audio, video, chat messages, and file transfers travel exclusively over direct peer-to-peer WebRTC channels. No media or keys ever touch any server or database.
                   </p>
                   <div style={{ fontSize: '12px', color: '#38bdf8', fontWeight: 700, marginTop: '12px' }}>
-                    Status: CERTIFIED · Independent Audit Ready
+                    Status: Self-Assessed · Independent Audit Pending
                   </div>
                 </div>
               </div>
 
-              {/* Compliance Certificates Table */}
+              {/* Compliance Alignment Table (self-assessed; not third-party certified) */}
               <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '20px' }}>
-                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '0 0 16px 0' }}>Regulatory Attestations</h3>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '0 0 16px 0' }}>Regulatory Alignment (Self-Assessed)</h3>
                 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   {[
-                    { standard: 'HIPAA Security Rule (45 CFR § 164.312)', type: 'Telemedicine & ePHI', status: 'Fully Compliant (No PHI Stored)', badge: '#34d399' },
-                    { standard: 'GDPR Article 25 & 32', type: 'Data Protection by Design', status: 'Compliant (Zero Server Retention)', badge: '#34d399' },
-                    { standard: 'SOC 2 Type II Readiness', type: 'Trust Services Criteria', status: 'Continuous Monitoring Active', badge: '#38bdf8' },
-                    { standard: 'FIPS 140-3 Cryptographic Core', type: 'Federal Standards', status: 'Active (Post-Quantum Hybrid)', badge: '#a5b4fc' },
+                    { standard: 'HIPAA Security Rule (45 CFR § 164.312)', type: 'Telemedicine & ePHI', status: 'Self-assessed; supports safeguards, no PHI stored', badge: '#34d399' },
+                    { standard: 'GDPR Article 25 & 32', type: 'Data Protection by Design', status: 'Self-assessed alignment; zero server retention', badge: '#34d399' },
+                    { standard: 'SOC 2 Type II Readiness', type: 'Trust Services Criteria', status: 'Not audited; readiness self-assessed', badge: '#94a3b8' },
+                    { standard: 'FIPS 140-3 Cryptographic Core', type: 'Federal Standards', status: 'FIPS-standardized algorithms; not FIPS-validated', badge: '#94a3b8' },
                   ].map((item, idx) => (
                     <div
                       key={idx}

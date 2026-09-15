@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  signaling:
+    build:
+      context: ../../services/signaling-server
+      dockerfile: ../../infra/signaling/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ../../services/signaling-server/.env
+    ports:
+      - "8080:8080"
+    networks:
+      - muvlk
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "443:443"
+      - "80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - muvlk
+    depends_on:
+      - signaling
+
+networks:
+  muvlk:
+
+volumes:
+  caddy_data:
+  caddy_config:

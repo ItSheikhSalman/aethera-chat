@@ -1,0 +1,130 @@
+{
+  "comment": "MUVLK Protocol V3 Authoritative Deterministic Test Vectors — TEST ONLY NEVER USE IN PRODUCTION",
+  "version": "3.0.0",
+  "generated": "2026-09-07T20:14:00Z",
+  "vectors": [
+    {
+      "format": "MUVLK_WIRE_ENVELOPE_V3",
+      "magic": "MREC",
+      "magicHex": "4d524543",
+      "version": 3,
+      "description": "Deterministic MREC binary envelope with XChaCha20-Poly1305 authenticated payload",
+      "keyWarning": "TEST ONLY — NEVER USE IN PRODUCTION",
+      "testKeyHex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+      "input": {
+        "msgType": 1,
+        "keyEpoch": 1,
+        "messageCounter": 42,
+        "nonceHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+        "payloadUtf8": "Hello MUVLK Secure P2P World 2026"
+      },
+      "headerHex": "4d524543030100010000002aa0a1a2a3a4a5a6a7a8a9aaab00000021",
+      "aadHex": "4d524543030100010000002aa0a1a2a3a4a5a6a7a8a9aaab00000021",
+      "expectedCiphertextHex": "59a936a27e384eb1f098016ca52a9efb4b9b94fa8ec6222bce37b752ea27be08ef38",
+      "expectedTagHex": "c5d14210d7e634731a78dcba10a51984",
+      "tamperedVariant": {
+        "description": "Corrupted 1st byte of ciphertext",
+        "tamperedCiphertextHex": "ffa936a27e384eb1f098016ca52a9efb4b9b94fa8ec6222bce37b752ea27be08ef38",
+        "expectedError": "Authentication tag verification failed"
+      }
+    },
+    {
+      "format": "MUVLK_TRANSPORT_V2_FRAME",
+      "magic": "MT2F",
+      "magicHex": "4d543246",
+      "version": 2,
+      "description": "Deterministic MT2F chunked transport frame with 16-byte binary header",
+      "input": {
+        "frameId": 1001,
+        "totalChunks": 2,
+        "chunkIndex": 0,
+        "payloadLength": 16,
+        "payloadHex": "00112233445566778899aabbccddeeff"
+      },
+      "expectedHeaderHex": "4d543246020003e90002000000000010",
+      "expectedFullFrameHex": "4d543246020003e9000200000000001000112233445566778899aabbccddeeff",
+      "tamperedVariant": {
+        "description": "Declared payload length exceeds actual buffer by 100 bytes",
+        "tamperedFrameHex": "4d543246020003e9000200000000007400112233445566778899aabbccddeeff",
+        "expectedError": "Frame payload truncated"
+      }
+    },
+    {
+      "format": "MUVLK_EXTREME100_ENVELOPE",
+      "magic": "EX10",
+      "magicHex": "45583130",
+      "version": 2,
+      "description": "Deterministic Extreme100 padded obfuscated envelope",
+      "keyWarning": "TEST ONLY — NEVER USE IN PRODUCTION",
+      "testKeyHex": "5555555555555555555555555555555555555555555555555555555555555555",
+      "input": {
+        "plaintextUtf8": "Classified Message Content",
+        "bucketTargetBytes": 256
+      },
+      "headerHex": "45583130020000001a000000e6",
+      "tamperedVariant": {
+        "description": "Invalid magic prefix",
+        "tamperedHeaderHex": "00000000020000001a000000e6",
+        "expectedError": "Invalid Extreme100 magic"
+      }
+    },
+    {
+      "format": "MUVLK_FILEDEK_HEADER",
+      "magic": "FDEK",
+      "magicHex": "4644454b",
+      "version": 1,
+      "description": "Deterministic FileDEK 48-byte manifest header",
+      "input": {
+        "fileId": "file_uuid_test_001",
+        "totalSizeBytes": 1048576,
+        "chunkSizeBytes": 65536,
+        "totalChunks": 16,
+        "saltHex": "000102030405060708090a0b0c0d0e0f"
+      },
+      "manifestHeaderHex": "4644454b0100000000001000000001000000000010000102030405060708090a0b0c0d0e0f",
+      "tamperedVariant": {
+        "description": "Chunk size declared as 0 bytes",
+        "tamperedHeaderHex": "4644454b0100000000001000000000000000000010000102030405060708090a0b0c0d0e0f",
+        "expectedError": "Invalid chunk size: must be positive"
+      }
+    },
+    {
+      "format": "MUVLK_SIGNALING_V1_FRAME",
+      "magic": "MSIG",
+      "magicHex": "4d534947",
+      "version": 1,
+      "description": "Deterministic Signaling 122-byte fixed binary envelope",
+      "keyWarning": "TEST ONLY — NEVER USE IN PRODUCTION",
+      "testHmacKeyHex": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "input": {
+        "timestamp": 1772913600000,
+        "sequence": 1,
+        "rendezvousIdHex": "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff",
+        "payloadLength": 32
+      },
+      "fixedHeaderLength": 122,
+      "tamperedVariant": {
+        "description": "Header length truncated to 60 bytes",
+        "truncatedHeaderHex": "4d534947010000019ce36e600000000001",
+        "expectedError": "Signaling header must be exactly 122 bytes"
+      }
+    },
+    {
+      "format": "MUVLK_MANUAL_SIGNALING_BUNDLE",
+      "magic": "MUV1",
+      "version": 1,
+      "description": "Deterministic manual connect bundle prefix and format",
+      "input": {
+        "roomId": "manual_room_test_1",
+        "sdpType": "offer",
+        "fingerprint": "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD"
+      },
+      "bundlePrefix": "MUV1_",
+      "tamperedVariant": {
+        "description": "Missing MUV1 prefix",
+        "tamperedBundle": "INVALID_BUNDLE_DATA",
+        "expectedError": "Invalid manual signaling bundle magic"
+      }
+    }
+  ]
+}

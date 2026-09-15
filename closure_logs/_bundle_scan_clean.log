@@ -1,0 +1,12 @@
+=== CLEAN BUNDLE SCAN (executable *.js/*.css only; source maps excluded) ===
+-- A. forbidden-string hits (file:match), expect none --
+A_COUNT=0
+
+-- B. FORBIDDEN script-src ...'unsafe-inline' (file:match), expect none --
+B_COUNT=0
+
+-- C. ALLOWED style-src 'unsafe-inline' (sanity, expect >=1) --
+
+-- D. 'unsafe-eval' occurrences (file:match), prod expect none --
+D_COUNT=0
+=== CLEAN SCAN DONE ===

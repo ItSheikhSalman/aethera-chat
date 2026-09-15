@@ -1,9 +1,11 @@
 // ============================================================
-// Muvlk Zero-Trace Memory Sanitizer
-// Cryptographic memory wipe engine for anti-forensic security.
-// Overwrites RAM memory buffers with cryptographic noise,
-// bitwise inverted patterns, and zeros before garbage collection.
-// Prevents cold-boot attacks, heap inspection, and RAM dump leakage.
+// Muvlk Best-Effort Memory Sanitizer
+// Best-effort cryptographic memory wipe for anti-forensic hardening.
+// Overwrites reachable RAM buffers with cryptographic noise,
+// bitwise-inverted patterns, and zeros before they are released.
+// NOTE: JavaScript cannot guarantee complete zeroization — the GC/JIT
+// may copy or retain buffers. This reduces (does not eliminate) exposure
+// to cold-boot attacks, heap inspection, and RAM-dump leakage.
 // ============================================================
 
 /**

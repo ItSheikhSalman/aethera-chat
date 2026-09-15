@@ -37,10 +37,13 @@ export async function POST(request) {
       : 'https://muvlk.vercel.app';
 
     const authHeader = request.headers.get('authorization') || request.headers.get('x-api-key') || '';
-    const isLiveKey = authHeader.includes('mvlk_live_');
-    const isTestKey = authHeader.includes('mvlk_test_');
-    const keyVerified = isLiveKey || isTestKey || authHeader.length > 10;
-    const credentialTier = isLiveKey ? 'Production (100-Layer Unlimited)' : isTestKey ? 'Sandbox (Testing)' : 'Community Free';
+    // MZ-P3-005: this endpoint has NO key-verification backend (no database, no key
+    // store) — it cannot actually authenticate a caller. The previous
+    // `keyVerified = ... || authHeader.length > 10` marked ANY non-trivial header as
+    // "verified" and returned `authenticated: true`, a fabricated security claim.
+    // Report the honest state: this is an open, unauthenticated demo room-creation API.
+    const keyVerified = false; // no verification backend exists — never claim authentication
+    const credentialTier = 'Community (unauthenticated · self-hosted demo)';
 
     let body = {};
     try {

@@ -1,0 +1,268 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:6a7f34c2-984a-4e2b-b6d3-96a586fc-20260907",
+  "version": 3,
+  "metadata": {
+    "timestamp": "2026-09-15T00:00:00Z",
+    "comment": "CYCLONEDX 1.5 SBOM — Explicitly scoped to CycloneDX Specification Version 1.5. Revision 3: upgraded next 14.2.35 -> 15.5.25 (single-major framework upgrade remediating the npm Critical advisory GHSA-p293-qw3h-jr36 / GHSA-2xp9-vwfh-vxw4, fixed in 15.5.24); React unchanged at 18.3.1 (satisfies Next 15 peer range ^18.2.0); security-pinned transitive overrides postcss@8.5.28 and nanoid@3.3.19 retained (still same-major-compatible with Next 15's bundled postcss 8.4.31). Revision 2 added the postcss/nanoid overrides.",
+    "tools": [
+      {
+        "vendor": "MUVLK Engineering",
+        "name": "muvlk-sbom-generator",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:npm/securevault-chat@1.0.0",
+      "name": "securevault-chat",
+      "version": "1.0.0",
+      "description": "Post-Quantum End-to-End Encrypted Real-Time WebRTC Communication Platform",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/securevault-chat@1.0.0"
+    },
+    "manufacture": {
+      "name": "MUVLK Core Team"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40noble/ciphers@2.4.0",
+      "name": "@noble/ciphers",
+      "version": "2.4.0",
+      "description": "Auditable Salsa20, ChaCha, Poly1305, AES-SIV ciphers in pure JS",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/%40noble/ciphers@2.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40noble/curves@2.4.0",
+      "name": "@noble/curves",
+      "version": "2.4.0",
+      "description": "Auditable elliptic curve cryptography in pure JS (secp256k1, ed25519, x25519, bn254)",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/%40noble/curves@2.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40noble/hashes@2.4.0",
+      "name": "@noble/hashes",
+      "version": "2.4.0",
+      "description": "Auditable, zero-dependency SHA2, SHA3, RIPEMD, BLAKE2/3, HMAC, HKDF, PBKDF2, Scrypt & Argon2",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/%40noble/hashes@2.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40noble/post-quantum@0.7.1",
+      "name": "@noble/post-quantum",
+      "version": "0.7.1",
+      "description": "NIST post-quantum cryptographic standards: ML-KEM, ML-DSA, SLH-DSA in pure JS",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/%40noble/post-quantum@0.7.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dompurify@3.4.14",
+      "name": "dompurify",
+      "version": "3.4.14",
+      "description": "DOMPurify is a DOM-only, super-fast, ubiquitous HTML sanitizer for the web",
+      "scope": "required",
+      "licenses": [
+        { "license": { "id": "MPL-2.0" } },
+        { "license": { "id": "Apache-2.0" } }
+      ],
+      "purl": "pkg:npm/dompurify@3.4.14"
+    },
+    {
+      "type": "framework",
+      "bom-ref": "pkg:npm/next@15.5.25",
+      "name": "next",
+      "version": "15.5.25",
+      "description": "The React Framework for the Web",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/next@15.5.25"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/postcss@8.5.28",
+      "name": "postcss",
+      "version": "8.5.28",
+      "description": "Tool for transforming styles with JS plugins (transitive via next; security-pinned via npm overrides)",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/postcss@8.5.28",
+      "properties": [
+        { "name": "muvlk:dependency-type", "value": "transitive" },
+        { "name": "muvlk:version-pin", "value": "npm-overrides (audit remediation)" }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/nanoid@3.3.19",
+      "name": "nanoid",
+      "version": "3.3.19",
+      "description": "A tiny, secure, URL-friendly unique string ID generator (transitive via postcss only — Next 15 no longer declares nanoid directly; security-pinned via npm overrides)",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/nanoid@3.3.19",
+      "properties": [
+        { "name": "muvlk:dependency-type", "value": "transitive" },
+        { "name": "muvlk:version-pin", "value": "npm-overrides (audit remediation)" }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/qrcode@1.5.4",
+      "name": "qrcode",
+      "version": "1.5.4",
+      "description": "QR code generator for browser and terminal verification",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/qrcode@1.5.4"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react@18.3.1",
+      "name": "react",
+      "version": "18.3.1",
+      "description": "React is a JavaScript library for building user interfaces",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/react@18.3.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/react-dom@18.3.1",
+      "name": "react-dom",
+      "version": "18.3.1",
+      "description": "React package for working with the DOM",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/react-dom@18.3.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/shamir-secret-sharing@0.0.4",
+      "name": "shamir-secret-sharing",
+      "version": "0.0.4",
+      "description": "Shamir Secret Sharing (REJECTED FOR PRODUCTION USE — GATED TO TEST-ONLY HARNESS)",
+      "scope": "excluded",
+      "licenses": [{ "license": { "id": "BSD-3-Clause" } }],
+      "purl": "pkg:npm/shamir-secret-sharing@0.0.4",
+      "properties": [
+        {
+          "name": "muvlk:security-advisory",
+          "value": "PVY-01-002"
+        },
+        {
+          "name": "muvlk:production-status",
+          "value": "BLOCKED_PENDING_DEPENDENCY_VERIFICATION"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:npm/muvlk-signaling-server@1.0.0",
+      "name": "muvlk-signaling-server",
+      "version": "1.0.0",
+      "description": "Standalone WebSocket signaling daemon for WebRTC rendezvous",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/muvlk-signaling-server@1.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/ws@8.18.0",
+      "name": "ws",
+      "version": "8.18.0",
+      "description": "Simple to use, blazing fast and thoroughly tested WebSocket client and server for Node.js",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:npm/ws@8.18.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/dotenv@16.4.5",
+      "name": "dotenv",
+      "version": "16.4.5",
+      "description": "Loads environment variables from .env file",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "BSD-2-Clause" } }],
+      "purl": "pkg:npm/dotenv@16.4.5"
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/node@24.16.0-alpine?digest=sha256%3A4ba4b72c91cf95c738e4a77feefd85c88b48873bc0e19483fc1277a0bc0ef052",
+      "name": "node",
+      "version": "24.16.0-alpine",
+      "description": "Immutable base container image for Node.js frontend and signaling runtime",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "MIT" } }],
+      "purl": "pkg:docker/node@24.16.0-alpine?digest=sha256%3A4ba4b72c91cf95c738e4a77feefd85c88b48873bc0e19483fc1277a0bc0ef052"
+    },
+    {
+      "type": "container",
+      "bom-ref": "pkg:docker/coturn/coturn@4.6.3-alpine?digest=sha256%3Ad808e06c710db444bbff6331904a11581414ea202970b1d3d63351d386d999ec",
+      "name": "coturn",
+      "version": "4.6.3-alpine",
+      "description": "Immutable base container image for self-hosted coturn STUN/TURN relay",
+      "scope": "required",
+      "licenses": [{ "license": { "id": "BSD-3-Clause" } }],
+      "purl": "pkg:docker/coturn/coturn@4.6.3-alpine?digest=sha256%3Ad808e06c710db444bbff6331904a11581414ea202970b1d3d63351d386d999ec"
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "pkg:npm/securevault-chat@1.0.0",
+      "dependsOn": [
+        "pkg:npm/%40noble/ciphers@2.4.0",
+        "pkg:npm/%40noble/curves@2.4.0",
+        "pkg:npm/%40noble/hashes@2.4.0",
+        "pkg:npm/%40noble/post-quantum@0.7.1",
+        "pkg:npm/dompurify@3.4.14",
+        "pkg:npm/next@15.5.25",
+        "pkg:npm/qrcode@1.5.4",
+        "pkg:npm/react@18.3.1",
+        "pkg:npm/react-dom@18.3.1"
+      ]
+    },
+    {
+      "ref": "pkg:npm/muvlk-signaling-server@1.0.0",
+      "dependsOn": [
+        "pkg:npm/ws@8.18.0",
+        "pkg:npm/dotenv@16.4.5"
+      ]
+    },
+    {
+      "ref": "pkg:npm/next@15.5.25",
+      "dependsOn": [
+        "pkg:npm/postcss@8.5.28"
+      ]
+    },
+    {
+      "ref": "pkg:npm/postcss@8.5.28",
+      "dependsOn": [
+        "pkg:npm/nanoid@3.3.19"
+      ]
+    },
+    {
+      "ref": "pkg:npm/nanoid@3.3.19",
+      "dependsOn": []
+    }
+  ]
+}

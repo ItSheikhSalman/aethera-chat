@@ -158,13 +158,13 @@ export default function VideoCallWidget({ roomId }) {
         {/* Hero Introduction */}
         <section>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '4px 12px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', color: '#34d399', fontSize: '12px', fontWeight: 600, marginBottom: '16px' }}>
-            <ShieldCheckIcon size={14} /> Zero-Knowledge WebRTC Infrastructure
+            <ShieldCheckIcon size={14} /> Content-Blind WebRTC Signaling Infrastructure
           </div>
           <h1 style={{ fontSize: '42px', fontWeight: 900, letterSpacing: '-1px', margin: '0 0 16px', lineHeight: 1.15 }}>
             Muvlk Developer API &amp; Embed SDK
           </h1>
           <p style={{ fontSize: '17px', color: '#94a3b8', maxWidth: '800px', lineHeight: 1.6, margin: 0 }}>
-            Embed secure, military-grade end-to-end encrypted video calls, audio conferences, and P2P file transfers directly into your website, telemedicine portal, online tutoring app, or SaaS in minutes.
+            Embed end-to-end encrypted video calls, audio conferences, and P2P file transfers — secured with AES-256-GCM and XChaCha20-Poly1305 plus post-quantum ML-KEM-768 key exchange — directly into your website, telemedicine portal, online tutoring app, or SaaS in minutes.
           </p>
         </section>
 
@@ -424,7 +424,7 @@ window.addEventListener('message', (event) => {
 
       {/* Docs Footer */}
       <footer style={{ borderTop: '1px solid rgba(255, 255, 255, 0.08)', padding: '32px 24px', textAlign: 'center', color: '#64748b', fontSize: '13px' }}>
-        <div>&copy; {new Date().getFullYear()} Muvlk. Zero-Knowledge Peer-to-Peer Communication API.</div>
+        <div>&copy; {new Date().getFullYear()} Muvlk. Content-Blind Peer-to-Peer Communication API.</div>
         <div style={{ marginTop: '8px' }}>
           <Link href="/" style={{ color: '#818cf8', textDecoration: 'none', marginRight: '16px' }}>Home</Link>
           <a href="#quickstart" style={{ color: '#94a3b8', textDecoration: 'none', marginRight: '16px' }}>Documentation</a>

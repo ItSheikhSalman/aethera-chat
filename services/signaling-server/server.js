@@ -1,0 +1,490 @@
+// ============================================================
+// MUVLK Signaling Server — Main Entry
+// Self-hosted WebSocket signaling for WebRTC peer rendezvous.
+//
+// This server handles ONLY:
+//   - Room rendezvous
+//   - SDP/ICE forwarding (opaque ciphertext where encrypted)
+//   - Peer presence
+//   - Heartbeat
+//   - TURN credential issuance
+//
+// It MUST NOT:
+//   - Store chat messages
+//   - Decrypt application payloads
+//   - Verify peer identity
+//   - Act as a message relay after DataChannel establishment
+// ============================================================
+
+require('dotenv').config();
+
+const http = require('node:http');
+const { WebSocketServer } = require('ws');
+const { RoomManager } = require('./room.js');
+const { generateTurnCredentials, TurnCredentialRateLimiter } = require('./turnCredentials.js');
+const {
+  validateMessageType,
+  getSizeLimit,
+  SIZE_LIMITS,
+  RateLimiter,
+  validateOrigin,
+} = require('./auth.js');
+
+// ---- Configuration ----
+const config = {
+  host: process.env.SIGNALING_HOST || '0.0.0.0',
+  port: parseInt(process.env.SIGNALING_PORT || '8080', 10),
+  allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000').split(',').map(s => s.trim()),
+  maxRoomPeers: parseInt(process.env.MAX_ROOM_PEERS || '10', 10),
+  roomTtlSeconds: parseInt(process.env.ROOM_TTL_SECONDS || '1800', 10),
+  maxRoomsPerIp: parseInt(process.env.MAX_ROOMS_PER_IP || '20', 10),
+  maxWsFrameBytes: parseInt(process.env.MAX_WS_FRAME_BYTES || '131072', 10),
+  maxMessagesPerSecond: parseInt(process.env.RATE_LIMIT_MESSAGES_PER_SECOND || '60', 10),
+  maxJoinsPerIpPerMinute: parseInt(process.env.MAX_JOINS_PER_IP_PER_MINUTE || '30', 10),
+  turnHost: process.env.TURN_HOST || 'localhost',
+  turnSharedSecret: process.env.TURN_SHARED_SECRET || '',
+  turnCredentialTtl: parseInt(process.env.TURN_CREDENTIAL_TTL_SECONDS || '1800', 10),
+  turnRealm: process.env.TURN_REALM || 'muvlk.local',
+  rateLimitTurnPerSocket: parseInt(process.env.RATE_LIMIT_TURN_CREDENTIALS_PER_SOCKET || '5', 10),
+};
+
+// Validate TURN secret is not default
+if (config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND' || !config.turnSharedSecret) {
+  console.warn('[WARN] TURN_SHARED_SECRET is not configured. TURN credential issuance will be disabled.');
+}
+
+// ---- Services ----
+const roomManager = new RoomManager({
+  maxPeers: config.maxRoomPeers,
+  roomTtlSeconds: config.roomTtlSeconds,
+  maxRoomsPerIp: config.maxRoomsPerIp,
+});
+
+const rateLimiter = new RateLimiter({
+  maxMessagesPerSecond: config.maxMessagesPerSecond,
+  maxJoinsPerIpPerMinute: config.maxJoinsPerIpPerMinute,
+  maxIceCandidatesPerPeer: 100,
+});
+
+const turnRateLimiter = new TurnCredentialRateLimiter({
+  maxPerSocket: config.rateLimitTurnPerSocket,
+  maxPerIpPerMinute: 10,
+});
+
+// ---- HTTP Server ----
+const httpServer = http.createServer((req, res) => {
+  // Health endpoint
+  if (req.method === 'GET' && req.url === '/healthz') {
+    const stats = roomManager.getStats();
+    // No sensitive data in health output
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      status: 'ok',
+      uptime: process.uptime(),
+      rooms: stats.activeRooms,
+      connections: stats.activeSockets,
+    }));
+    return;
+  }
+
+  res.writeHead(404);
+  res.end('Not Found');
+});
+
+// ---- WebSocket Server ----
+const wss = new WebSocketServer({
+  server: httpServer,
+  path: '/v1',
+  maxPayload: config.maxWsFrameBytes,
+  verifyClient: (info, cb) => {
+    const origin = info.origin || info.req.headers.origin;
+    if (!validateOrigin(origin, config.allowedOrigins)) {
+      console.log(`[Auth] Rejected connection from origin: ${origin}`);
+      cb(false, 403, 'Forbidden: Invalid origin');
+      return;
+    }
+    cb(true);
+  },
+});
+
+// Per-socket state
+const socketState = new WeakMap(); // ws -> { ip, rendezvousId, peerId, lastPing }
+
+function getClientIp(req) {
+  return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+}
+
+wss.on('connection', (ws, req) => {
+  const clientIp = getClientIp(req);
+  const state = { ip: clientIp, rendezvousId: null, peerId: null, lastPing: Date.now() };
+  socketState.set(ws, state);
+
+  console.log(`[WS] Connection from ${clientIp}`);
+
+  ws.on('message', (rawData, isBinary) => {
+    try {
+      // Rate limit
+      if (!rateLimiter.checkMessageRate(ws)) {
+        sendError(ws, 'Rate limit exceeded');
+        return;
+      }
+
+      if (isBinary) {
+        // Binary message — encrypted signaling envelope
+        // Forward as-is to target peer (server doesn't decrypt)
+        handleBinaryMessage(ws, state, rawData);
+        return;
+      }
+
+      // Text/JSON message
+      const dataStr = rawData.toString();
+
+      // Absolute size check (Correction #5)
+      if (dataStr.length > SIZE_LIMITS.ABSOLUTE) {
+        sendError(ws, 'Message exceeds absolute size limit');
+        return;
+      }
+
+      const msg = JSON.parse(dataStr);
+      if (!msg || !msg.type) {
+        sendError(ws, 'Invalid message format');
+        return;
+      }
+
+      // Validate message type (Correction #12)
+      const typeCheck = validateMessageType(msg.type);
+      if (!typeCheck.valid) {
+        sendError(ws, typeCheck.reason);
+        return;
+      }
+
+      // Per-type size check (Correction #5)
+      const sizeLimit = getSizeLimit(msg.type);
+      if (dataStr.length > sizeLimit) {
+        sendError(ws, `Message type ${msg.type} exceeds size limit (${dataStr.length} > ${sizeLimit})`);
+        return;
+      }
+
+      handleMessage(ws, state, msg, clientIp);
+    } catch (err) {
+      console.error('[WS] Message processing error:', err.message);
+      sendError(ws, 'Invalid message');
+    }
+  });
+
+  ws.on('close', () => {
+    if (state.rendezvousId && state.peerId) {
+      roomManager.leaveRoom(state.rendezvousId, state.peerId);
+      rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
+    }
+    console.log(`[WS] Disconnected: ${clientIp}`);
+  });
+
+  ws.on('error', (err) => {
+    console.error(`[WS] Socket error from ${clientIp}:`, err.message);
+  });
+});
+
+// ---- Message Handlers ----
+
+function handleMessage(ws, state, msg, clientIp) {
+  switch (msg.type) {
+    case 'ROOM_JOIN':
+      handleRoomJoin(ws, state, msg, clientIp);
+      break;
+
+    case 'ROOM_LEAVE':
+      handleRoomLeave(ws, state, msg);
+      break;
+
+    case 'OFFER':
+    case 'ANSWER':
+    case 'ICE_CANDIDATE':
+    case 'ICE_COMPLETE':
+    case 'RENEGOTIATE':
+    case 'ICE_RESTART':
+      handleSignalingForward(ws, state, msg);
+      break;
+
+    case 'PING':
+      handlePing(ws, state);
+      break;
+
+    case 'TURN_CREDENTIALS':
+      handleTurnCredentialRequest(ws, state, clientIp);
+      break;
+
+    default:
+      sendError(ws, `Unhandled message type: ${msg.type}`);
+  }
+}
+
+function handleRoomJoin(ws, state, msg, clientIp) {
+  if (!msg.rendezvousId || !msg.peerId) {
+    sendError(ws, 'ROOM_JOIN requires rendezvousId and peerId');
+    return;
+  }
+
+  // Rate limit joins
+  if (!rateLimiter.checkJoinRate(clientIp)) {
+    sendError(ws, 'Join rate limit exceeded');
+    return;
+  }
+
+  // Leave previous room if any
+  if (state.rendezvousId && state.peerId) {
+    roomManager.leaveRoom(state.rendezvousId, state.peerId);
+  }
+
+  state.rendezvousId = msg.rendezvousId;
+  state.peerId = msg.peerId;
+
+  const result = roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
+
+  if (result.error) {
+    sendError(ws, result.error);
+    return;
+  }
+
+  // Send peer list to the joining peer
+  sendJson(ws, {
+    type: 'PEER_LIST',
+    peers: result.peers,
+  });
+
+  // Notify existing peers about the new peer
+  const notification = JSON.stringify({
+    type: 'ROOM_JOIN',
+    peerId: msg.peerId,
+  });
+  roomManager.broadcastToRoom(msg.rendezvousId, msg.peerId, notification);
+}
+
+function handleRoomLeave(ws, state, msg) {
+  if (state.rendezvousId && state.peerId) {
+    roomManager.leaveRoom(state.rendezvousId, state.peerId);
+    rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
+    state.rendezvousId = null;
+    state.peerId = null;
+  }
+}
+
+function handleSignalingForward(ws, state, msg) {
+  if (!state.rendezvousId || !state.peerId) {
+    sendError(ws, 'Not in a room');
+    return;
+  }
+
+  if (!msg.to && !msg.rendezvousId) {
+    sendError(ws, 'Missing target peer');
+    return;
+  }
+
+  // ICE candidate rate limit
+  if (msg.type === 'ICE_CANDIDATE') {
+    if (!rateLimiter.checkIceCandidateRate(state.rendezvousId, state.peerId)) {
+      sendError(ws, 'ICE candidate rate limit exceeded');
+      return;
+    }
+  }
+
+  // Add sender info and forward
+  const forwarded = JSON.stringify({
+    ...msg,
+    from: state.peerId,
+  });
+
+  if (msg.to) {
+    // Targeted forward
+    const sent = roomManager.forwardToPeer(state.rendezvousId, state.peerId, msg.to, forwarded);
+    if (!sent) {
+      sendError(ws, 'Target peer not found');
+    }
+  } else {
+    // Broadcast to room
+    roomManager.broadcastToRoom(state.rendezvousId, state.peerId, forwarded);
+  }
+}
+
+// ---- Binary Signaling Envelope Routing (MZ-P3) ----
+// Wire format (see src/lib/transport/signalingCrypto.js serializeSignalingEnvelope):
+//   outerHeaderLen(2 BE) || outerHeader(122) || nonce(24) || ciphertext
+// The 122-byte outer header is authenticated-but-cleartext AEAD AAD, so the
+// server can read routing fields WITHOUT decrypting the payload. Header offsets
+// (from buildOuterHeader): Sender[36..52), Recipient[52..68), MessageType[68..70).
+const BIN_LEN_PREFIX = 2;
+const BIN_HEADER_LEN = 122; // CANONICAL_AAD_LENGTH
+const BIN_NONCE_LEN = 24;
+const BIN_PEERID_LEN = 16;
+const BIN_SENDER_OFF = BIN_LEN_PREFIX + 36; // 38
+const BIN_RECIPIENT_OFF = BIN_LEN_PREFIX + 52; // 54
+const BIN_MSGTYPE_OFF = BIN_LEN_PREFIX + 68; // 70
+const BIN_MIN_LEN = BIN_LEN_PREFIX + BIN_HEADER_LEN + BIN_NONCE_LEN; // 148
+const MSGTYPE_ICE_CANDIDATE = 6; // per buildOuterHeader typeMap
+
+function handleBinaryMessage(ws, state, rawData) {
+  if (!state.rendezvousId || !state.peerId) {
+    return; // Not in a room — ignore binary
+  }
+
+  // Normalize to a single Buffer for header inspection (ws delivers a Buffer for
+  // binary frames; guard the fragmented / typed-array cases defensively).
+  let buf;
+  if (Buffer.isBuffer(rawData)) buf = rawData;
+  else if (Array.isArray(rawData)) buf = Buffer.concat(rawData);
+  else buf = Buffer.from(rawData);
+
+  // MZ-P3: targeted routing (was: broadcast to the whole room). The previous
+  // implementation forwarded every encrypted envelope to ALL room peers, which
+  // (a) delivered each peer's targeted OFFER/ANSWER/ICE to unintended peers,
+  // breaking mesh signaling and spreading envelopes wider than necessary,
+  // (b) bypassed the per-peer ICE-candidate rate limit the JSON path enforces,
+  // and (c) never refreshed room activity, so a binary-only session could let
+  // its own room TTL-expire underneath it. Binary signaling is ALWAYS targeted
+  // (the client only sends OFFER/ANSWER/ICE via the encrypted binary path, each
+  // with a recipient), so parse the cleartext outer header and forward ONLY to
+  // the named recipient — failing closed on any malformed / non-canonical frame.
+  if (buf.length < BIN_MIN_LEN) {
+    sendError(ws, 'Malformed binary signaling envelope');
+    return;
+  }
+  if (buf.readUInt16BE(0) !== BIN_HEADER_LEN) {
+    // Only the canonical 122-byte signaling envelope is routable. Reject
+    // anything else rather than broadcasting an unroutable blob.
+    sendError(ws, 'Unsupported binary signaling envelope format');
+    return;
+  }
+
+  // Anti-cross-wiring: the envelope's authenticated sender field MUST match the
+  // peer identity this socket joined with. The header is AEAD AAD, so the server
+  // cannot rewrite `from` the way it does on the JSON path; refusing envelopes
+  // whose sender field disagrees with the authenticated socket is the closest
+  // equivalent guarantee and prevents a peer from mislabeling its origin.
+  const headerSenderHex = buf.toString('hex', BIN_SENDER_OFF, BIN_SENDER_OFF + BIN_PEERID_LEN);
+  if (headerSenderHex !== state.peerId) {
+    sendError(ws, 'Binary signaling envelope sender mismatch');
+    return;
+  }
+
+  const recipientHex = buf.toString('hex', BIN_RECIPIENT_OFF, BIN_RECIPIENT_OFF + BIN_PEERID_LEN);
+  if (!recipientHex || recipientHex === state.peerId) {
+    sendError(ws, 'Binary signaling envelope has no valid recipient');
+    return;
+  }
+
+  // Apply the same per-peer ICE-candidate rate limit the JSON path enforces, so
+  // binary ICE cannot bypass the cap.
+  if (buf.readUInt16BE(BIN_MSGTYPE_OFF) === MSGTYPE_ICE_CANDIDATE) {
+    if (!rateLimiter.checkIceCandidateRate(state.rendezvousId, state.peerId)) {
+      sendError(ws, 'ICE candidate rate limit exceeded');
+      return;
+    }
+  }
+
+  // Forward the exact original bytes (the envelope is authenticated; any mutation
+  // would break the AEAD tag). forwardToPeer also verifies room membership and
+  // refreshes room activity.
+  const sent = roomManager.forwardToPeer(state.rendezvousId, state.peerId, recipientHex, buf);
+  if (!sent) {
+    sendError(ws, 'Target peer not found');
+  }
+}
+
+function handlePing(ws, state) {
+  state.lastPing = Date.now();
+  sendJson(ws, { type: 'PONG', timestamp: Date.now() });
+}
+
+function handleTurnCredentialRequest(ws, state, clientIp) {
+  if (!config.turnSharedSecret || config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND') {
+    sendError(ws, 'TURN credential service not configured');
+    return;
+  }
+
+  if (!state.rendezvousId || !state.peerId) {
+    sendError(ws, 'Must be in a room to request TURN credentials');
+    return;
+  }
+
+  // Rate limit (Correction #8)
+  const check = turnRateLimiter.checkAllowed(ws, clientIp);
+  if (!check.allowed) {
+    sendError(ws, check.reason);
+    return;
+  }
+
+  const credentials = generateTurnCredentials(
+    config.turnHost,
+    config.turnSharedSecret,
+    config.turnCredentialTtl,
+    config.turnRealm,
+    state.peerId
+  );
+
+  turnRateLimiter.recordIssuance(ws, clientIp);
+
+  sendJson(ws, {
+    type: 'TURN_CREDENTIALS',
+    credentials,
+  });
+}
+
+// ---- Helpers ----
+
+function sendJson(ws, obj) {
+  if (ws.readyState === 1) {
+    try { ws.send(JSON.stringify(obj)); } catch (e) { /* ignore */ }
+  }
+}
+
+function sendError(ws, message) {
+  sendJson(ws, { type: 'ERROR', message });
+}
+
+// ---- Dead Socket Cleanup ----
+const HEARTBEAT_TIMEOUT = 60000; // 60 seconds without ping
+setInterval(() => {
+  wss.clients.forEach((ws) => {
+    const state = socketState.get(ws);
+    if (state && Date.now() - state.lastPing > HEARTBEAT_TIMEOUT) {
+      console.log(`[WS] Cleaning dead socket: ${state.ip}`);
+      ws.terminate();
+    }
+  });
+  turnRateLimiter.cleanup();
+}, 30000);
+
+// ---- Start Server ----
+httpServer.listen(config.port, config.host, () => {
+  console.log('============================================================');
+  console.log('MUVLK SIGNALING SERVER');
+  console.log(`Listening on ${config.host}:${config.port}`);
+  console.log(`WebSocket path: /v1`);
+  console.log(`Allowed origins: ${config.allowedOrigins.join(', ')}`);
+  console.log(`Max room peers: ${config.maxRoomPeers}`);
+  console.log(`Room TTL: ${config.roomTtlSeconds}s`);
+  console.log(`TURN host: ${config.turnHost}`);
+  console.log(`TURN credentials: ${config.turnSharedSecret ? 'ENABLED' : 'DISABLED'}`);
+  console.log('============================================================');
+});
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+  console.log('[Server] SIGTERM received, shutting down...');
+  wss.close();
+  httpServer.close();
+  roomManager.destroy();
+  rateLimiter.destroy();
+  process.exit(0);
+});
+
+process.on('SIGINT', () => {
+  console.log('[Server] SIGINT received, shutting down...');
+  wss.close();
+  httpServer.close();
+  roomManager.destroy();
+  rateLimiter.destroy();
+  process.exit(0);
+});
+
+module.exports = { httpServer, wss, roomManager, config };

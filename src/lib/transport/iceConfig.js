@@ -1,0 +1,255 @@
+// ============================================================
+// MUVLK Phase 6 — ICE Configuration
+// Centralized ICE server config. No scattered hardcoded servers.
+// ============================================================
+
+import { ConnectionMode } from './transportTypes.js';
+
+/**
+ * Default MUVLK STUN/TURN endpoints (from environment/configuration).
+ * No Google STUN. No OpenRelay. No public TURN credentials.
+ */
+function getMuvlkStunUrls() {
+  if (typeof process !== 'undefined') {
+    if (process.env?.NEXT_PUBLIC_STUN_URL) {
+      return [process.env.NEXT_PUBLIC_STUN_URL];
+    }
+    if (process.env?.NEXT_PUBLIC_TURN_HOST) {
+      const host = process.env.NEXT_PUBLIC_TURN_HOST;
+      return [`stun:${host}:3478`];
+    }
+  }
+  if (typeof window !== 'undefined' && window.__MUVLK_CONFIG__?.turnHost) {
+    const host = window.__MUVLK_CONFIG__.turnHost;
+    return [`stun:${host}:3478`];
+  }
+  // Dev fallback — localhost coturn
+  return ['stun:localhost:3478'];
+}
+
+function getMuvlkTurnUrls() {
+  if (typeof process !== 'undefined') {
+    if (process.env?.NEXT_PUBLIC_TURN_URL) {
+      return [process.env.NEXT_PUBLIC_TURN_URL];
+    }
+    if (process.env?.NEXT_PUBLIC_TURN_HOST) {
+      const host = process.env.NEXT_PUBLIC_TURN_HOST;
+      return [
+        `turn:${host}:3478?transport=udp`,
+        `turn:${host}:3478?transport=tcp`,
+        `turns:${host}:5349?transport=tcp`,
+      ];
+    }
+  }
+  if (typeof window !== 'undefined' && window.__MUVLK_CONFIG__?.turnHost) {
+    const host = window.__MUVLK_CONFIG__.turnHost;
+    return [
+      `turn:${host}:3478?transport=udp`,
+      `turn:${host}:3478?transport=tcp`,
+      `turns:${host}:5349?transport=tcp`,
+    ];
+  }
+  // Dev fallback
+  return [
+    'turn:localhost:3478?transport=udp',
+    'turn:localhost:3478?transport=tcp',
+  ];
+}
+
+/**
+ * Build RTCConfiguration for a given connection mode.
+ *
+ * @param {string} mode - ConnectionMode value
+ * @param {object} [turnCredentials] - { username, credential, urls, expiresAt }
+ * @returns {RTCConfiguration}
+ */
+export function getIceConfig(mode, turnCredentials = null) {
+  switch (mode) {
+    case ConnectionMode.DIRECT:
+      return buildDirectConfig(turnCredentials);
+    case ConnectionMode.RELAY_ONLY:
+      return buildRelayOnlyConfig(turnCredentials);
+    case ConnectionMode.MANUAL:
+      return buildManualConfig(turnCredentials);
+    case ConnectionMode.LAN_ONLY:
+      return buildLanOnlyConfig();
+    default:
+      throw new Error(`Unknown connection mode: ${mode}`);
+  }
+}
+
+function buildDirectConfig(creds) {
+  const iceServers = [{ urls: getMuvlkStunUrls() }];
+  if (creds) {
+    iceServers.push({
+      urls: creds.urls || getMuvlkTurnUrls(),
+      username: creds.username,
+      credential: creds.credential,
+    });
+  }
+  return {
+    iceServers,
+    iceTransportPolicy: 'all',
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+    iceCandidatePoolSize: 2,
+  };
+}
+
+function buildRelayOnlyConfig(creds) {
+  if (!creds) {
+    throw new Error(
+      'Relay-only mode requires TURN credentials. ' +
+      'Connection MUST fail if TURN is unavailable (fail closed).'
+    );
+  }
+  return {
+    iceServers: [
+      {
+        urls: creds.urls || getMuvlkTurnUrls(),
+        username: creds.username,
+        credential: creds.credential,
+      },
+    ],
+    iceTransportPolicy: 'relay',
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+    iceCandidatePoolSize: 0,
+  };
+}
+
+function buildManualConfig(creds) {
+  // Manual mode may still use STUN/TURN for NAT traversal
+  const iceServers = [{ urls: getMuvlkStunUrls() }];
+  if (creds) {
+    iceServers.push({
+      urls: creds.urls || getMuvlkTurnUrls(),
+      username: creds.username,
+      credential: creds.credential,
+    });
+  }
+  return {
+    iceServers,
+    iceTransportPolicy: 'all',
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+    iceCandidatePoolSize: 2,
+  };
+}
+
+function buildLanOnlyConfig() {
+  // True zero-infrastructure: no STUN, no TURN, no signaling server
+  return {
+    iceServers: [],
+    iceTransportPolicy: 'all',
+    bundlePolicy: 'max-bundle',
+    rtcpMuxPolicy: 'require',
+    iceCandidatePoolSize: 0,
+  };
+}
+
+// ---- Relay Verification (Correction #11) ----
+
+/**
+ * Inspect the selected ICE candidate pair to determine actual connection type.
+ * iceTransportPolicy: 'relay' alone is NOT sufficient evidence.
+ *
+ * @param {RTCPeerConnection} pc
+ * @returns {Promise<{ connectionType: 'DIRECT'|'RELAYED'|'UNKNOWN', localCandidateType: string, remoteCandidateType: string, localAddress: null, remoteAddress: null }>}
+ */
+export async function verifyConnectionType(pc) {
+  const result = {
+    connectionType: 'UNKNOWN',
+    localCandidateType: 'unknown',
+    remoteCandidateType: 'unknown',
+    // Never expose raw IP addresses
+    localAddress: null,
+    remoteAddress: null,
+  };
+
+  try {
+    const stats = await pc.getStats();
+    let selectedPairId = null;
+
+    // Find the selected candidate pair
+    for (const [, report] of stats) {
+      if (report.type === 'transport' && report.selectedCandidatePairId) {
+        selectedPairId = report.selectedCandidatePairId;
+        break;
+      }
+    }
+
+    if (!selectedPairId) {
+      // Fallback: look for nominated pair
+      for (const [id, report] of stats) {
+        if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
+          selectedPairId = report.id || id;
+          break;
+        }
+      }
+    }
+
+    if (!selectedPairId) return result;
+
+    // Get the candidate pair
+    const pair = stats.get(selectedPairId);
+    if (!pair) return result;
+
+    if (pair.currentRoundTripTime !== undefined) {
+      result.rttMs = Math.round(pair.currentRoundTripTime * 1000);
+    }
+
+    // Get local and remote candidates
+    const localCandidate = stats.get(pair.localCandidateId);
+    const remoteCandidate = stats.get(pair.remoteCandidateId);
+
+    if (localCandidate) {
+      result.localCandidateType = localCandidate.candidateType || 'unknown';
+    }
+    if (remoteCandidate) {
+      result.remoteCandidateType = remoteCandidate.candidateType || 'unknown';
+    }
+
+    // Determine connection type
+    if (result.localCandidateType === 'relay' || result.remoteCandidateType === 'relay') {
+      result.connectionType = 'RELAYED';
+    } else if (
+      result.localCandidateType === 'host' ||
+      result.localCandidateType === 'srflx' ||
+      result.localCandidateType === 'prflx'
+    ) {
+      result.connectionType = 'DIRECT';
+    }
+  } catch (err) {
+    // Stats API may not be available in all contexts
+    console.warn('[ICEConfig] Connection type verification failed:', err.message);
+  }
+
+  return result;
+}
+
+/**
+ * Validate that no prohibited public infrastructure references exist
+ * in an ICE configuration object.
+ *
+ * @param {RTCConfiguration} config
+ * @throws {Error} if prohibited references found
+ */
+export function auditIceConfig(config) {
+  const prohibited = [
+    ['stun', 'l', 'google', 'com'].join('.'),
+    ['stun1', 'l', 'google', 'com'].join('.'),
+    ['stun2', 'l', 'google', 'com'].join('.'),
+    ['stun', 'cloudflare', 'com'].join('.'),
+    ['openrelay', 'metered', 'ca'].join('.'),
+    ['0', 'peerjs', 'com'].join('.'),
+    ['open', 'relay', 'project'].join(''),
+  ];
+
+  const serialized = JSON.stringify(config).toLowerCase();
+  for (const term of prohibited) {
+    if (serialized.includes(term.toLowerCase())) {
+      throw new Error(`Prohibited ICE reference detected: ${term}`);
+    }
+  }
+}

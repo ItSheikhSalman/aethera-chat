@@ -1,12 +1,12 @@
 // ============================================================
-// Tamper-Evident Signed Merkle Audit Log
+// Tamper-Evident Signed SHA3-512 Audit Log
 // Conforming to 2060–2075 Immutable Security Architecture
 // Every cryptographic event (KeyExchange, Rekey, FileDecrypt, CallState)
-// is appended to an immutable Merkle-linked SHA3-512 hash chain.
+// is appended to an immutable SHA3-512 hash chain.
 // Any tampering, deletion, or modification immediately invalidates the chain.
 // ============================================================
 
-import { sha3_512 } from './advancedPostQuantum';
+import { sha3_512 } from './crypto/demo/advancedPostQuantum';
 
 const GENESIS_BLOCK_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
 

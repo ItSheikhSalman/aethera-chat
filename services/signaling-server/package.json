@@ -1,0 +1,15 @@
+{
+  "name": "muvlk-signaling-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MUVLK self-hosted WebSocket signaling server for WebRTC peer rendezvous",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "dotenv": "^16.4.5"
+  }
+}

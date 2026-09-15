@@ -1,9 +1,11 @@
 'use client';
 
+import DOMPurify from 'dompurify';
+
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PeerManager } from '@/lib/peer';
-import { FileReceiver, sendFile, sendFileToPeers, fileToDataUrl } from '@/lib/fileTransfer';
+import { FileReceiver, sendFile, sendFileToPeers, fileToDataUrl } from '@/lib/crypto/production/fileTransfer';
 import {
   formatTime,
   formatDuration,
@@ -23,9 +25,9 @@ import {
 } from '@/lib/sounds';
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
-import { SECURITY_LAYERS_100 } from '@/lib/encryption';
+import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 import { secureMemoryWipe, sanitizeSessionRAM } from '@/lib/memorySanitizer';
-import { attachPeerConnectionE2EE, generateCallSAS } from '@/lib/mediaEncryption';
+import { attachPeerConnectionE2EE, generateCallSAS } from '@/lib/crypto/production/mediaEncryption';
 import QuantumProofModal from './QuantumProofModal';
 import {
   MuvlkLogo,
@@ -317,6 +319,56 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [showBurnTimerPicker, setShowBurnTimerPicker] = useState(false);
   const [isRoomLocked, setIsRoomLocked] = useState(false);
 
+  // Protocol V3 trust state
+  const [trustLevel, setTrustLevel] = useState('ANONYMOUS_SECRET_VERIFIED');
+  const [activeSuite, setActiveSuite] = useState('MUVLK_V3_MAXIMUM_PQ');
+  const [myFingerprint, setMyFingerprint] = useState(null);
+  const [peerFingerprints, setPeerFingerprints] = useState({});
+
+  // Trust-level presentation. Wording is deliberately precise about what each
+  // level actually proves — an anonymous room is authenticated by the shared
+  // room secret only, not by any persistent identity.
+  const TRUST_DISPLAY = {
+    ANONYMOUS_SECRET_VERIFIED: {
+      label: 'Anonymous Secret-Verified',
+      short: 'Anonymous',
+      color: '#38bdf8',
+      bg: 'rgba(56, 189, 248, 0.12)',
+      border: 'rgba(56, 189, 248, 0.35)',
+      detail: 'Session authenticated by the shared room secret. No persistent identity was presented.',
+    },
+    VERIFIED_PERSISTENT_IDENTITY: {
+      label: 'Verified Persistent Identity',
+      short: 'Verified',
+      color: '#34d399',
+      bg: 'rgba(16, 185, 129, 0.12)',
+      border: 'rgba(16, 185, 129, 0.35)',
+      detail: 'ML-DSA-87 identity certificate verified and pinned for this contact.',
+    },
+    MANUALLY_SAS_VERIFIED: {
+      label: 'Manually SAS Verified',
+      short: 'SAS Verified',
+      color: '#a78bfa',
+      bg: 'rgba(167, 139, 250, 0.12)',
+      border: 'rgba(167, 139, 250, 0.35)',
+      detail: 'You compared fingerprints out of band. This is the strongest available assurance.',
+    },
+    UNVERIFIED_LEGACY: {
+      label: 'Unverified / Legacy',
+      short: 'Legacy',
+      color: '#fbbf24',
+      bg: 'rgba(251, 191, 36, 0.12)',
+      border: 'rgba(251, 191, 36, 0.35)',
+      detail: 'Legacy V2 connection or an identity that could not be verified.',
+    },
+  };
+  const trustInfo = TRUST_DISPLAY[trustLevel] || TRUST_DISPLAY.UNVERIFIED_LEGACY;
+  const SUITE_DISPLAY = {
+    MUVLK_V3_MAXIMUM_PQ: 'V3 Maximum PQ — ML-KEM-1024 + X25519 + SHA3-512 + XChaCha20-Poly1305',
+    MUVLK_V3_STANDARD: 'V3 Standard — ML-KEM-768 + X25519 + SHA3-512 + XChaCha20-Poly1305',
+    MUVLK_V2_STANDARD: 'V2 Legacy Compatibility — ML-KEM-768 + ECDH P-256 + AES-256-GCM',
+  };
+
   // Ephemeral Burn-After-Reading Auto-Destruct Loop
   useEffect(() => {
     const interval = setInterval(() => {
@@ -550,11 +602,22 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       playConnectSound();
     };
 
+    // Protocol V3: surface the negotiated suite and the peer's trust level.
+    peer.onTrustLevelChange = (peerId, level) => {
+      setTrustLevel(level);
+      setActiveSuite(peer.getSessionSuite(peerId));
+      const fp = peer.getPeerFingerprint(peerId);
+      if (fp) setPeerFingerprints(prev => ({ ...prev, [peerId]: fp }));
+      setMyFingerprint(peer.getMyFingerprint());
+    };
+
     peer.onEncryptionReady = (peerId, peerUsername) => {
       const currentPeers = peer.getConnectedPeers();
       setPeers(currentPeers);
       setIsConnected(true);
       setConnectionStatus('connected');
+      setActiveSuite(peer.getSessionSuite(peerId));
+      setTrustLevel(peer.getTrustLevel(peerId));
 
       if (!announcedPeersRef.current.has(peerUsername)) {
         announcedPeersRef.current.add(peerUsername);
@@ -567,7 +630,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         const call = peer.peer.call(peerId, localStreamRef.current, {
           metadata: { type: callStateRef.current, username },
         });
-        const sharedKey = peer.sharedKeys?.get(peerId);
+        const keys = peer.sharedKeys?.get(peerId);
+        const sharedKey = keys ? keys.mediaCallRoot : null;
         if (call?.peerConnection && sharedKey) {
           attachPeerConnectionE2EE(call.peerConnection, sharedKey);
         }
@@ -647,7 +711,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     peer.onTyping = (peerId, typing) => setRemoteTyping(typing);
 
     peer.onFileData = async (peerId, data) => {
-      const sharedKey = peer.sharedKeys?.get(peerId);
+      const keys = peer.sharedKeys?.get(peerId);
+      const sharedKey = keys ? keys.fileKek : null;
       const result = await fileReceiver.handleData(data, sharedKey);
       if (result?.type === 'file-progress') {
         setTransferProgress(prev => ({ ...prev, [result.fileId]: result.progress }));
@@ -843,51 +908,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
   }, []);
 
-  // Load/restore chat history (restoring meaningful user messages)
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const saved = localStorage.getItem(`muvlk_history_${roomId}`);
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const restoreUrls = async () => {
-              const restored = await Promise.all(parsed.map(async (msg) => {
-                if (msg.fileReady && msg.id) {
-                  const stored = await getFileBlob(msg.id);
-                  if (stored) {
-                    const url = typeof stored === 'string' ? stored : URL.createObjectURL(stored);
-                    return { ...msg, fileUrl: url };
-                  }
-                }
-                return msg;
-              }));
-              // Only load if there are actual non-transient user messages
-              const meaningful = restored.filter(m => m.type !== 'system' || m.text?.includes('Call'));
-              if (meaningful.length > 0) {
-                setMessages(meaningful);
-              }
-            };
-            restoreUrls();
-          }
-        } catch (e) { console.error('Failed to load chat history:', e); }
-      }
-    }
-  }, [roomId]);
-
-  // Persist messages (strip data and blob URLs, skip transient room-status system messages)
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const cleaned = messages
-        .filter(msg => msg.type !== 'system' || msg.text?.includes('Call'))
-        .map(msg => (msg.fileUrl?.startsWith('blob:') || msg.fileUrl?.startsWith('data:')) ? { ...msg, fileUrl: null } : msg);
-      if (cleaned.length > 0) {
-        localStorage.setItem(`muvlk_history_${roomId}`, JSON.stringify(cleaned));
-      } else {
-        localStorage.removeItem(`muvlk_history_${roomId}`);
-      }
-    }
-  }, [messages, roomId]);
+  // Removed: Chat history is no longer persisted to localStorage for security reasons.
 
   // Attach local video stream
   useEffect(() => {
@@ -1204,7 +1225,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         const call = peerRef.current.peer.call(peerInfo.peerId, rawStream, {
           metadata: { type: actualType, username },
         });
-        const sharedKey = peerRef.current?.sharedKeys?.get(peerInfo.peerId);
+        const keys = peerRef.current?.sharedKeys?.get(peerInfo.peerId);
+        const sharedKey = keys ? keys.mediaCallRoot : null;
         if (call?.peerConnection && sharedKey) {
           attachPeerConnectionE2EE(call.peerConnection, sharedKey);
         }
@@ -1249,7 +1271,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
       incomingCall.call.answer(rawStream);
-      const incomingSharedKey = peerRef.current?.sharedKeys?.get(incomingCall.call.peer);
+      const incomingKeys = peerRef.current?.sharedKeys?.get(incomingCall.call.peer);
+      const incomingSharedKey = incomingKeys ? incomingKeys.mediaCallRoot : null;
       if (incomingCall.call.peerConnection && incomingSharedKey) {
         attachPeerConnectionE2EE(incomingCall.call.peerConnection, incomingSharedKey);
       }
@@ -1276,7 +1299,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             const extraCall = peerRef.current.peer.call(p.peerId, rawStream, {
               metadata: { type: incomingCall.type, username },
             });
-            const extraSharedKey = peerRef.current?.sharedKeys?.get(p.peerId);
+            const extraKeys = peerRef.current?.sharedKeys?.get(p.peerId);
+            const extraSharedKey = extraKeys ? extraKeys.mediaCallRoot : null;
             if (extraCall.peerConnection && extraSharedKey) {
               attachPeerConnectionE2EE(extraCall.peerConnection, extraSharedKey);
             }
@@ -1447,7 +1471,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // Render message
   const renderMessage = (msg) => {
     if (msg.type === 'system') {
-      return <div key={msg.id} className="system-message">{msg.text}</div>;
+      return <div key={msg.id} className="system-message">{DOMPurify.sanitize(msg.text)}</div>;
     }
 
     const isSent = msg.isMe === true || (msg.received !== true && msg.sender === username);
@@ -1638,7 +1662,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               {msg.stickerName && <span className="sticker-badge-tag">{msg.stickerName}</span>}
             </div>
           ) : (
-            msg.text && <div className="message-text">{msg.text}</div>
+            msg.text && <div className="message-text" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(msg.text) }} />
           )}
 
           <div className="message-meta">
@@ -1880,24 +1904,25 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <button
                 className="btn-shield-pill"
                 onClick={() => setShowSecurityModal(true)}
-                title="100-Layer Cascaded E2EE Active — Click to inspect"
+                title={`${trustInfo.label} — ${trustInfo.detail} Click to inspect the active suite.`}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
                   padding: '5px 11px',
-                  background: 'rgba(16, 185, 129, 0.12)',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
+                  background: trustInfo.bg,
+                  border: `1px solid ${trustInfo.border}`,
                   borderRadius: 20,
-                  color: '#34d399',
+                  color: trustInfo.color,
                   fontSize: 12,
                   fontWeight: 700,
                   cursor: 'pointer',
                   transition: 'all 150ms ease',
                 }}
               >
-                <ShieldCheckIcon size={14} color="#34d399" />
-                <span className="hide-mobile">100-Layer E2EE</span>
+                <ShieldCheckIcon size={14} color={trustInfo.color} />
+                <span className="hide-mobile">{trustInfo.label}</span>
+                <span className="show-mobile-only">{trustInfo.short}</span>
               </button>
 
               <button
@@ -3174,38 +3199,67 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
             </div>
 
+            {/* ---- Protocol V3 trust & suite panel ---- */}
+            <div style={{ background: '#0a0a14', border: `1px solid ${trustInfo.border}`, borderRadius: 12, padding: 14, marginBottom: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Connection Trust Level
+                </span>
+                <span style={{ fontSize: 10, background: trustInfo.bg, color: trustInfo.color, padding: '3px 9px', borderRadius: 4, fontWeight: 700 }}>
+                  {trustInfo.label}
+                </span>
+              </div>
+              <p style={{ fontSize: 12, color: '#94a3b8', lineHeight: 1.55, margin: '0 0 12px' }}>
+                {trustInfo.detail}
+              </p>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12, marginBottom: 8 }}>
+                <span style={{ color: '#94a3b8' }}>Active Suite:</span>
+                <span style={{ color: '#38bdf8', fontWeight: 700, fontSize: 11, textAlign: 'right', maxWidth: '62%' }}>
+                  {SUITE_DISPLAY[activeSuite] || activeSuite}
+                </span>
+              </div>
+
+              {myFingerprint && (
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+                    Your Identity Fingerprint
+                  </div>
+                  <div style={{ fontFamily: 'monospace', fontSize: 12, letterSpacing: 1, color: '#38bdf8', background: '#06060c', padding: 10, borderRadius: 8, border: '1px dashed rgba(255,255,255,0.15)', wordBreak: 'break-all' }}>
+                    {myFingerprint}
+                  </div>
+                </div>
+              )}
+
+              {Object.keys(peerFingerprints).length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
+                    Peer Identity Fingerprints — compare out of band
+                  </div>
+                  {Object.entries(peerFingerprints).map(([pid, fp]) => (
+                    <div key={pid} style={{ fontFamily: 'monospace', fontSize: 12, letterSpacing: 1, color: '#a5b4fc', background: '#06060c', padding: 10, borderRadius: 8, border: '1px dashed rgba(255,255,255,0.15)', wordBreak: 'break-all', marginBottom: 6 }}>
+                      {fp}
+                    </div>
+                  ))}
+                  {trustLevel !== 'MANUALLY_SAS_VERIFIED' && (
+                    <button
+                      onClick={() => {
+                        const pid = Object.keys(peerFingerprints)[0];
+                        peerRef.current?.confirmSasVerification?.(pid);
+                        addToast('Marked as manually verified', 'success');
+                      }}
+                      style={{ marginTop: 4, width: '100%', padding: '8px 12px', background: 'rgba(167, 139, 250, 0.15)', border: '1px solid rgba(167, 139, 250, 0.35)', borderRadius: 8, color: '#a78bfa', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                    >
+                      I compared these fingerprints — mark as verified
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
             <p style={{ fontSize: 13, color: '#94a3b8', lineHeight: 1.6, marginBottom: 16 }}>
               All audio, video, screen share, and messages in this session pass through 100 cascading layers of cryptographic diffusion, authenticated integrity seals, and ephemeral session envelopes.
             </p>
-
-            <div style={{ background: '#0a0a14', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: 12, padding: 14, marginBottom: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <span style={{ fontSize: 11, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Session Safety Fingerprint
-                </span>
-                <span style={{ fontSize: 10, background: 'rgba(99, 102, 241, 0.2)', color: '#a5b4fc', padding: '2px 8px', borderRadius: 4, fontWeight: 600 }}>
-                  Match with peers
-                </span>
-              </div>
-              <div style={{
-                fontFamily: 'monospace',
-                fontSize: 13,
-                letterSpacing: 2,
-                color: '#e2e8f0',
-                background: '#06060c',
-                padding: '12px',
-                borderRadius: 8,
-                border: '1px dashed rgba(255,255,255,0.15)',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: '8px',
-                textAlign: 'center',
-              }}>
-                {['49102', '84719', '55019', '44820', '11928', '47291', '00294', '88371', '94021', '55928', '11029', '48201'].map((chunk, idx) => (
-                  <span key={idx} style={{ color: idx % 2 === 0 ? '#38bdf8' : '#a5b4fc' }}>{chunk}</span>
-                ))}
-              </div>
-            </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
@@ -3214,7 +3268,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Server Storage / Logs:</span>
-                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Ephemeral Zero-Knowledge)</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Ephemeral Content-Blind)</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Man-in-the-Middle Protection:</span>

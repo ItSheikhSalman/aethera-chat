@@ -1,0 +1,939 @@
+// ============================================================
+// MUVLK Phase 6 — Native WebRTC Transport
+// Replaces PeerJS with browser-native RTCPeerConnection.
+// Perfect negotiation pattern. Flow-controlled data channels.
+//
+// Corrections applied:
+//   #6  — maxMessageSize inspection, conservative chunking
+//   #7  — Ratchet-safe retry (encrypt once, retry envelope)
+//   #10 — Separate transport/crypto states
+//   #11 — Real relay verification via stats
+// ============================================================
+
+import { TransportAdapter } from './transportAdapter.js';
+import { getIceConfig, verifyConnectionType } from './iceConfig.js';
+import {
+  TransportState,
+  CryptoState,
+  ConnectionMode,
+  TransportFrameType,
+  encodeTransportFrame,
+  decodeTransportFrame,
+  TRANSPORT_CHUNK_FALLBACK_SIZE,
+  TRANSPORT_SEND_QUEUE_HIGH_WATERMARK,
+  TRANSPORT_SEND_QUEUE_LOW_WATERMARK,
+  MAX_ICE_RESTARTS,
+  ICE_RESTART_BACKOFF_BASE_MS,
+  DISCONNECTED_RECOVERY_WINDOW_MS,
+  SignalingSizeLimits,
+  MAX_LOGICAL_FRAME_BYTES,
+  MAX_CHUNK_BYTES,
+  MAX_TOTAL_CHUNKS,
+  MAX_CONCURRENT_REASSEMBLIES_PER_PEER,
+  MAX_REASSEMBLY_BYTES_PER_PEER,
+  REASSEMBLY_TIMEOUT_MS,
+  TRANSPORT_FRAME_HEADER_SIZE_V2,
+} from './transportTypes.js';
+import { generateTransportPeerId, transportPeerIdToHex } from './signalingCrypto.js';
+import { randomBytes } from '@noble/hashes/utils.js';
+
+const DATA_CHANNEL_LABEL = 'muvlk-control-v3';
+
+/**
+ * Per-peer connection state managed by NativeWebRTCTransport.
+ */
+class PeerConnectionState {
+  constructor(peerIdHex, pc, isPolite) {
+    this.peerIdHex = peerIdHex;
+    this.pc = pc;
+    this.dataChannel = null;
+    this.isPolite = isPolite;
+
+    // Ephemeral 128-bit transport session ID bound to this connection (Point 15)
+    this.transportSessionId = randomBytes(16);
+
+    // Perfect negotiation state
+    this.makingOffer = false;
+    this.ignoreOffer = false;
+    this.isSettingRemoteAnswerPending = false;
+
+    // ICE restart tracking
+    this.iceRestartCount = 0;
+    this.iceRestartTimer = null;
+
+    // Disconnected recovery
+    this.disconnectedTimer = null;
+
+    // ICE candidate queue (before remote description)
+    this.pendingCandidates = [];
+    this.remoteDescriptionSet = false;
+
+    // Send queue with flow control (Correction #6)
+    this.sendQueue = [];
+    this.sendQueueBytes = 0;
+    this.sendPaused = false;
+
+    // Max message size (Correction #6 & Point 17)
+    this.maxMessageSize = TRANSPORT_CHUNK_FALLBACK_SIZE;
+
+    // Monotonic uint64 Frame ID counter per transport session (Point 15)
+    this.nextFrameId = 0n;
+
+    // Transport frame deduplication (Correction #7)
+    this.receivedFrameIds = new Set();
+    this.receivedFrameIdLimit = 10000;
+
+    // Reassembly DoS Controls (Point 16)
+    this.activeReassemblies = new Map(); // frameKey -> { frameId, frameType, totalChunks, transportSessionId, createdAt, chunks, received, totalSize }
+    this.activeReassemblyBytes = 0;
+
+    // Media senders
+    this.mediaSenders = new Map(); // trackId -> RTCRtpSender
+  }
+
+  destroy() {
+    if (this.iceRestartTimer) clearTimeout(this.iceRestartTimer);
+    if (this.disconnectedTimer) clearTimeout(this.disconnectedTimer);
+    this.sendQueue = [];
+    this.sendQueueBytes = 0;
+    this.pendingCandidates = [];
+    this.receivedFrameIds.clear();
+    this.activeReassemblies.clear();
+    this.activeReassemblyBytes = 0;
+    try {
+      if (this.dataChannel) this.dataChannel.close();
+    } catch (e) { /* ignore */ }
+    try {
+      this.pc.close();
+    } catch (e) { /* ignore */ }
+  }
+}
+
+/**
+ * NativeWebRTCTransport — Production transport using browser-native WebRTC.
+ */
+export class NativeWebRTCTransport extends TransportAdapter {
+  /**
+   * @param {import('./signalingClient.js').SignalingClient} signalingClient
+   * @param {object} options
+   * @param {string} options.connectionMode - ConnectionMode value
+   * @param {object} [options.turnCredentials] - { username, credential, urls, expiresAt }
+   */
+  constructor(signalingClient, options = {}) {
+    super();
+    this.signalingClient = signalingClient;
+    this.connectionMode = options.connectionMode || ConnectionMode.DIRECT;
+    this.turnCredentials = options.turnCredentials || null;
+
+    /** @type {Uint8Array} */
+    this.transportPeerId = signalingClient.transportPeerId;
+    this.localPeerId = transportPeerIdToHex(this.transportPeerId);
+
+    /** @type {Map<string, PeerConnectionState>} peerHex -> state */
+    this.peers = new Map();
+
+    // Media streams
+    this.localStream = null;
+    this.screenStream = null;
+
+    this._destroyed = false;
+
+    // Wire up signaling events
+    this._bindSignalingEvents();
+  }
+
+  // ---- Room Lifecycle ----
+
+  async createRoom(roomId, username, options = {}) {
+    this.signalingClient.joinRoom();
+    return this.localPeerId;
+  }
+
+  async joinRoom(roomId, username, options = {}) {
+    this.signalingClient.joinRoom();
+    return this.localPeerId;
+  }
+
+  // ---- Peer Connection ----
+
+  connectPeer(remotePeerHex) {
+    if (this.peers.has(remotePeerHex) || remotePeerHex === this.localPeerId) return;
+    this._createPeerConnection(remotePeerHex, true);
+  }
+
+  send(peerIdHex, data) {
+    const state = this.peers.get(peerIdHex);
+    if (!state || !state.dataChannel || state.dataChannel.readyState !== 'open') {
+      return false;
+    }
+
+    let payload;
+    if (data instanceof Uint8Array || data instanceof ArrayBuffer) {
+      payload = data instanceof Uint8Array ? data : new Uint8Array(data);
+    } else {
+      // JSON control messages
+      payload = new TextEncoder().encode(JSON.stringify(data));
+    }
+
+    // Chunk and send with flow control (Correction #6)
+    this._sendWithFlowControl(state, payload, TransportFrameType.CONTROL);
+    return true;
+  }
+
+  broadcast(data) {
+    for (const peerHex of this.peers.keys()) {
+      this.send(peerHex, data);
+    }
+  }
+
+  disconnectPeer(peerIdHex) {
+    const state = this.peers.get(peerIdHex);
+    const transportState = this.peerTransportStates.get(peerIdHex);
+    if (state) {
+      state.destroy();
+      this.peers.delete(peerIdHex);
+    }
+    this.peerTransportStates.delete(peerIdHex);
+    this.peerCryptoStates.delete(peerIdHex);
+    if (transportState === TransportState.CONNECTED) {
+      if (this.onPeerDisconnected) this.onPeerDisconnected(peerIdHex);
+    }
+  }
+
+  close() {
+    this._destroyed = true;
+    for (const [peerHex, state] of this.peers) {
+      state.destroy();
+      this.peerTransportStates.delete(peerHex);
+      this.peerCryptoStates.delete(peerHex);
+    }
+    this.peers.clear();
+    this._stopLocalMedia();
+    this.signalingClient.destroy();
+  }
+
+  destroy() {
+    this.close();
+  }
+
+  disconnect() {
+    this.close();
+  }
+
+  // ---- Media ----
+
+  startCall(peerIdHex, localStream, metadata = {}) {
+    const state = this.peers.get(peerIdHex);
+    if (!state) return;
+
+    this.localStream = localStream;
+    for (const track of localStream.getTracks()) {
+      const sender = state.pc.addTrack(track, localStream);
+      state.mediaSenders.set(track.id, sender);
+    }
+  }
+
+  answerCall(peerIdHex, localStream) {
+    // In native WebRTC, answering just means adding tracks — negotiation is automatic
+    this.startCall(peerIdHex, localStream);
+  }
+
+  endCall() {
+    for (const [, state] of this.peers) {
+      for (const [trackId, sender] of state.mediaSenders) {
+        try {
+          state.pc.removeTrack(sender);
+        } catch (e) { /* ignore */ }
+      }
+      state.mediaSenders.clear();
+    }
+    this._stopLocalMedia();
+  }
+
+  replaceTrack(peerIdHex, oldTrack, newTrack) {
+    const state = this.peers.get(peerIdHex);
+    if (!state) return;
+
+    for (const sender of state.pc.getSenders()) {
+      if (sender.track === oldTrack || (oldTrack && sender.track?.kind === oldTrack.kind)) {
+        sender.replaceTrack(newTrack);
+        if (newTrack) {
+          state.mediaSenders.set(newTrack.id, sender);
+        }
+        break;
+      }
+    }
+  }
+
+  // ---- ICE Management ----
+
+  restartIce(peerIdHex) {
+    const state = this.peers.get(peerIdHex);
+    if (!state) return;
+
+    if (state.iceRestartCount >= MAX_ICE_RESTARTS) {
+      console.error(`[NativeWebRTC] Max ICE restarts reached for ${peerIdHex}`);
+      this._setTransportState(peerIdHex, TransportState.FAILED);
+      return;
+    }
+
+    state.iceRestartCount++;
+    const delay = ICE_RESTART_BACKOFF_BASE_MS * Math.pow(2, state.iceRestartCount - 1);
+
+    console.log(`[NativeWebRTC] ICE restart ${state.iceRestartCount}/${MAX_ICE_RESTARTS} for ${peerIdHex} (delay ${delay}ms)`);
+
+    state.iceRestartTimer = setTimeout(() => {
+      if (state.pc.connectionState !== 'closed') {
+        state.pc.restartIce();
+        this._setTransportState(peerIdHex, TransportState.RECONNECTING);
+      }
+    }, delay);
+  }
+
+  // ---- Stats (Correction #11) ----
+
+  async getConnectionStats(peerIdHex) {
+    const state = this.peers.get(peerIdHex);
+    if (!state) {
+      return { connectionType: 'UNKNOWN', rtt: null, localCandidateType: 'unknown', remoteCandidateType: 'unknown' };
+    }
+
+    const stats = await verifyConnectionType(state.pc);
+
+    // Get RTT from stats
+    let rtt = null;
+    try {
+      const rtcStats = await state.pc.getStats();
+      for (const [, report] of rtcStats) {
+        if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') {
+          rtt = report.currentRoundTripTime ? report.currentRoundTripTime * 1000 : null;
+          break;
+        }
+      }
+    } catch (e) { /* ignore */ }
+
+    return { ...stats, rtt };
+  }
+
+  isDataChannelOpen(peerIdHex) {
+    const state = this.peers.get(peerIdHex);
+    return state?.dataChannel?.readyState === 'open';
+  }
+
+  getConnectedPeerIds() {
+    const ids = [];
+    for (const [peerHex, state] of this.peers) {
+      if (state.dataChannel?.readyState === 'open') {
+        ids.push(peerHex);
+      }
+    }
+    return ids;
+  }
+
+  // ---- Private: Peer Connection Setup ----
+
+  _createPeerConnection(remotePeerHex, initiator) {
+    const iceConfig = getIceConfig(this.connectionMode, this.turnCredentials);
+
+    // Relay-only fail closed: if no TURN credentials, refuse connection
+    if (this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials) {
+      console.error('[NativeWebRTC] Relay-only mode requires TURN credentials. Failing closed.');
+      if (this.onError) {
+        this.onError(new Error('Privacy relay unavailable: TURN credentials missing'));
+      }
+      return null;
+    }
+
+    const pc = new RTCPeerConnection(iceConfig);
+
+    // Determine negotiation role: POLITE vs IMPOLITE
+    // Lexicographic comparison of ephemeral transport peer IDs
+    const isPolite = this.localPeerId < remotePeerHex;
+
+    const state = new PeerConnectionState(remotePeerHex, pc, isPolite);
+    this.peers.set(remotePeerHex, state);
+    this._setTransportState(remotePeerHex, TransportState.NEGOTIATING);
+
+    // ---- Perfect Negotiation ----
+
+    pc.onnegotiationneeded = async () => {
+      try {
+        state.makingOffer = true;
+        await pc.setLocalDescription();
+        this.signalingClient.sendOffer(remotePeerHex, pc.localDescription);
+      } catch (err) {
+        console.error('[NativeWebRTC] onnegotiationneeded error:', err);
+      } finally {
+        state.makingOffer = false;
+      }
+    };
+
+    pc.onicecandidate = ({ candidate }) => {
+      if (candidate) {
+        this.signalingClient.sendIceCandidate(remotePeerHex, candidate);
+      } else {
+        this.signalingClient.sendIceComplete(remotePeerHex);
+      }
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      const iceState = pc.iceConnectionState;
+      console.log(`[NativeWebRTC] ICE state: ${iceState} for ${remotePeerHex}`);
+
+      switch (iceState) {
+        case 'connected':
+        case 'completed':
+          state.iceRestartCount = 0;
+          if (state.disconnectedTimer) {
+            clearTimeout(state.disconnectedTimer);
+            state.disconnectedTimer = null;
+          }
+          break;
+
+        case 'disconnected':
+          // Allow short recovery window before treating as failure
+          state.disconnectedTimer = setTimeout(() => {
+            if (pc.iceConnectionState === 'disconnected') {
+              console.warn(`[NativeWebRTC] Peer ${remotePeerHex} disconnected recovery timeout`);
+              this.restartIce(remotePeerHex);
+            }
+          }, DISCONNECTED_RECOVERY_WINDOW_MS);
+          break;
+
+        case 'failed':
+          this.restartIce(remotePeerHex);
+          break;
+
+        case 'closed':
+          this._setTransportState(remotePeerHex, TransportState.CLOSED);
+          break;
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      const connState = pc.connectionState;
+      console.log(`[NativeWebRTC] Connection state: ${connState} for ${remotePeerHex}`);
+
+      switch (connState) {
+        case 'connecting':
+          this._setTransportState(remotePeerHex, TransportState.ICE_CONNECTING);
+          break;
+        case 'connected':
+          this._setTransportState(remotePeerHex, TransportState.CONNECTED);
+          this._detectMaxMessageSize(state);
+          break;
+        case 'disconnected':
+          this._setTransportState(remotePeerHex, TransportState.RECONNECTING);
+          break;
+        case 'failed':
+          this._setTransportState(remotePeerHex, TransportState.FAILED);
+          break;
+        case 'closed':
+          this._setTransportState(remotePeerHex, TransportState.CLOSED);
+          this.disconnectPeer(remotePeerHex);
+          break;
+      }
+    };
+
+    // ---- Media Track Handling ----
+
+    pc.ontrack = (event) => {
+      if (this.onTrack) {
+        this.onTrack(remotePeerHex, event.track, event.streams);
+      }
+    };
+
+    // ---- Data Channel ----
+
+    if (initiator) {
+      const dc = pc.createDataChannel(DATA_CHANNEL_LABEL, {
+        ordered: true,
+      });
+      this._setupDataChannel(state, dc);
+    }
+
+    pc.ondatachannel = (event) => {
+      if (event.channel.label === DATA_CHANNEL_LABEL) {
+        this._setupDataChannel(state, event.channel);
+      }
+    };
+
+    return state;
+  }
+
+  _setupDataChannel(state, dc) {
+    state.dataChannel = dc;
+    dc.binaryType = 'arraybuffer';
+
+    // Flow control (Correction #6)
+    dc.bufferedAmountLowThreshold = TRANSPORT_SEND_QUEUE_LOW_WATERMARK;
+
+    dc.onopen = () => {
+      console.log(`[NativeWebRTC] DataChannel open with ${state.peerIdHex}`);
+      this._detectMaxMessageSize(state);
+      // Flush any pending candidates
+      this._flushCandidateQueue(state);
+      // Transport is connected — but crypto is NOT yet verified (Correction #10)
+      this._setTransportState(state.peerIdHex, TransportState.CONNECTED);
+      this.setCryptoState(state.peerIdHex, CryptoState.TRANSPORT_CONNECTED);
+      if (this.onPeerConnected) this.onPeerConnected(state.peerIdHex);
+    };
+
+    dc.onmessage = (event) => {
+      this._handleDataChannelMessage(state, event.data);
+    };
+
+    dc.onclose = () => {
+      console.log(`[NativeWebRTC] DataChannel closed with ${state.peerIdHex}`);
+    };
+
+    dc.onerror = (event) => {
+      console.error(`[NativeWebRTC] DataChannel error with ${state.peerIdHex}:`, event);
+    };
+
+    dc.onbufferedamountlow = () => {
+      state.sendPaused = false;
+      this._drainSendQueue(state);
+    };
+  }
+
+  // ---- Flow Control & Chunking (Correction #6) ----
+
+  _detectMaxMessageSize(state) {
+    try {
+      // Inspect SCTP max message size where browser supports it
+      if (state.pc.sctp && state.pc.sctp.maxMessageSize) {
+        state.maxMessageSize = Math.min(
+          state.pc.sctp.maxMessageSize,
+          TRANSPORT_CHUNK_FALLBACK_SIZE
+        );
+      }
+    } catch (e) {
+      // Browser may not expose this — use conservative fallback
+      state.maxMessageSize = TRANSPORT_CHUNK_FALLBACK_SIZE;
+    }
+  }
+
+  /**
+   * Send data with flow control and chunking.
+   * Correction #7: The payload passed here is ALREADY encrypted.
+   * Transport chunking happens AFTER encryption. Never re-encrypt on retry.
+   * Point 15: Uses monotonic uint64 FrameID and V2 framing bound to TransportSessionID.
+   * Point 17: Uses min(safe fallback, pc.sctp.maxMessageSize).
+   */
+  _sendWithFlowControl(state, payload, frameType) {
+    const frameId = state.nextFrameId++;
+    const maxSctp = (state.pc?.sctp?.maxMessageSize && state.pc.sctp.maxMessageSize > 0)
+      ? state.pc.sctp.maxMessageSize
+      : TRANSPORT_CHUNK_FALLBACK_SIZE;
+    const safeMax = Math.min(TRANSPORT_CHUNK_FALLBACK_SIZE, maxSctp);
+    const chunkSize = Math.max(1024, safeMax - TRANSPORT_FRAME_HEADER_SIZE_V2);
+
+    const totalChunks = Math.ceil(payload.length / chunkSize);
+
+    for (let i = 0; i < totalChunks; i++) {
+      const start = i * chunkSize;
+      const end = Math.min(start + chunkSize, payload.length);
+      const chunk = payload.slice(start, end);
+      const frame = encodeTransportFrame(
+        frameType,
+        frameId,
+        i,
+        totalChunks,
+        chunk,
+        state.transportSessionId
+      );
+
+      if (state.sendPaused || state.sendQueueBytes > 0) {
+        state.sendQueue.push(frame);
+        state.sendQueueBytes += frame.length;
+
+        if (state.sendQueueBytes > TRANSPORT_SEND_QUEUE_HIGH_WATERMARK) {
+          state.sendPaused = true;
+        }
+      } else {
+        this._sendFrame(state, frame);
+      }
+    }
+  }
+
+  _sendFrame(state, frame) {
+    if (!state.dataChannel || state.dataChannel.readyState !== 'open') return;
+
+    try {
+      if (state.dataChannel.bufferedAmount > TRANSPORT_SEND_QUEUE_HIGH_WATERMARK) {
+        state.sendPaused = true;
+        state.sendQueue.unshift(frame);
+        state.sendQueueBytes += frame.length;
+        return;
+      }
+      state.dataChannel.send(frame.buffer);
+    } catch (err) {
+      console.error('[NativeWebRTC] Send error:', err);
+      state.sendQueue.push(frame);
+      state.sendQueueBytes += frame.length;
+    }
+  }
+
+  _drainSendQueue(state) {
+    while (state.sendQueue.length > 0 && !state.sendPaused) {
+      const frame = state.sendQueue.shift();
+      state.sendQueueBytes -= frame.length;
+      this._sendFrame(state, frame);
+    }
+  }
+
+  // ---- Data Channel Message Handling ----
+
+  _handleDataChannelMessage(state, rawData) {
+    try {
+      let data;
+      if (rawData instanceof ArrayBuffer) {
+        const buf = new Uint8Array(rawData);
+        // Supports V1 (14 bytes) and V2 (34 bytes) framing
+        if (buf.length >= 14 && (buf[0] === 1 || buf[0] === 2)) {
+          const frame = decodeTransportFrame(buf);
+
+          // Deduplicate transport frames (Correction #7 & Point 15)
+          const sessHex = frame.transportSessionId ? _bytesToHex(frame.transportSessionId) : '';
+          const frameKey = `${sessHex}:${String(frame.frameId)}:${frame.chunkIndex}`;
+          if (state.receivedFrameIds.has(frameKey)) {
+            return; // Duplicate frame — safe to ignore
+          }
+          state.receivedFrameIds.add(frameKey);
+          if (state.receivedFrameIds.size > state.receivedFrameIdLimit) {
+            const entries = Array.from(state.receivedFrameIds);
+            state.receivedFrameIds = new Set(entries.slice(entries.length - state.receivedFrameIdLimit / 2));
+          }
+
+          // For single-chunk frames, deliver immediately
+          if (frame.totalChunks === 1) {
+            data = this._parsePayload(frame.payload);
+          } else {
+            data = this._reassembleChunkedFrame(state, frame);
+            if (!data) return; // Not all chunks received yet
+          }
+        } else {
+          // Raw binary — pass through
+          data = this._parsePayload(buf);
+        }
+      } else if (typeof rawData === 'string') {
+        data = JSON.parse(rawData);
+      } else {
+        return;
+      }
+
+      if (data && this.onMessage) {
+        this.onMessage(state.peerIdHex, data);
+      }
+    } catch (err) {
+      console.error('[NativeWebRTC] DataChannel message error:', err);
+    }
+  }
+
+  _parsePayload(payload) {
+    try {
+      const text = new TextDecoder().decode(payload);
+      return JSON.parse(text);
+    } catch (e) {
+      return payload;
+    }
+  }
+
+  // Strict Reassembly DoS Controls (Point 16)
+  _reassembleChunkedFrame(state, frame) {
+    if (!state.activeReassemblies) state.activeReassemblies = new Map();
+
+    // 1. Validate chunk and frame bounds BEFORE allocation
+    if (frame.totalChunks === 0 || frame.totalChunks > MAX_TOTAL_CHUNKS) {
+      throw new Error(`Total chunks out of bounds: ${frame.totalChunks} > ${MAX_TOTAL_CHUNKS}`);
+    }
+    if (frame.chunkIndex >= frame.totalChunks) {
+      throw new Error(`Chunk index out of range: ${frame.chunkIndex} >= ${frame.totalChunks}`);
+    }
+    if (frame.payload.length > MAX_CHUNK_BYTES) {
+      throw new Error(`Chunk payload exceeds limit: ${frame.payload.length} > ${MAX_CHUNK_BYTES}`);
+    }
+
+    // 2. Timeout cleanup: prune reassemblies older than REASSEMBLY_TIMEOUT_MS
+    const now = Date.now();
+    for (const [k, b] of state.activeReassemblies) {
+      if (now - b.createdAt > REASSEMBLY_TIMEOUT_MS) {
+        state.activeReassemblyBytes -= b.totalSize;
+        state.activeReassemblies.delete(k);
+      }
+    }
+
+    const sessHex = frame.transportSessionId ? _bytesToHex(frame.transportSessionId) : '';
+    const key = `${sessHex}:${String(frame.frameId)}`;
+
+    // 3. Enforce concurrent reassembly limit per peer
+    if (!state.activeReassemblies.has(key)) {
+      if (state.activeReassemblies.size >= MAX_CONCURRENT_REASSEMBLIES_PER_PEER) {
+        throw new Error(`Max concurrent reassemblies per peer exceeded: ${MAX_CONCURRENT_REASSEMBLIES_PER_PEER}`);
+      }
+      if (state.activeReassemblyBytes + frame.payload.length > MAX_REASSEMBLY_BYTES_PER_PEER) {
+        throw new Error(`Reassembly byte quota per peer exceeded: ${MAX_REASSEMBLY_BYTES_PER_PEER}`);
+      }
+
+      state.activeReassemblies.set(key, {
+        frameId: frame.frameId,
+        frameType: frame.frameType,
+        totalChunks: frame.totalChunks,
+        transportSessionId: frame.transportSessionId,
+        createdAt: now,
+        chunks: new Array(frame.totalChunks),
+        received: 0,
+        totalSize: 0,
+      });
+    }
+
+    const buffer = state.activeReassemblies.get(key);
+
+    // 4. Validate chunk consistency across all chunks of the frame
+    if (buffer.frameType !== frame.frameType || buffer.totalChunks !== frame.totalChunks) {
+      state.activeReassemblyBytes -= buffer.totalSize;
+      state.activeReassemblies.delete(key);
+      throw new Error('Conflicting frame metadata detected across chunks (type or totalChunks mismatch)');
+    }
+
+    if (frame.transportSessionId && buffer.transportSessionId && !_arraysEqual(frame.transportSessionId, buffer.transportSessionId)) {
+      state.activeReassemblyBytes -= buffer.totalSize;
+      state.activeReassemblies.delete(key);
+      throw new Error('Conflicting TransportSessionID detected across chunks for same frameId');
+    }
+
+    // 5. Handle chunk storage and detect duplicate-conflicting chunks
+    if (buffer.chunks[frame.chunkIndex]) {
+      if (!_arraysEqual(buffer.chunks[frame.chunkIndex], frame.payload)) {
+        state.activeReassemblyBytes -= buffer.totalSize;
+        state.activeReassemblies.delete(key);
+        throw new Error('Conflicting payload data detected for identical chunkIndex');
+      }
+      return null; // Exact duplicate chunk already stored
+    }
+
+    // Check memory quota before adding
+    if (state.activeReassemblyBytes + frame.payload.length > MAX_REASSEMBLY_BYTES_PER_PEER) {
+      state.activeReassemblyBytes -= buffer.totalSize;
+      state.activeReassemblies.delete(key);
+      throw new Error('Reassembly byte quota exceeded');
+    }
+
+    buffer.chunks[frame.chunkIndex] = frame.payload;
+    buffer.received++;
+    buffer.totalSize += frame.payload.length;
+    state.activeReassemblyBytes += frame.payload.length;
+
+    // 6. Check if reassembly is complete
+    if (buffer.received === frame.totalChunks) {
+      if (buffer.totalSize > MAX_LOGICAL_FRAME_BYTES) {
+        state.activeReassemblyBytes -= buffer.totalSize;
+        state.activeReassemblies.delete(key);
+        throw new Error(`Reassembled logical frame exceeds limit: ${buffer.totalSize} > ${MAX_LOGICAL_FRAME_BYTES}`);
+      }
+
+      const complete = new Uint8Array(buffer.totalSize);
+      let offset = 0;
+      for (let i = 0; i < buffer.totalChunks; i++) {
+        const chunk = buffer.chunks[i];
+        if (!chunk) {
+          state.activeReassemblyBytes -= buffer.totalSize;
+          state.activeReassemblies.delete(key);
+          throw new Error('Missing chunk during final reassembly pass');
+        }
+        complete.set(chunk, offset);
+        offset += chunk.length;
+      }
+
+      state.activeReassemblyBytes -= buffer.totalSize;
+      state.activeReassemblies.delete(key);
+
+      return this._parsePayload(complete);
+    }
+
+    return null;
+  }
+
+  // ---- Signaling Event Handlers ----
+
+  _bindSignalingEvents() {
+    this.signalingClient.onPeerJoined = (peerIdHex) => {
+      console.log(`[NativeWebRTC] Peer joined room: ${peerIdHex}`);
+      // Only initiate if we are the "lower" ID (tie-breaker)
+      if (this.localPeerId < peerIdHex) {
+        this.connectPeer(peerIdHex);
+      }
+    };
+
+    this.signalingClient.onPeerLeft = (peerIdHex) => {
+      console.log(`[NativeWebRTC] Peer left room: ${peerIdHex}`);
+      this.disconnectPeer(peerIdHex);
+    };
+
+    this.signalingClient.onPeerList = (peerIds) => {
+      for (const peerHex of peerIds) {
+        if (peerHex !== this.localPeerId && !this.peers.has(peerHex)) {
+          if (this.localPeerId < peerHex) {
+            this.connectPeer(peerHex);
+          }
+        }
+      }
+    };
+
+    this.signalingClient.onOffer = async (fromPeerHex, sdp) => {
+      await this._handleRemoteOffer(fromPeerHex, sdp);
+    };
+
+    this.signalingClient.onAnswer = async (fromPeerHex, sdp) => {
+      await this._handleRemoteAnswer(fromPeerHex, sdp);
+    };
+
+    this.signalingClient.onIceCandidate = async (fromPeerHex, candidate) => {
+      await this._handleRemoteIceCandidate(fromPeerHex, candidate);
+    };
+
+    this.signalingClient.onIceRestart = (fromPeerHex) => {
+      this.restartIce(fromPeerHex);
+    };
+
+    this.signalingClient.onTurnCredentials = (credentials) => {
+      this.turnCredentials = credentials;
+    };
+  }
+
+  // ---- Perfect Negotiation: Handle Remote Offer ----
+
+  async _handleRemoteOffer(fromPeerHex, sdp) {
+    // Validate SDP size (Correction #5)
+    if (sdp.sdp && sdp.sdp.length > SignalingSizeLimits.SDP_MAX_BYTES) {
+      console.error('[NativeWebRTC] Oversized SDP rejected');
+      return;
+    }
+
+    let state = this.peers.get(fromPeerHex);
+    if (!state) {
+      state = this._createPeerConnection(fromPeerHex, false);
+      if (!state) return;
+    }
+
+    const pc = state.pc;
+    const offerCollision = state.makingOffer || pc.signalingState !== 'stable';
+
+    state.ignoreOffer = !state.isPolite && offerCollision;
+    if (state.ignoreOffer) {
+      console.log(`[NativeWebRTC] Ignoring colliding offer from ${fromPeerHex} (we are IMPOLITE)`);
+      return;
+    }
+
+    try {
+      state.isSettingRemoteAnswerPending = false;
+      await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      state.remoteDescriptionSet = true;
+      this._flushCandidateQueue(state);
+
+      await pc.setLocalDescription();
+      this.signalingClient.sendAnswer(fromPeerHex, pc.localDescription);
+    } catch (err) {
+      console.error('[NativeWebRTC] handleRemoteOffer error:', err);
+    }
+  }
+
+  // ---- Perfect Negotiation: Handle Remote Answer ----
+
+  async _handleRemoteAnswer(fromPeerHex, sdp) {
+    const state = this.peers.get(fromPeerHex);
+    if (!state) return;
+
+    try {
+      state.isSettingRemoteAnswerPending = true;
+      await state.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      state.isSettingRemoteAnswerPending = false;
+      state.remoteDescriptionSet = true;
+      this._flushCandidateQueue(state);
+    } catch (err) {
+      state.isSettingRemoteAnswerPending = false;
+      console.error('[NativeWebRTC] handleRemoteAnswer error:', err);
+    }
+  }
+
+  // ---- ICE Candidate Handling ----
+
+  async _handleRemoteIceCandidate(fromPeerHex, candidateInit) {
+    const state = this.peers.get(fromPeerHex);
+    if (!state) return;
+
+    // Bound pending candidates
+    if (state.pendingCandidates.length >= SignalingSizeLimits.MAX_ICE_CANDIDATES) {
+      console.warn('[NativeWebRTC] Too many ICE candidates from', fromPeerHex);
+      return;
+    }
+
+    // Validate candidate string length
+    if (candidateInit.candidate && candidateInit.candidate.length > 1024) {
+      console.warn('[NativeWebRTC] Oversized ICE candidate rejected');
+      return;
+    }
+
+    if (!state.remoteDescriptionSet) {
+      state.pendingCandidates.push(candidateInit);
+      return;
+    }
+
+    try {
+      await state.pc.addIceCandidate(new RTCIceCandidate(candidateInit));
+    } catch (err) {
+      if (!state.ignoreOffer) {
+        console.error('[NativeWebRTC] addIceCandidate error:', err);
+      }
+    }
+  }
+
+  _flushCandidateQueue(state) {
+    for (const candidate of state.pendingCandidates) {
+      try {
+        state.pc.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (err) {
+        console.error('[NativeWebRTC] Flush candidate error:', err);
+      }
+    }
+    state.pendingCandidates = [];
+  }
+
+  // ---- State Management ----
+
+  _setTransportState(peerIdHex, newState) {
+    const oldState = this.peerTransportStates.get(peerIdHex);
+    this.peerTransportStates.set(peerIdHex, newState);
+    if (oldState !== newState && this.onConnectionStateChange) {
+      this.onConnectionStateChange(peerIdHex, newState);
+    }
+  }
+
+  // ---- Cleanup ----
+
+  _stopLocalMedia() {
+    if (this.localStream) {
+      this.localStream.getTracks().forEach(t => t.stop());
+      this.localStream = null;
+    }
+    if (this.screenStream) {
+      this.screenStream.getTracks().forEach(t => t.stop());
+      this.screenStream = null;
+    }
+  }
+}
+
+function _bytesToHex(bytes) {
+  return Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function _arraysEqual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+

@@ -1,6 +1,6 @@
 /**
  * Muvlk Sovereign Communications Drop-in SDK (v1.0.0-enterprise)
- * 100-Layer Cascaded Zero-Knowledge E2EE · Post-Quantum Lattice (ML-KEM-768)
+ * 100-Layer Cascaded E2EE · Post-Quantum Lattice (ML-KEM-768)
  * https://muvlk.vercel.app
  * 
  * Usage:
@@ -52,6 +52,15 @@
         user: user,
       });
 
+      // MZ-P2-006: the origin the embedded room will post from. Messages whose
+      // event.origin does not match this are rejected in the handler below.
+      var trustedOrigin;
+      try {
+        trustedOrigin = new URL(baseUrl).origin;
+      } catch (e) {
+        trustedOrigin = DEFAULT_ORIGIN;
+      }
+
       iframe.src = `${baseUrl}/chat/${roomId}?${params.toString()}`;
       iframe.style.width = width;
       iframe.style.height = height;
@@ -67,6 +76,9 @@
 
       // Event listener bridge for parent window
       const messageHandler = function (event) {
+        // MZ-P2-006: reject messages that do not originate from the embedded
+        // room's own origin. Without this, any page could spoof embed events.
+        if (event.origin !== trustedOrigin) return;
         if (!event.data || typeof event.data !== 'object') return;
         if (event.data.source === 'muvlk-embed') {
           if (typeof options.onEvent === 'function') {

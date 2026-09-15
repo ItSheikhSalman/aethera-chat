@@ -1,0 +1,52 @@
+================================================================
+MUVLK PROTOCOL V3: SYSTEMATIC CAUCHY REED-SOLOMON GF(2^16) TESTS
+================================================================
+
+1. Finite Field GF(2^16) Axioms:
+  [PASS] GF(2^16) tables cycle all 65,535 non-zero elements and satisfy field axioms
+  [PASS] mul(0, x) == 0
+  [PASS] mul(x, 1) == x
+  [PASS] x * inv(x) == 1
+  [PASS] (x * y) / y == x
+
+2. Cauchy Matrix Disjoint Sets & Non-Zero Denominator:
+  [PASS] Generator matrix has K + M = 27 rows
+  [PASS] All Cauchy x_m and y_j elements are strictly disjoint
+  [PASS] Denominators (x_m ^ y_j) are strictly non-zero for all matrix elements
+
+3. Maximum Distance Separable (MDS) Property Verification:
+  [PASS] Generated all 35 combinations for C(7, 4)
+  [PASS] Exhaustive MDS test: all 35 subsets of C(7, 4) are invertible over GF(2^16)
+  [PASS] Extensive randomized MDS test: 100 random 18x18 submatrices are all invertible
+
+4. Braid Erasure Code Loss Scenarios (K=18, M=9, ChunkSize=64):
+  [PASS] Encoder correctly computed K = 18 source chunks
+  [PASS] Encoder correctly computed M = 9 parity chunks
+  [PASS] Encoder total codewords = 27 (18 source + 9 parity)
+  [PASS] Decoder hasMessage is true with 17 source + 1 parity chunk
+  [PASS] Loss Scenario A: Recovered full payload when first source chunk (S0) is lost
+  [PASS] Decoder hasMessage is true after middle chunk loss
+  [PASS] Loss Scenario B: Recovered full payload when middle source chunk (S9) is lost
+  [PASS] Loss Scenario C: Recovered full payload when last source chunk (S17) is lost
+  [PASS] Decoder hasMessage is true with 13 source + 5 parity chunks
+  [PASS] Loss Scenario D: Recovered payload after 5 arbitrary source chunk losses
+  [PASS] Loss Scenario E: Recovered payload under heavy reordering
+  [PASS] Duplicate chunk arrivals do not increment valid chunk count
+  [PASS] Decoder completes when true K distinct chunks arrive
+  [PASS] Loss Scenario F: Duplicates ignored without corrupting recovery
+
+5. Malicious & Out-of-Bounds Chunk Rejection:
+  [PASS] Decoder rejected chunk from a different epoch (99 != 2)
+  [PASS] Decoder rejected cross-object chunk (HDR delivered to EK decoder)
+  [PASS] Decoder rejected truncated chunk shorter than CHUNK_HEADER_SIZE
+
+================================================================
+REED-SOLOMON GF(2^16) ERASURE CODING SUMMARY: 28/28 TESTS PASSED
+================================================================
+
+
+===STDERR===
+(node:9176) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/Chatting%20Website/src/lib/crypto/production/erasureCoding.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\D:\Chatting Website\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

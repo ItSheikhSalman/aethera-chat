@@ -5,7 +5,7 @@ import {
   generateKyberKeyPair,
   kyberEncapsulate,
   kyberDecapsulate,
-} from '@/lib/postQuantum';
+} from '@/lib/crypto/production/postQuantum';
 import {
   generateKyber1024KeyPair,
   kyber1024Encapsulate,
@@ -16,9 +16,9 @@ import {
   generateMLDSAKeypair,
   signMLDSA,
   verifyMLDSA,
-} from '@/lib/advancedPostQuantum';
-import { splitSecret, reconstructSecret } from '@/lib/shamirSecretSharing';
-import { packEnvelope, unpackEnvelope, CRYPTO_SUITES } from '@/lib/cryptoAgility';
+} from '@/lib/crypto/demo/advancedPostQuantum';
+import { splitSecret, reconstructSecret } from '@/lib/crypto/demo/shamirSecretSharing';
+import { packEnvelope, unpackEnvelope, CRYPTO_SUITES } from '@/lib/crypto/demo/cryptoAgility';
 import { auditLog } from '@/lib/auditLog';
 
 export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
@@ -353,9 +353,9 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
                     <span>4.</span> Recovery, Integrity &amp; Audit Trail
                   </div>
                   <ul className="space-y-1.5 text-slate-300 list-disc list-inside text-[11.5px]">
-                    <li><strong>Shamir Secret Sharing</strong>: 3-of-5 polynomial split-key recovery</li>
+                    <li><strong>Shamir Threshold Recovery</strong>: 3-of-5 architecture (production activation blocked pending verified dependency)</li>
                     <li><strong>Air-Gapped &amp; Offline Root Key</strong>: Safe physical storage</li>
-                    <li><strong>Tamper-Evident Merkle Log</strong>: SHA3-512 append-only audit chain</li>
+                    <li><strong>Tamper-Evident Audit Log</strong>: SHA3-512 append-only hash chain</li>
                     <li><strong>Constant-Time Execution</strong>: Timing side-channel mitigation</li>
                     <li><strong>Secure Memory Sanitization</strong>: Zeroize RAM buffers after usage</li>
                   </ul>
@@ -462,9 +462,9 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-white font-semibold text-sm">Shamir 3-of-5 Offline Split-Key Recovery</h3>
+                    <h3 className="text-white font-semibold text-sm">Shamir 3-of-5 Recovery (Theoretical Construction / Educational Demo)</h3>
                     <p className="text-xs text-slate-400">
-                      Splits a 256-bit offline master recovery key into 5 polynomial shares over Galois Field $\mathbb{F}_{256}$. Any 3 shares reconstruct the exact key. Any 1 or 2 shares reveal zero bits.
+                      In the theoretical Shamir construction, a 256-bit secret is split into 5 polynomial shares over Galois Field $\mathbb{F}_{256}$, where any 3 shares reconstruct the exact key. The currently evaluated dependency failed the threshold-integrity release gate (PVY-01-002) and is blocked in production.
                     </p>
                   </div>
                   <button

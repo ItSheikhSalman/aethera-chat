@@ -6,13 +6,25 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:security": "node src/lib/crypto/production/test_security_v3.mjs"
   },
   "dependencies": {
-    "next": "^14.2.15",
-    "peerjs": "^1.5.4",
-    "qrcode": "^1.5.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/post-quantum": "0.7.1",
+    "dompurify": "3.4.14",
+    "next": "15.5.25",
+    "qrcode": "1.5.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "shamir-secret-sharing": "0.0.4"
+  },
+  "overrides": {
+    "nanoid": "3.3.19",
+    "postcss": "8.5.28"
   }
 }

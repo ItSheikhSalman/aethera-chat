@@ -3,7 +3,12 @@
    Premium Dark Mode · Glassmorphism · Micro-Animations
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
+/* MZ-P2 (Google Fonts privacy/CSP): the remote @import to fonts.googleapis.com was
+   removed. It leaked every visitor's IP/UA to Google on each load and was blocked by
+   our CSP anyway (style-src/font-src do not allowlist Google hosts, and we must not
+   broaden them). Typography now uses a local/system font stack (see --font-sans /
+   --font-mono below), so there is zero external font network dependency and zero
+   related CSP violation, while the UI stays fully legible cross-platform. */
 
 :root {
   /* Background Palette */

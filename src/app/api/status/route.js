@@ -95,11 +95,11 @@ export async function GET() {
       },
       {
         id: 'blind_signaling',
-        name: 'Zero-Metadata Blind Signaling & OHTTP Architecture',
+        name: 'Content-Blind Encrypted Signaling',
         status: 'Operational',
         latency: 'Rotating Ephemeral Tokens',
         uptime: '100.0%',
-        description: 'Blind salt tokenization preventing IP or metadata correlation across signaling requests',
+        description: 'Encrypted signaling envelopes brokered without inspecting message contents; rendezvous only',
       },
       {
         id: 'crypto_defense',

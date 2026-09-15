@@ -1,0 +1,24 @@
+# ==============================================================================
+# MUVLK SECURITY.TXT (RFC 9116)
+# STATUS: SECURITY.TXT PUBLICATION BLOCKED — OWNER CONTACT REQUIRED
+# Mandatory Correction #17: Fake or placeholder contact information is PROHIBITED.
+# Real verified endpoints must be supplied by the project owner before public release.
+# ==============================================================================
+
+# Contact: [BLOCKED — OWNER CONTACT REQUIRED]
+# Contact: mailto:security@example.com (PROHIBITED: DO NOT UNCOMMENT PLACEHOLDER)
+
+# Canonical: [BLOCKED — OWNER CANONICAL DOMAIN REQUIRED]
+# Canonical: https://muvlk.internal/.well-known/security.txt
+
+# Encryption: [BLOCKED — OWNER PGP KEY URL REQUIRED]
+
+# Policy: [BLOCKED — OWNER POLICY URL REQUIRED]
+
+# Preferred-Languages: en
+
+# Expires: [BLOCKED — OWNER EXPIRATION DATE REQUIRED]
+
+# STATUS SUMMARY:
+# PUBLICATION STATE: BLOCKED
+# BLOCKER: Owner verified email / HTTPS endpoint required before production launch.

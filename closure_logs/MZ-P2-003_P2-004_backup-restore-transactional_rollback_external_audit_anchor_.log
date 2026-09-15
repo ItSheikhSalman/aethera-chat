@@ -1,0 +1,49 @@
+============================================================
+MUVLK BACKUP RESTORE — TRANSACTIONAL & AUDIT-ANCHOR SUITE
+============================================================
+
+Test A: Transactional rollback when save() fails mid-commit (MZ-P2-003)...
+  [PASS] Target vault begins with exactly its 1 pre-existing record
+  [PASS] Restore threw when the commit write failed
+  [PASS] Error message identifies transactional abort + rollback
+  [PASS] Original commit failure is preserved (not masked by a secondary rollback error)
+  [PASS] Target vault in-memory record count rolled back to pre-restore (1, not 2, not 0)
+  [PASS] Surviving record identities are exactly the pre-restore set (no backup records leaked in)
+  [PASS] The original pre-existing record is still present after rollback
+  [PASS] Rollback persisted a valid vault snapshot
+  [PASS] Persisted storage rolled back to 1 record
+  [PASS] Original record still decrypts correctly after a rolled-back restore
+
+Test B: Control — successful restore reports INTERNALLY_CONSISTENT_ONLY...
+  [PASS] Clean restore returns SUCCESS
+  [PASS] Clean restore restored 2 records
+  [PASS] No external trust material => auditTrustLevel is honestly INTERNALLY_CONSISTENT_ONLY
+
+Test C: External audit anchor enforcement (MZ-P2-004)...
+  [PASS] Restore with a matching anchor succeeds
+  [PASS] Matching anchor (no signing key) => auditTrustLevel EXTERNALLY_ANCHORED
+  [PASS] Restore with a tampered anchor hash is rejected
+  [PASS] Tampered anchor reports "Audit anchor mismatch"
+  [PASS] Restore with an out-of-range anchor sequence is rejected
+  [PASS] Out-of-range anchor reports the missing-anchor error
+
+Test D: Signed checkpoint verification + signature-honesty gate (MZ-P2-004)...
+  [PASS] Signed source audit produced at least one signed checkpoint
+  [PASS] Restore with the correct audit signing key succeeds
+  [PASS] Correct key that verifies >=1 checkpoint => SIGNATURE_VERIFIED_NO_ANCHOR
+  [PASS] Restore with a WRONG audit signing key is rejected
+  [PASS] Wrong key => checkpoint signature verification failure surfaces
+  [PASS] Restore of a checkpoint-less backup with a key still succeeds
+  [PASS] Key verifying ZERO checkpoints does NOT overstate trust (stays INTERNALLY_CONSISTENT_ONLY)
+
+============================================================
+BACKUP TRANSACTIONAL & AUDIT-ANCHOR SUITE: 26/26 TESTS PASSED
+MZ-P2-003 rollback + MZ-P2-004 external audit anchoring verified.
+============================================================
+
+
+===STDERR===
+(node:7896) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/Chatting%20Website/src/lib/crypto/production/backupRestore.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\D:\Chatting Website\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

@@ -1,0 +1,55 @@
+# ============================================================
+# MUVLK Signaling Server — Caddy Reverse Proxy Configuration
+# Example configuration for TLS termination and WSS proxying
+# ============================================================
+
+# Replace signal.example.com with your actual signaling domain
+signal.example.com {
+    # Automatic TLS with Let's Encrypt / ZeroSSL
+    # Or specify custom certificates:
+    # tls /etc/caddy/certs/signal.crt /etc/caddy/certs/signal.key
+
+    # Strict transport security
+    header {
+        Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    # Proxy WebSocket connections to signaling server
+    handle /v1* {
+        reverse_proxy signaling:8080 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # Proxy HTTP endpoints (health, TURN credentials)
+    handle /healthz {
+        reverse_proxy signaling:8080
+    }
+
+    handle /api/v1/* {
+        reverse_proxy signaling:8080 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+        }
+    }
+
+    # Default reject
+    handle {
+        respond "Not Found" 404
+    }
+
+    # Logging — exclude sensitive headers
+    log {
+        output file /var/log/caddy/signaling_access.log {
+            roll_size 10MB
+            roll_keep 5
+        }
+        format json
+    }
+}

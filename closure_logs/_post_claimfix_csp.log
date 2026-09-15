@@ -1,0 +1,113 @@
+============================================================
+MUVLK STATIC-ROUTE CSP + HYDRATION VERIFIER (real Chromium/CDP)
+Browser: C:\Program Files\Google\Chrome\Application\chrome.exe
+============================================================
+
+Starting: next start -p 3210 ...
+Server ready.
+
+Connected to Chrome/152.0.7977.83 
+
+--- / (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 21 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   17 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   7 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /chat (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 21 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   20 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   10 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /console (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 17 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   16 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   7 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /docs (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 17 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   16 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   7 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /status (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 18 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   16 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   7 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /chat/testroom (HTTP 200) ---
+   ok   HTTP 200
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 15 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   15 nonce'd <script> in DOM
+   ok   hydration bootstrap executed (self.__next_f len=6)
+   ok   6 external chunk script(s) loaded
+   note next-route-announcer present: true
+
+--- /__definitely_not_a_real_route__ (HTTP 404) ---
+   ok   HTTP 404
+   ok   script-src is nonce-based
+   ok   no 'unsafe-inline' in script-src
+   ok   no 'unsafe-eval' in script-src
+   ok   'strict-dynamic' present
+   ok   all 14 served <script> nonce(s) match header nonce
+   ok   ZERO script-src CSP violations (Chromium)
+   ok   14 nonce'd <script> in DOM (404 page)
+
+============================================================
+CSP + HYDRATION SUMMARY
+============================================================
+PASS  /                                  HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=17
+PASS  /chat                              HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=20
+PASS  /console                           HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=16
+PASS  /docs                              HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=16
+PASS  /status                            HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=16
+PASS  /chat/testroom                     HTTP 200  scriptViol=0  styleViol=0  __next_f=6  nonced=15
+PASS  /__definitely_not_a_real_route__   HTTP 404  scriptViol=0  styleViol=0  __next_f=6  nonced=14
+------------------------------------------------------------
+Routes tested: 7
+Total script-src CSP violations across all routes: 0
+Routes failing gate: 0
+============================================================

@@ -1,0 +1,234 @@
+{
+  "generatedAt": "2026-09-15T18:27:06.721Z",
+  "browser": "Chrome/152.0.7977.83",
+  "results": [
+    {
+      "route": "/",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 21 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   17 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   7 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-IB6UxsmsUFwgcrAInklFoA==' 'strict-dynamic'",
+      "bodyNonceCount": 21,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 17,
+        "noncedScripts": 17,
+        "externalChunks": 7,
+        "bodyLen": 10114
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/chat",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 21 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   20 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   10 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-yaU3W++2YoMMrsddI2HSHw==' 'strict-dynamic'",
+      "bodyNonceCount": 21,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 20,
+        "noncedScripts": 20,
+        "externalChunks": 10,
+        "bodyLen": 10114
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/console",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 17 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   16 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   7 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-GN/KHrMV8oEYYhpXHGtFIw==' 'strict-dynamic'",
+      "bodyNonceCount": 17,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 16,
+        "noncedScripts": 16,
+        "externalChunks": 7,
+        "bodyLen": 1018
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/docs",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 17 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   16 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   7 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-+5TtRuySJLvuc/6YN7CjBA==' 'strict-dynamic'",
+      "bodyNonceCount": 17,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 16,
+        "noncedScripts": 16,
+        "externalChunks": 7,
+        "bodyLen": 2985
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/status",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 18 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   16 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   7 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-SjnOsyazZIMpAtzO3ZJGbA==' 'strict-dynamic'",
+      "bodyNonceCount": 18,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 16,
+        "noncedScripts": 16,
+        "externalChunks": 7,
+        "bodyLen": 3309
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/chat/testroom",
+      "expect": 200,
+      "checks": [
+        "ok   HTTP 200",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 15 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   15 nonce'd <script> in DOM",
+        "ok   hydration bootstrap executed (self.__next_f len=6)",
+        "ok   6 external chunk script(s) loaded",
+        "note next-route-announcer present: true"
+      ],
+      "ok": true,
+      "status": 200,
+      "scriptSrc": "script-src 'self' 'nonce-o0ySMK7r6SfYHA92gBLeaA==' 'strict-dynamic'",
+      "bodyNonceCount": 15,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 15,
+        "noncedScripts": 15,
+        "externalChunks": 6,
+        "bodyLen": 10225
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    },
+    {
+      "route": "/__definitely_not_a_real_route__",
+      "expect": 404,
+      "checks": [
+        "ok   HTTP 404",
+        "ok   script-src is nonce-based",
+        "ok   no 'unsafe-inline' in script-src",
+        "ok   no 'unsafe-eval' in script-src",
+        "ok   'strict-dynamic' present",
+        "ok   all 14 served <script> nonce(s) match header nonce",
+        "ok   ZERO script-src CSP violations (Chromium)",
+        "ok   14 nonce'd <script> in DOM (404 page)"
+      ],
+      "ok": true,
+      "status": 404,
+      "scriptSrc": "script-src 'self' 'nonce-F7BexFTivcE3SEeyPH9XQg==' 'strict-dynamic'",
+      "bodyNonceCount": 14,
+      "probe": {
+        "csp": [],
+        "nextf": 6,
+        "announcer": true,
+        "totalScripts": 14,
+        "noncedScripts": 14,
+        "externalChunks": 5,
+        "bodyLen": 33
+      },
+      "scriptViol": 0,
+      "styleViol": 0,
+      "otherViol": 0
+    }
+  ]
+}

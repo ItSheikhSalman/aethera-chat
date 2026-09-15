@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MUVLK Phase 6: Native WebRTC & Signaling Browser Conformance</title>
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: rgba(18, 26, 43, 0.85);
+      --border: rgba(99, 102, 241, 0.25);
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #6366f1;
+      --pass: #10b981;
+      --fail: #ef4444;
+      --header-bg: #1e1b4b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+      line-height: 1.6;
+    }
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.5);
+      backdrop-filter: blur(12px);
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 18px;
+      margin-bottom: 24px;
+    }
+    h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .badge {
+      padding: 6px 14px;
+      border-radius: 9999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+    }
+    .badge.running { background: #312e81; color: #a5b4fc; }
+    .badge.pass { background: #064e3b; color: #6ee7b7; border: 1px solid #059669; }
+    .badge.fail { background: #7f1d1d; color: #fca5a5; border: 1px solid #dc2626; }
+    #log-container {
+      background: #050811;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      padding: 16px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.88rem;
+      max-height: 520px;
+      overflow-y: auto;
+    }
+    .log-entry {
+      padding: 4px 0;
+      border-bottom: 1px solid rgba(255,255,255,0.03);
+    }
+    .log-info { color: #94a3b8; }
+    .log-header { color: #818cf8; font-weight: bold; margin-top: 10px; }
+    .log-pass { color: var(--pass); }
+    .log-fail { color: var(--fail); font-weight: bold; }
+    .footer {
+      margin-top: 20px;
+      text-align: right;
+      color: var(--text-muted);
+      font-size: 0.8rem;
+    }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "@noble/hashes/": "/node_modules/@noble/hashes/",
+      "@noble/ciphers/": "/node_modules/@noble/ciphers/",
+      "@noble/curves/": "/node_modules/@noble/curves/",
+      "@noble/post-quantum/": "/node_modules/@noble/post-quantum/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>MUVLK Phase 6: Native WebRTC & Sovereign Infrastructure E2E</h1>
+        <p style="color: var(--text-muted); font-size: 0.85rem;">Chromium Execution Environment • Perfect Negotiation • Extreme100 • Flow Control</p>
+      </div>
+      <div id="status-badge" class="badge running">RUNNING</div>
+    </header>
+
+    <div id="log-container"></div>
+
+    <div class="footer">
+      MUVLK Sovereign Infrastructure • Phase 6 Verification Engine
+    </div>
+  </div>
+
+  <script type="module">
+    import { runPhase6BrowserTests } from './phase6_browser_runner.js';
+    window.addEventListener('DOMContentLoaded', () => {
+      runPhase6BrowserTests();
+    });
+  </script>
+</body>
+</html>

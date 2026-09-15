@@ -1,0 +1,16 @@
+============================================================
+MUVLK CYCLONEDX 1.5 SBOM SCHEMA VALIDATION TEST
+============================================================
+
+[PASS] CycloneDX 1.5 Root Schema & Metadata: Validated
+[PASS] Components Schema: 17 components validated
+[PASS] Blocked Shamir Dependency Metadata: Confirmed excluded & flagged PVY-01-002
+[INFO] Current SBOM SHA-256: 310b0540b570e15042b8ad1a2d3f310a87e81037fef08a072a6f08df30a24bab
+[PASS] SBOM SHA-256 Cryptographic Binding: Exact match with AUDIT_SCOPE.md
+
+============================================================
+CYCLONEDX 1.5 SBOM VALIDATION: ALL CHECKS PASSED
+============================================================
+
+
+===STDERR===

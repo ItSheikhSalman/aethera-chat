@@ -43,12 +43,17 @@ function ChatRoomContent() {
     if (typeof window !== 'undefined') {
       const stored = localStorage.getItem('sv_username');
       if (stored) return stored;
-      if (isEmbed) return `Guest_${Math.floor(100 + Math.random() * 900)}`;
+      
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      const guestId = arr[0] % 900 + 100;
+      if (isEmbed) return `Guest_${guestId}`;
     }
-    return isEmbed ? `Guest_${Math.floor(100 + Math.random() * 900)}` : '';
+    
+    const arr2 = new Uint32Array(1);
+    const guestId2 = typeof crypto !== 'undefined' ? (crypto.getRandomValues(arr2)[0] % 900 + 100) : Math.floor(100 + Math.random() * 900);
+    return isEmbed ? `Guest_${guestId2}` : '';
   });
-
-  const [isVerifying, setIsVerifying] = useState(!isHost && !isEmbed);
 
   useEffect(() => {
     if (!roomId) {
@@ -60,47 +65,36 @@ function ChatRoomContent() {
       if (stored) {
         setUsername(stored);
       } else if (isEmbed) {
-        setUsername(`Guest_${Math.floor(100 + Math.random() * 900)}`);
+        const arr = new Uint32Array(1);
+        crypto.getRandomValues(arr);
+        setUsername(`Guest_${arr[0] % 900 + 100}`);
       } else {
         router.push(`/?room=${roomId}`);
         return;
       }
-    }
-
-    // Guest direct verification: do NOT render ChatRoom if room is offline/invalid
-    if (!isHost && roomId) {
-      fetch(`/api/room-peers?roomId=${encodeURIComponent(roomId)}`)
-        .then(res => res.json())
-        .then(data => {
-          const roomExists = data.exists === true || (Array.isArray(data.peers) && data.peers.length > 0);
-          if (roomExists) {
-            setIsVerifying(false);
-          } else {
-            // Room does not exist or is inactive — bounce back to dashboard immediately
-            router.push(`/?error=invalid_room&room=${roomId}`);
-          }
-        })
-        .catch(() => {
-          setIsVerifying(false);
-        });
     }
   }, [roomId, username, isHost, router]);
 
   const [roomPassword, setRoomPassword] = useState('');
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const storedPass = sessionStorage.getItem(`sv_room_pass_${roomId}`);
-      if (storedPass) setRoomPassword(storedPass);
+    if (typeof window !== 'undefined') {
+      const hash = window.location.hash;
+      if (hash && hash.startsWith('#s=')) {
+        const storedPass = decodeURIComponent(hash.slice(3));
+        setRoomPassword(storedPass);
+        // Clear fragment to hide it from address bar after reading
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
     }
-  }, [roomId]);
+  }, []);
 
-  if (!roomId || !username || isVerifying) {
+  if (!roomId || !username) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner" />
         <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
-          {isVerifying ? 'Verifying secure room...' : 'Loading secure room...'}
+          Loading secure room...
         </p>
       </div>
     );

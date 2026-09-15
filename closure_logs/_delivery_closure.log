@@ -1,0 +1,29 @@
+SYNTAX: 106 passed, 0 failed
+PASS  exit=0  63ms  MZ-P1-001 passwordless-room-auth
+PASS  exit=0  149ms  MZ-P2-007 ratchet-skip-bounds
+PASS  exit=0  2849ms  MZ-P2-002 vault-kdf-bounds
+PASS  exit=0  11671ms  MZ-P2-003+P2-004 backup-restore-transactional (rollback + external audit anchor)
+PASS  exit=0  277ms  MZ-P2-006 sdk-postmessage-origin
+PASS  exit=0  8511ms  MZ-P2-002b secure-vault
+PASS  exit=0  88258ms  MZ-P2-001 recovery-v3
+PASS  exit=0  428ms  MZ-P2-001 shamir-deep-eval
+PASS  exit=0  96ms  MZ-P2-001 shamir-dep-audit
+PASS  exit=0  61ms  MZ-P3-007 sbom-validation
+PASS  exit=0  118ms  MZ-P3 transport-source-audit
+PASS  exit=0  69ms  MZ-P3-004 media-sender-fail-closed
+PASS  exit=0  56711ms  MZ-TQ-001 adversarial-fuzz
+PASS  exit=0  386ms  regression state-machine-abuse
+PASS  exit=0  100ms  regression resource-exhaustion-dos
+PASS  exit=0  62ms  regression wire-format-completeness
+PASS  exit=0  52ms  regression domain-registry
+PASS  exit=0  169ms  regression known-answer-consistency
+PASS  exit=0  62ms  regression protocol-vectors
+PASS  exit=0  76ms  regression secret-scanner
+PASS  exit=0  84ms  regression crypto-migration
+PASS  exit=0  382ms  regression security-audit-log
+PASS  exit=0  20734ms  regression extreme100-v2
+PASS  exit=0  280ms  regression erasure-coding
+PASS  exit=0  235486ms  MASTER crypto run_all_suites
+PASS  exit=0  7202ms  MASTER transport run_all
+
+BATCH SUMMARY: 26 PASS, 0 FAIL, 0 TIMEOUT, 0 MISSING, syntax 106/106

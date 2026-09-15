@@ -1,0 +1,30 @@
+=== MZ-P2-007 EC Ratchet Skip-Bound Regression Suite ===
+
+Test (a): MAX_EC_SKIPPED is exported and sane
+  [PASS] MAX_EC_SKIPPED=200
+
+Test (b): a legitimate in-window skip still decrypts
+  [PASS] in-window skip (4) produced a message key
+
+Test (c): a forged huge-N header is rejected BEFORE derivation
+  [PASS] forged huge-N header throws
+  [PASS] no unbounded derivation before rejection (importKey calls=0)
+
+Test (d): a forged huge-PN across a DH step is rejected
+  [PASS] forged huge-PN header throws
+
+Test (e): out-of-order delivery accepted once, then replay/rollback rejected
+  [PASS] late out-of-order N=0 decrypts from the bounded skipped-key cache
+  [PASS] replay of the consumed N=0 message is rejected (Counter rollback)
+  [PASS] replay of the consumed N=2 head message is rejected (Counter rollback)
+
+============================================================
+EC RATCHET SKIP-BOUND SUITE: 8/8 assertions passed
+Status: MZ-P2-007 remediation verified — EC skip bounded pre-derivation.
+============================================================
+
+===STDERR===
+(node:18368) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/Chatting%20Website/src/lib/crypto/production/tripleRatchet.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\D:\Chatting Website\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

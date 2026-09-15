@@ -1,0 +1,8 @@
+TypeError: "key" expected Uint8Array, got type=object
+TypeError: "key" expected Uint8Array, got type=object
+    at abytes (file:///D:/Chatting%20Website/node_modules/@noble/hashes/utils.js:89:15)
+    at new _HMAC (file:///D:/Chatting%20Website/node_modules/@noble/hashes/hmac.js:21:9)
+    at hmac_.create (file:///D:/Chatting%20Website/node_modules/@noble/hashes/hmac.js:91:35)
+    at hkdf (file:///D:/Chatting%20Website/node_modules/@noble/hashes/hkdf.js:148:23)
+    at file:///D:/Chatting%20Website/src/lib/crypto/production/secureVault.js:475:25
+    at SecureVault._withLock (file:///D:/Chatting%20Website/src/lib/crypto/production/secureVault.js:193:20)

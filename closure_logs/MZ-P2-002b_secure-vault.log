@@ -1,0 +1,59 @@
+============================================================
+MUVLK PROTOCOL V3: SECURE LOCAL VAULT TEST SUITE
+============================================================
+
+Test 1: Vault Creation, Unlock, Lock, and Re-open...
+[PASS] Vault is unlocked after initialization
+[PASS] VMK is 32 CSPRNG bytes
+[PASS] Vault is locked after lockVault()
+[PASS] VMK is dropped and null after lock
+[PASS] putRecord strictly fails when vault is locked
+[PASS] Wrong passphrase unlock fails with generic error message
+[PASS] Correct passphrase unlocks vault
+[PASS] VMK restored in memory
+[PASS] Independent RecoveryRoot unlocks vault
+[PASS] Bogus RecoveryRoot fails with generic error
+
+Test 2: Record Encryption Roundtrip & Domain Separation...
+[PASS] putRecord returned 32-char hex ID
+[PASS] Decrypted record matches original plaintext byte-for-byte
+[PASS] Trust pins record roundtripped correctly
+[PASS] Non-existent record ID safely returns null
+
+Test 3: Record Tamper Matrix...
+[PASS] Record found in internal records store
+[PASS] Tampered ciphertext bit strictly rejected by Poly1305
+[PASS] Tampered nonce strictly rejected by Poly1305
+[PASS] Tampered RecordType in AAD strictly rejected
+[PASS] Tampered RecordCounter in AAD strictly rejected
+[PASS] Oversized record exceeding 1 MiB strictly rejected
+
+Test 4: Vault Master Key Rotation...
+[PASS] VMK changed to fresh key after rotation
+[PASS] Record successfully decrypted under rotated VMK
+[PASS] Unlocked with new rotated passphrase
+[PASS] Old passphrase no longer unlocks vault after VMK rotation
+[PASS] New RecoveryRoot unlocks rotated vault
+
+Test 5: Storage Corruption & Deserialization Defense...
+[PASS] Unsupported container version rejected fail-closed
+
+Test 6: Auto-Lock Logic...
+[PASS] Short timeout vault unlocked initially
+[PASS] Vault automatically locked after idle timeout elapsed
+
+Test 7: Optional Encrypted Chat History Root...
+[PASS] HistoryRoot derived from VMK is 32 bytes
+[PASS] HistoryRoot is cryptographically distinct from VMK
+
+============================================================
+SECURE LOCAL VAULT TEST SUITE: 30/30 TESTS PASSED
+All lock/unlock, wrapper, record encryption, tamper, and rotation tests verified.
+============================================================
+
+
+===STDERR===
+(node:2464) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/Chatting%20Website/src/lib/crypto/production/secureVault.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\D:\Chatting Website\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)

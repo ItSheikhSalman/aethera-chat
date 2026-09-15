@@ -1,7 +1,7 @@
 {
   "name": "Muvlk | Encrypted P2P Communication",
   "short_name": "Muvlk",
-  "description": "Private, zero-knowledge peer-to-peer messaging, video calls, and direct file sharing.",
+  "description": "Private peer-to-peer messaging, video calls, and direct file sharing with content-blind signaling.",
   "start_url": "/",
   "id": "/",
   "display": "standalone",

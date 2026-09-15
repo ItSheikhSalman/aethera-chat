@@ -1,0 +1,6 @@
+TypeError: Cannot read properties of undefined (reading 'generation')
+TypeError: Cannot read properties of undefined (reading 'generation')
+    at serializeCompositeAAD (file:///D:/Chatting%20Website/src/lib/crypto/production/tripleRatchet.js:140:30)
+    at fuzzParser.mode (file:///D:/Chatting%20Website/src/lib/crypto/production/test_adversarial_parsers_fuzz.mjs:651:3)
+    at fuzzParser (file:///D:/Chatting%20Website/src/lib/crypto/production/test_adversarial_parsers_fuzz.mjs:328:13)
+    at async file:///D:/Chatting%20Website/src/lib/crypto/production/test_adversarial_parsers_fuzz.mjs:650:1

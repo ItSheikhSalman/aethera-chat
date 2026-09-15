@@ -34,7 +34,7 @@ import {
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
 import InstallModal from '@/components/InstallModal';
-import { SECURITY_LAYERS_100 } from '@/lib/encryption';
+import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 
 export default function Home() {
   return (
@@ -136,26 +136,15 @@ function HomeContent() {
     setIsStarting(true);
     const code = generatedCode || generateRoomCode();
     localStorage.setItem('sv_username', username.trim());
-    if (roomPassword) {
-      sessionStorage.setItem(`sv_room_pass_${code}`, roomPassword);
-    } else {
-      sessionStorage.removeItem(`sv_room_pass_${code}`);
-    }
+    // session storage removed for security
 
-    try {
-      await fetch('/api/room-peers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          roomId: code,
-          peerId: `sv_${code}_host_init`,
-          username: username.trim(),
-          isHost: true,
-        }),
-      });
-    } catch (e) {}
+    const secretBytes = new Uint8Array(32);
+    crypto.getRandomValues(secretBytes);
+    const secretHex = Array.from(secretBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+    const finalSecret = roomPassword ? `${secretHex}_${btoa(encodeURIComponent(roomPassword))}` : secretHex;
 
-    router.push(`/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}`);
+    let dest = `/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}#s=${finalSecret}`;
+    router.push(dest);
   };
 
   const handleJoinRoom = async () => {
@@ -168,31 +157,15 @@ function HomeContent() {
     setError('');
     setIsStarting(true);
 
-    // Instant check: verify room exists and is active before navigating
-    try {
-      const res = await fetch(`/api/room-peers?roomId=${encodeURIComponent(cleanCode)}`);
-      if (res.ok) {
-        const data = await res.json();
-        const activePeers = Array.isArray(data.peers) ? data.peers : [];
-        const roomExists = data.exists === true || activePeers.length > 0;
-        if (!roomExists) {
-          setIsStarting(false);
-          setError('Invalid room code. Room does not exist or host is offline.');
-          return;
-        }
-      }
-    } catch (e) {
-      // Network hiccup fallback
-    }
-
     const code = cleanCode;
     localStorage.setItem('sv_username', username.trim());
+    // session storage removed for security
+    let dest = `/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`;
     if (roomPassword) {
-      sessionStorage.setItem(`sv_room_pass_${code}`, roomPassword);
-    } else {
-      sessionStorage.removeItem(`sv_room_pass_${code}`);
+      // For manual joins with a password, encode it as the secret so it matches the mixed format if they didn't have the 256-bit link
+      dest += `#s=${btoa(encodeURIComponent(roomPassword))}`;
     }
-    router.push(`/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`);
+    router.push(dest);
   };
 
   const regenerateCode = () => setGeneratedCode(generateRoomCode());
@@ -351,11 +324,11 @@ function HomeContent() {
           <LockIcon size={14} />
           <span>Next-Generation 100-Layer Secure Communication</span>
         </div>
-        <h1 className="hero-title">The Most Secure Way to Connect.</h1>
+        <h1 className="hero-title">Encrypted End-to-End. Private by Design.</h1>
         <p className="hero-subtitle">
-          Experience ultra-fast, serverless communication built for the modern web. 
-          Muvlk uses a 100-Layer Cascaded Cryptographic Defense Engine to ensure your conversations 
-          stay strictly between you and your peers. Zero servers, zero logs, absolute privacy.
+          Fast, peer-to-peer encrypted communication built for the modern web.
+          Muvlk uses a 100-Layer Cascaded Cryptographic Defense Engine to keep your conversations
+          strictly between you and your peers. Media travels directly device-to-device, and our content-blind signaling never sees what you send.
         </p>
         <div className="hero-cta-group">
           <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
@@ -590,7 +563,7 @@ function HomeContent() {
                   Autonomous DAO Governance &amp; Multi-Sig Key Ceremonies
                 </h3>
                 <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
-                  Engineered for crypto core contributors, protocol councils, and security researchers who require zero-KYC, serverless voice &amp; video communication.
+                  Engineered for crypto core contributors, protocol councils, and security researchers who require zero-KYC, peer-to-peer voice &amp; video communication.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
@@ -599,7 +572,7 @@ function HomeContent() {
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
                     <UsersIcon size={18} color="#a78bfa" />
-                    <span><strong>Serverless Peer Mesh:</strong> Direct client-to-client packets resist censorship and regional outages.</span>
+                    <span><strong>Direct Peer Mesh:</strong> Media packets travel client-to-client over WebRTC data channels, not through a central media server.</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
                     <UsersIcon size={18} color="#a78bfa" />
@@ -691,7 +664,7 @@ function HomeContent() {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
                 <span>Server Log Persistence:</span>
-                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Zero Knowledge)</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Content-Blind Signaling)</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8' }}>
                 <span>Signaling Region:</span>
@@ -722,7 +695,7 @@ function HomeContent() {
               <ShieldCheckIcon size={14} /> 100-Layer Cryptographic Engine
             </div>
             <h2 className="section-title" style={{ fontSize: '2.1rem', marginBottom: '20px', textAlign: 'left' }}>
-              100-Layer Zero-Knowledge Defense
+              100-Layer Cascaded Defense
             </h2>
             <p className="section-subtitle" style={{ margin: '0', textAlign: 'left', marginBottom: '28px', lineHeight: '1.7' }}>
               We believe privacy is an absolute human right. Muvlk connects peers directly through a 100-layer cascaded cryptographic defense pipeline. Packets undergo multi-stage diffusion rounds and authenticated integrity seals—with zero server persistence.
@@ -742,7 +715,7 @@ function HomeContent() {
               </li>
               <li style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px' }}>
                 <LockIcon size={18} color="#34d399" />
-                <span><strong>Zero-Knowledge Memory Sanitizer:</strong> Zero database storage, zero logs, auto-sanitized client memory.</span>
+                <span><strong>Ephemeral Memory Sanitizer:</strong> No database storage, no message logs, auto-sanitized client memory.</span>
               </li>
             </ul>
 
@@ -833,7 +806,7 @@ function HomeContent() {
               Why Developers &amp; Platforms Choose Muvlk SDK
             </h3>
             <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '24px' }}>
-              Unlike Daily.co, Twilio, or Agora which require gigabytes of client libraries and expensive per-minute pricing, Muvlk runs serverlessly over direct WebRTC with zero operational overhead.
+              Unlike Daily.co, Twilio, or Agora which require gigabytes of client libraries and expensive per-minute pricing, Muvlk runs peer-to-peer over direct WebRTC with minimal operational overhead.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
@@ -939,7 +912,7 @@ function HomeContent() {
               <tr>
                 <td><strong>Metadata &amp; IP Logging</strong></td>
                 <td className="highlight-col">
-                  <span className="comp-badge-win">✓ Zero Logs (OHTTP Blind Tokens)</span>
+                  <span className="comp-badge-win">✓ No Stored Logs · Content-Blind</span>
                 </td>
                 <td><span className="comp-badge-lose">✗ Logs IPs, Timestamps, Contacts</span></td>
                 <td><span className="comp-badge-win">✓ Sealed Sender</span></td>
@@ -969,7 +942,7 @@ function HomeContent() {
               <tr>
                 <td><strong>Identity / KYC Obligation</strong></td>
                 <td className="highlight-col">
-                  <span className="comp-badge-win">✓ 100% Anonymous (No Phone/Email)</span>
+                  <span className="comp-badge-win">✓ No Phone or Email Required</span>
                 </td>
                 <td><span className="comp-badge-lose">✗ Mandatory Phone Number</span></td>
                 <td><span className="comp-badge-lose">✗ Mandatory Phone Number</span></td>
@@ -1005,39 +978,39 @@ function HomeContent() {
       <section id="compliance" className="landing-section" style={{ padding: '70px 6%', background: 'rgba(15, 23, 42, 0.4)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
         <div className="section-header" style={{ marginBottom: '40px' }}>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#34d399', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            <ShieldCheckIcon size={14} /> Trust &amp; Compliance Assured
+            <ShieldCheckIcon size={14} /> Trust &amp; Compliance (Self-Assessed)
           </div>
-          <h2 className="section-title">Built to Pass the Strictest Security Audits</h2>
+          <h2 className="section-title">Engineered for Rigorous Security &amp; Compliance Review</h2>
           <p className="section-subtitle">
-            Enterprise legal, compliance, and information security teams rely on Muvlk because our architecture makes data leaks mathematically impossible.
+            Muvlk is built for enterprise legal, compliance, and information-security review: content is end-to-end encrypted, no messages are stored, and each item below is a self-assessment pending independent audit.
           </p>
         </div>
 
         <div className="compliance-grid">
           {[
             {
-              title: 'SOC 2 Type II Ready',
+              title: 'SOC 2 Type II Readiness',
               category: 'Trust Services Criteria',
-              desc: 'Continuous automated compliance monitoring. Zero centralized customer data retention ponds.',
+              desc: 'Architecture aligned to the Trust Services Criteria with no centralized customer-data retention. Not yet independently audited.',
               color: '#34d399',
-              badge: 'READY',
+              badge: 'SELF-ASSESSED',
             },
             {
               title: 'HIPAA Security Rule',
               category: '45 CFR § 164.312',
-              desc: 'Full technical safeguards for telemedicine. No ePHI is ever transmitted through or stored on servers.',
+              desc: 'Supports HIPAA technical safeguards for telemedicine: no ePHI is transmitted through or stored on servers. Compliance remains the responsibility of the deploying covered entity.',
               color: '#38bdf8',
-              badge: 'COMPLIANT',
+              badge: 'SELF-ASSESSED',
             },
             {
               title: 'GDPR Articles 25 & 32',
               category: 'Data Protection by Design',
-              desc: 'Absolute data minimization and instant client memory disposal. Comprehensive DPA available.',
+              desc: 'Strong data minimization by design and instant client-memory disposal. Data Processing Agreement available on request.',
               color: '#a78bfa',
-              badge: 'CERTIFIED',
+              badge: 'SELF-ASSESSED',
             },
             {
-              title: 'Zero-Trace Post-Quantum',
+              title: 'Post-Quantum Hybrid Core',
               category: '100-Layer Cryptography',
               desc: 'Hybrid post-quantum lattice resistance cascaded with AES-256-GCM and RAM memory sanitization.',
               color: '#f59e0b',
@@ -1096,7 +1069,7 @@ function HomeContent() {
             },
             {
               q: "Are video calls or chat messages stored on your servers?",
-              a: "Never. Muvlk is strictly decentralized and serverless. Audio, video, files, and text streams travel directly from device to device over WebRTC data channels. We have no databases storing messages or call recordings, making interception impossible."
+              a: "No. Audio, video, files, and text streams travel directly from device to device over WebRTC data channels, and we operate no databases that store messages or call recordings. A signaling server brokers the initial connection but is content-blind — it never sees your media, messages, or keys."
             },
             {
               q: "How can I embed Muvlk into my own SaaS, React, or mobile app?",
@@ -1108,7 +1081,7 @@ function HomeContent() {
             },
             {
               q: "Does WhatsApp store my audio and video calls, and how does Muvlk differ?",
-              a: "Audio and video call payloads on WhatsApp are end-to-end encrypted and not stored as audio files. However, WhatsApp's central servers record and store comprehensive metadata: exact timestamps, call durations, caller and receiver phone numbers, and IP addresses. Muvlk uses zero-metadata blind signaling and direct WebRTC P2P mesh—we do not require phone numbers and store zero logs, timestamps, or IP addresses."
+              a: "WhatsApp encrypts call payloads but its central servers retain rich metadata: timestamps, call durations, caller and receiver phone numbers, and IP addresses. Muvlk requires no phone number, stores no messages, and keeps no persistent logs; it uses content-blind signaling that routes encrypted envelopes without reading their contents. We do not claim to hide all metadata — like any WebRTC system, TURN relays and ISPs can observe IP addresses and connection timing. What Muvlk guarantees is that your content stays end-to-end encrypted and is never stored."
             },
             {
               q: "If an ISP or hacker intercepts all data packets and knows our 100 layers, can they decrypt the call?",
@@ -1116,7 +1089,7 @@ function HomeContent() {
             },
             {
               q: "Is Muvlk suitable for HIPAA-compliant telemedicine and legal meetings?",
-              a: "Yes. Because Muvlk operates on a Zero-Knowledge paradigm with zero data retention, ephemeral burn timers, and room lockdown controls, patient and client confidentiality is mathematically guaranteed at the client hardware level."
+              a: "Yes. Because Muvlk operates on an end-to-end encrypted, content-blind signaling architecture with zero data retention, ephemeral burn timers, and room lockdown controls, patient and client confidentiality is protected at the client hardware level."
             }
           ].map((item, idx) => (
             <div key={idx} className={`faq-item ${openFaqIndex === idx ? 'open' : ''}`}>
@@ -1163,7 +1136,7 @@ function HomeContent() {
               <MuvlkLogo size={24} />
             </div>
             <p style={{ fontSize: '13.5px', lineHeight: '1.6', color: '#94a3b8' }}>
-              Muvlk is an enterprise-grade, serverless communication platform engineered for high-security teams, telemedicine consultations, and developer API integrations.
+              Muvlk is an enterprise-grade, peer-to-peer encrypted communication platform engineered for high-security teams, telemedicine consultations, and developer API integrations.
             </p>
           </div>
           <div className="footer-col">
@@ -1180,7 +1153,7 @@ function HomeContent() {
             <h4>Network &amp; Security</h4>
             <ul>
               <li><Link href="/status">Global Network Status (18 Regions)</Link></li>
-              <li><a href="#security">Zero-Knowledge Whitepaper</a></li>
+              <li><a href="#security">Security Whitepaper</a></li>
               <li><a href="#security">100-Layer Cryptographic Spec</a></li>
               <li><a href="#features">WebRTC Direct P2P Mesh</a></li>
               <li><a href="#about">About Muvlk</a></li>
@@ -1198,7 +1171,7 @@ function HomeContent() {
           </div>
         </div>
         <div className="footer-bottom">
-          <div>&copy; {new Date().getFullYear()} Muvlk SaaS Inc. All rights reserved. Zero-Knowledge Cryptography.</div>
+          <div>&copy; {new Date().getFullYear()} Muvlk SaaS Inc. All rights reserved. Content-Blind Cryptography.</div>
           <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><ShieldCheckIcon size={14} color="#34d399" /> 100-Layer E2EE</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} color="#38bdf8" /> Zero Server Storage</span>
@@ -1261,7 +1234,10 @@ function HomeContent() {
                   <form onSubmit={(e) => {
                     e.preventDefault();
                     if (!trialEmail.trim()) return;
-                    setTrialApiKey(`mvlk_live_${Math.random().toString(36).substring(2, 10)}_${Math.random().toString(36).substring(2, 10)}`);
+                    // MZ-P3-005: this self-hosted build has no SaaS key-issuance backend, so we must
+                    // not fabricate a realistic `mvlk_live_...` secret (it misleads users and trips
+                    // secret scanners). Issue an unmistakable, clearly non-secret demo placeholder.
+                    setTrialApiKey('demo_key_self_hosted_build_no_live_saas_backend');
                     setTrialSuccess(true);
                   }}>
                     <p style={{ fontSize: 13.5, color: '#94a3b8', lineHeight: 1.6, marginBottom: 20 }}>

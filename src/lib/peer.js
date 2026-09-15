@@ -4,6 +4,55 @@
 // Now with: Multi-TURN servers, smart retries, health monitoring
 // ============================================================
 
+import { deriveSubKey } from './crypto/production/encryption.js';
+import { HandshakeStateMachine } from './crypto/production/handshakeStateMachine.js';
+import { ReplayState } from './crypto/production/replayState.js';
+import { ROOM_POLICIES, SUITES, selectSuite, getSuite } from './crypto/production/suiteRegistry.js';
+import { generateX25519KeyPair, x25519SharedSecret } from './crypto/production/x25519.js';
+import { deriveV3KeyTree } from './crypto/production/keySchedule.js';
+import {
+  generateKemKeyPair,
+  kemEncapsulate,
+  kemDecapsulate,
+  assertCiphertextLength,
+  combineHybridIKM,
+} from './crypto/production/postQuantum.js';
+import { sealMessage, openMessage } from './crypto/production/messageEncryption.js';
+import {
+  MessageCounterState,
+  MessageReplayGuard,
+  MESSAGE_TYPE,
+} from './crypto/production/messageEnvelope.js';
+import {
+  initRatchetSession,
+  ratchetEncrypt,
+  ratchetDecrypt,
+  stepDHRatchet,
+} from './crypto/production/ratchet.js';
+import {
+  createPQOffer,
+  processPQOfferAndRespond,
+  processPQCiphertextAndConfirm,
+  processPQConfirmAndCommit,
+  processPQAckAndCommit,
+  PQ_REKEY_STATE,
+} from './crypto/production/pqRatchet.js';
+import {
+  TRUST_LEVEL,
+  TRUST_ANCHOR,
+  establishTrust,
+  verifyPinned,
+  verifyRotation,
+  identityKeyHash,
+  encodeSignedCertificate,
+  decodeSignedCertificate,
+  chunkCertificate,
+  CertificateReassembler,
+  buildPinnedIdentityProof,
+  verifyPinnedIdentityProof,
+  certificateFingerprint,
+  formatFingerprint,
+} from './crypto/production/identity.js';
 import {
   generateKeyPair,
   exportPublicKey,
@@ -20,42 +69,20 @@ import {
   encryptWithPassword,
   decryptWithPassword,
   sha256Digest,
-} from './encryption';
+} from './crypto/production/encryption.js';
 import {
   generateKyberKeyPair,
   kyberEncapsulate,
   kyberDecapsulate,
   deriveHybridPostQuantumSecret,
-} from './postQuantum';
+} from './crypto/production/postQuantum.js';
 
-// ICE Server configuration — Fast STUN + reliable OpenRelay TURN
-const ICE_SERVERS = [
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' },
-  { urls: 'stun:stun2.l.google.com:19302' },
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  {
-    urls: 'turn:openrelay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-];
+import { resolveRoomAuthSecret } from './crypto/production/roomAuth.js';
 
-// PeerJS server pool — if default fails, try alternatives
-const PEER_SERVERS = [
-  { host: '0.peerjs.com', port: 443, secure: true },
-  { host: '0.peerjs.com', port: 443, secure: true, path: '/' },
-];
+import { NativeWebRTCTransport } from './transport/nativeWebRTC.js';
+import { SignalingClient } from './transport/signalingClient.js';
+import { getIceConfig } from './transport/iceConfig.js';
+import { ConnectionMode, TransportState, CryptoState } from './transport/transportTypes.js';
 
 /**
  * Create and manage a peer connection
@@ -63,13 +90,41 @@ const PEER_SERVERS = [
 export class PeerManager {
   constructor() {
     this.peer = null;
-    this.connections = new Map(); // peerId -> DataConnection
+    this.transport = null;
+    this.signalingClient = null;
+    this.connectionMode = ConnectionMode.DIRECT;
+    this.connections = new Map();
+    this.handshakeState = new Map(); // peerId -> HandshakeStateMachine
+    this.messageReplay = new ReplayState();
+    this.sessionReplay = new ReplayState();
     this.mediaConnections = new Map(); // peerId -> MediaConnection
     this.keyPair = null;
     this.kyberKeyPair = null;
     this.sharedKeys = new Map(); // peerId -> CryptoKey
     this.peerPublicKeys = new Map();
     this.peerKyberTelemetry = new Map(); // peerId -> telemetry info
+
+    // ---- Protocol V3 state ----
+    this.protocolVersion = 3;               // V3 by default; LEGACY policy allows V2
+    this.roomPolicy = ROOM_POLICIES.STANDARD;
+    this.x25519KeyPair = null;               // ephemeral X25519 (per session)
+    this.v3KemKeyPairs = new Map();          // peerId -> ML-KEM keypair for this handshake
+    this.sessionSuites = new Map();          // peerId -> selected suite id
+    this.keyTrees = new Map();               // peerId -> derived V3 key tree
+    this.ratchetSessions = new Map();        // peerId -> RatchetSessionState (Continuous Hybrid Ratchet)
+    this._decryptQueues = new Map();         // peerId -> Promise (FIFO sequential decryption)
+    this._encryptQueues = new Map();         // peerId -> Promise (FIFO sequential encryption)
+    this.sendCounters = new MessageCounterState();
+    this.recvReplayGuard = new MessageReplayGuard();
+
+    // Persistent identity (optional — anonymous rooms work without it)
+    this.identity = null;                    // unlocked identity from the vault
+    this.identityCertificate = null;         // our checkpointed signed certificate
+    this.peerPins = new Map();               // peerId -> pinned identity record
+    this.identityPins = new Map();           // identityIdHex -> pin (survives peer id changes)
+    this.peerTrustLevels = new Map();        // peerId -> TRUST_LEVEL
+    this.certReassemblers = new Map();       // peerId -> CertificateReassembler
+    this.onTrustLevelChange = null;
     this.localStream = null;
     this.screenStream = null;
     this.username = '';
@@ -119,6 +174,55 @@ export class PeerManager {
   }
 
   /**
+   * Initialize cryptographic keys without starting network transport.
+   * Useful for unit testing, headless verification, and explicit setup.
+   */
+  async initializeKeys(suitePolicy) {
+    if (suitePolicy) {
+      this.roomPolicy = ROOM_POLICIES[suitePolicy] || this.roomPolicy;
+    }
+    if (this.protocolVersion >= 3) {
+      this.x25519KeyPair = generateX25519KeyPair();
+    }
+    this.keyPair = await generateKeyPair();
+    if (this.protocolVersion < 3) {
+      try {
+        this.kyberKeyPair = await generateKyberKeyPair();
+      } catch (err) {
+        console.warn('[Peer] Kyber keygen warning:', err);
+      }
+    }
+  }
+
+  setIdentity(identity, identityCertificate = null) {
+    this.identity = identity;
+    this.identityCertificate = identityCertificate;
+  }
+
+  /**
+   * MZ-P1-001: resolve the canonical room auth secret as a hex string.
+   *
+   * `this.password` carries the `#s=` invite-fragment value: for created and
+   * invited rooms it is a 32-byte CSPRNG secret (optionally with a mixed-in
+   * password); for a manual join it is the human password. It is used as the
+   * canonical secret source. When it is empty (a manual join with neither an
+   * invite link nor a password), resolveRoomAuthSecret() FAILS CLOSED — the
+   * former public default-secret fallback constant no longer exists.
+   *
+   * @returns {string} 128-char hex of the 64-byte derived auth secret.
+   */
+  _resolveRoomAuthSecretHex() {
+    const secretBytes = resolveRoomAuthSecret({
+      roomId: this.roomId,
+      inviteSecret: this.password || '',
+      password: '',
+    });
+    return Array.from(secretBytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  /**
    * Initialize peer with room-based ID
    */
   async init(roomId, username, isHost, options = {}) {
@@ -132,191 +236,201 @@ export class PeerManager {
     this.requiresApproval = options.requiresApproval || false;
     this.isLocked = false;
 
-    // Generate classical ECDH key pair
-    this.keyPair = await generateKeyPair();
-    // Generate NIST FIPS 203 ML-KEM-768 lattice post-quantum key pair
-    try {
-      this.kyberKeyPair = await generateKyberKeyPair();
-    } catch (err) {
-      console.warn('[Peer] Kyber keygen warning:', err);
+    // ---- Room suite policy (correction #6) ----
+    // Explicit policy selection; defaults to STANDARD (V3 floor, no downgrade).
+    // LEGACY must be requested deliberately by the caller.
+    const policyName = options.suitePolicy || 'STANDARD';
+    this.roomPolicy = ROOM_POLICIES[policyName];
+    if (!this.roomPolicy) {
+      throw new Error(`Unknown suite policy: ${policyName}`);
+    }
+    this.protocolVersion = this.roomPolicy.allowLegacy && options.forceLegacy ? 2 : 3;
+
+    // Optional persistent identity (anonymous rooms leave this null).
+    if (options.identity) {
+      this.identity = options.identity;
+      this.identityCertificate = options.identityCertificate || null;
+    }
+    if (options.pinnedIdentities instanceof Map) {
+      this.identityPins = options.pinnedIdentities;
     }
 
-    // Dynamic import PeerJS (client-side only)
-    const { Peer } = await import('peerjs');
+    if (this.protocolVersion >= 3) {
+      // V3: X25519 REQUIRED. generateX25519KeyPair() asserts availability and
+      // throws if the curve cannot initialize — no silent P-256 fallback
+      // (correction #1). Failure here aborts room setup by design.
+      this.x25519KeyPair = generateX25519KeyPair();
+      console.log(`[Peer] Protocol V3 active — policy ${this.roomPolicy.name}, floor ${this.roomPolicy.floor}`);
+    }
 
-    // Host: always use deterministic peer ID so guests can find it
-    const peerId = isHost
-      ? `sv_${this.roomId}_host`
-      : `sv_${this.roomId}_guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    // Classical ECDH P-256 key pair — used ONLY by the legacy V2 suite.
+    this.keyPair = await generateKeyPair();
 
-    let retryCount = 0;
-    const maxRetries = 2;
-    let serverIndex = 0;
+    if (this.protocolVersion < 3) {
+      // Legacy V2 ML-KEM-768 key pair.
+      try {
+        this.kyberKeyPair = await generateKyberKeyPair();
+      } catch (err) {
+        console.warn('[Peer] Kyber keygen warning:', err);
+      }
+    }
 
-    return new Promise((resolve, reject) => {
-      const tryConnect = (id, attempt = 0) => {
-        const server = PEER_SERVERS[serverIndex % PEER_SERVERS.length];
-        console.log(`[Peer] Attempting connection (attempt ${attempt + 1}/${maxRetries + 1}) to ${server.host}`);
+    // Native WebRTC & Signaling Setup (replaces legacy cloud signaling)
+    // MZ-P1-001: resolve the canonical room auth secret. The CSPRNG invite
+    // secret (from the `#s=` fragment, carried here as this.password) is the
+    // canonical high-entropy source; a bare password mixes in. Fails closed
+    // when neither is present — the former public default-secret fallback
+    // constant has been removed.
+    this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
+    const roomAuthSecret = new Uint8Array(
+      await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(`muvlk-v3/signaling-secret:${this.roomId}:${this.roomAuthSecretHex}`)
+      )
+    );
 
-        this.peer = new Peer(id, {
-          host: server.host,
-          port: server.port,
-          secure: server.secure,
-          path: server.path || '/',
-          config: {
-            iceServers: ICE_SERVERS,
-            sdpSemantics: 'unified-plan',
-            iceCandidatePoolSize: 2,
-            bundlePolicy: 'max-bundle',
-            rtcpMuxPolicy: 'require',
-          },
-          pingInterval: 5000,
-          debug: 1,
-        });
+    let signalingUrl = process.env.NEXT_PUBLIC_SIGNALING_URL;
+    if (!signalingUrl) {
+      if (typeof window !== 'undefined') {
+        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
+      } else {
+        signalingUrl = 'ws://localhost:8080/v1';
+      }
+    }
 
-        this.peer.on('open', (openId) => {
-          console.log('[Peer] Connected with ID:', openId);
-          if (this.onPeerOpen) this.onPeerOpen(openId);
-
-          // Fast local registry discovery for instant P2P connection
-          this._startRegistrySync(openId);
-
-          if (!isHost) {
-            // Smart guest connection: try host ID, with retry
-            this._connectToHostWithRetry();
-          }
-
-          // Start connection health monitoring
-          this._startHealthCheck();
-
-          resolve(openId);
-        });
-
-        this.peer.on('connection', (conn) => {
-          this._handleIncomingConnection(conn);
-        });
-
-        this.peer.on('call', (call) => {
-          if (this.onCallIncoming) this.onCallIncoming(call);
-        });
-
-        this.peer.on('error', (err) => {
-          console.error('[Peer] Error:', err.type, err.message);
-
-          if (err.type === 'unavailable-id' && isHost) {
-            if (retryCount < 1) {
-              retryCount++;
-              const delay = 500;
-              console.log(`[Peer] Host ID busy. Retrying in ${delay}ms...`);
-              this.peer.destroy();
-              setTimeout(() => {
-                tryConnect(id, retryCount);
-              }, delay);
-            } else {
-              // Quick fallback: use timestamped host ID (local discovery registers it instantly)
-              console.log('[Peer] Host ID unavailable, using instant fallback ID');
-              this.peer.destroy();
-              const fallbackId = `sv_${this.roomId}_host_${Date.now()}`;
-              tryConnect(fallbackId, 0);
-            }
-          } else if (err.type === 'peer-unavailable') {
-            // Guest couldn't find host — retry logic handles this
-            if (this.onPeerError) this.onPeerError(err);
-          } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
-            // Network-level error — try next server
-            if (serverIndex < PEER_SERVERS.length - 1) {
-              serverIndex++;
-              console.log('[Peer] Server error, trying alternate server...');
-              this.peer.destroy();
-              setTimeout(() => tryConnect(id, attempt), 1000);
-            } else {
-              if (this.onPeerError) this.onPeerError(err);
-              reject(err);
-            }
-          } else {
-            if (this.onPeerError) this.onPeerError(err);
-            reject(err);
-          }
-        });
-
-        this.peer.on('disconnected', () => {
-          console.log('[Peer] Disconnected from signaling server, reconnecting...');
-          setTimeout(() => {
-            if (this.peer && !this.peer.destroyed) {
-              try {
-                this.peer.reconnect();
-              } catch (e) {
-                console.error('[Peer] Reconnect failed:', e);
-              }
-            }
-          }, 1500);
-        });
-      };
-
-      tryConnect(peerId);
+    this.signalingClient = new SignalingClient(signalingUrl, {
+      rendezvousId: roomAuthSecret,
+      signalingKey: roomAuthSecret,
     });
 
-  }
+    this.transport = new NativeWebRTCTransport(this.signalingClient, {
+      connectionMode: this.connectionMode || ConnectionMode.DIRECT,
+    });
 
-  /**
-   * Fast room registry discovery & heartbeat (under 100ms discovery)
-   */
-  _startRegistrySync(openId) {
-    if (typeof window === 'undefined') return;
+    const openId = this.transport.localPeerId;
 
-    const syncPeers = async () => {
-      try {
-        const res = await fetch('/api/room-peers', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            roomId: this.roomId,
-            peerId: openId,
-            username: this.username,
-            isHost: this.isHost,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.peers)) {
-            // Check if host peer is registered in room
-            const hostInfo = data.peers.find(p => p.isHost || p.peerId.startsWith(`sv_${this.roomId}_host`));
-            if (hostInfo && !this.isHost) {
-              this.hostPeerId = hostInfo.peerId;
-            }
+    // Backward-compatible peer shim for ChatRoom and tests
+    this.peer = {
+      id: openId,
+      open: true,
+      destroyed: false,
+      call: (peerId, stream, opts) => this._createCallObject(peerId, stream, opts),
+      connect: (peerId) => {
+        this.transport.connectPeer(peerId);
+        const handlers = new Map();
+        const connObj = {
+          peer: peerId,
+          open: false,
+          send: (data) => this.transport.send(peerId, data),
+          close: () => this.transport.disconnectPeer(peerId),
+          on: (ev, fn) => {
+            if (!handlers.has(ev)) handlers.set(ev, []);
+            handlers.get(ev).push(fn);
+            return connObj;
+          },
+          _emit: (ev, ...args) => {
+            for (const fn of handlers.get(ev) || []) fn(...args);
+          },
+        };
+        return connObj;
+      },
+      destroy: () => this.destroy(),
+      reconnect: () => this.transport.reconnect?.(),
+    };
 
-            data.peers.forEach(p => {
-              if (p.peerId === openId) return;
+    // Wire up transport events
+    this.transport.onPeerConnected = (remotePeerId) => {
+      console.log('[NativeWebRTC] Peer connected:', remotePeerId);
+      let conn = this.connections.get(remotePeerId);
+      if (!conn) {
+        conn = {
+          peer: remotePeerId,
+          open: true,
+          send: (data) => this.transport.send(remotePeerId, data),
+          close: () => this.transport.disconnectPeer(remotePeerId),
+          peerConnection: this.transport.peers.get(remotePeerId)?.pc,
+        };
+        this.connections.set(remotePeerId, conn);
+      }
+      this._setupConnection(conn);
+    };
 
-              // Host does NOT initiate connections to guests; guests initiate to host
-              if (this.isHost) return;
-
-              // Guest: connect to host
-              if (p.isHost || p.peerId === this.hostPeerId) {
-                if (!this.connections.has(p.peerId) && !this.sharedKeys.has(p.peerId)) {
-                  console.log('[Registry] Guest connecting to registered host:', p.peerId, p.username);
-                  this.connectToPeer(p.peerId);
-                }
-              } else {
-                // Guest-to-Guest Mesh: tie-breaker so only one guest initiates
-                if (openId < p.peerId && !this.connections.has(p.peerId) && !this.sharedKeys.has(p.peerId)) {
-                  console.log('[Registry] Initiating mesh connection to peer:', p.peerId, p.username);
-                  this.connectToPeer(p.peerId);
-                }
-              }
-            });
-          }
+    this.transport.onPeerDisconnected = (remotePeerId) => {
+      console.log('[NativeWebRTC] Peer disconnected:', remotePeerId);
+      const conn = this.connections.get(remotePeerId);
+      if (conn) {
+        conn.open = false;
+        this.connections.delete(remotePeerId);
+      }
+      if (this.sharedKeys.has(remotePeerId)) {
+        this.sharedKeys.delete(remotePeerId);
+        this.peerPublicKeys.delete(remotePeerId);
+        if (this.ratchetSessions.has(remotePeerId)) {
+          try { this.ratchetSessions.get(remotePeerId).destroy(); } catch (e) {}
+          this.ratchetSessions.delete(remotePeerId);
         }
-      } catch (e) {
-        // Silently ignore network hiccup
+        if (this.onPeerDisconnected) {
+          this.onPeerDisconnected(remotePeerId);
+        }
       }
     };
 
-    // Immediate sync
-    syncPeers();
+    this.transport.onMessage = (fromPeerId, data) => {
+      let conn = this.connections.get(fromPeerId);
+      if (!conn) {
+        conn = {
+          peer: fromPeerId,
+          open: true,
+          send: (d) => this.transport.send(fromPeerId, d),
+          close: () => this.transport.disconnectPeer(fromPeerId),
+          peerConnection: this.transport.peers.get(fromPeerId)?.pc,
+        };
+        this.connections.set(fromPeerId, conn);
+      }
+      this._handleData(fromPeerId, data, conn);
+    };
 
-    if (this._registrySyncInterval) clearInterval(this._registrySyncInterval);
-    this._registrySyncInterval = setInterval(syncPeers, 3000);
+    this.transport.onTrack = (peerId, stream, track) => {
+      let call = this.mediaConnections.get(peerId);
+      if (!call) {
+        call = this._createCallObject(peerId, null);
+        this.mediaConnections.set(peerId, call);
+      }
+      if (call && typeof call._emitStream === 'function') {
+        call._emitStream(stream);
+      }
+      if (this.onCallStream) {
+        this.onCallStream(peerId, stream, this.localStream);
+      }
+    };
+
+    this.transport.onCallIncoming = ({ peerId, stream }) => {
+      const callShim = this._createCallObject(peerId, null);
+      if (this.onCallIncoming) {
+        this.onCallIncoming(callShim);
+      }
+    };
+
+    try {
+      await this.signalingClient.connect();
+      await this.transport.joinRoom(this.roomId, this.username);
+    } catch (err) {
+      console.warn('[Peer] Signaling connection warning (may be offline/test environment):', err.message);
+    }
+
+    if (this.onPeerOpen) this.onPeerOpen(openId);
+    this._startHealthCheck();
+
+    return openId;
+  }
+
+  /**
+   * Fast room registry discovery & heartbeat
+   * In Phase 6, discovery is handled natively by WebSocket signaling server.
+   */
+  _startRegistrySync(openId) {
+    // Discovery is handled by native WebSocket signaling server
   }
 
   /**
@@ -390,6 +504,10 @@ export class PeerManager {
           if (this.sharedKeys.has(peerId)) {
             this.sharedKeys.delete(peerId);
             this.peerPublicKeys.delete(peerId);
+            if (this.ratchetSessions.has(peerId)) {
+              try { this.ratchetSessions.get(peerId).destroy(); } catch (e) {}
+              this.ratchetSessions.delete(peerId);
+            }
             if (this.onPeerDisconnected) {
               this.onPeerDisconnected(peerId);
             }
@@ -496,20 +614,58 @@ export class PeerManager {
         }
       } catch (e) { /* PeerJS internals may vary */ }
 
-      // Fast immediate key exchange (1 single roundtrip) with Post-Quantum Lattice Key
+      // Strict State Machine Handshake (Initiator starts)
       try {
-        const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-        const payload = {
-          type: 'key-exchange',
-          publicKey: publicKeyJwk,
-          username: this.username,
-        };
-        if (this.kyberKeyPair?.publicKey) {
-          payload.kyberPublicKey = this.kyberKeyPair.publicKey;
+        const isInitiator = this.peer.id < conn.peer;
+        // MZ-P1-001: canonical room auth secret (resolved in init(); fails
+        // closed when no CSPRNG invite secret / password is present).
+        const roomSecret = this.roomAuthSecretHex;
+
+        if (this.protocolVersion >= 3) {
+          // ---- Protocol V3 ----
+          // Offer the strongest suite our policy allows; the peer's floor check
+          // rejects any downgrade attempt.
+          const suiteId = this.roomPolicy.offered[0];
+          const hsm = new HandshakeStateMachine(this.peer.id, roomSecret, isInitiator, {
+            version: 3,
+            suiteId,
+            policy: this.roomPolicy,
+            identityKeyHash: this.identity ? identityKeyHash(this.identity.mldsaPublicKey) : null,
+          });
+          this.handshakeState.set(conn.peer, hsm);
+          this.sessionSuites.set(conn.peer, suiteId);
+
+          if (isInitiator) {
+            const kemKeyPair = generateKemKeyPair(getSuite(suiteId).kem);
+            this.v3KemKeyPairs.set(conn.peer, kemKeyPair);
+
+            const payload = await hsm.startHello(
+              this.roomId,
+              this.x25519KeyPair.publicKey,
+              kemKeyPair.publicKey
+            );
+            payload.username = this.username;
+            conn.send(payload);
+          }
+        } else {
+          // ---- Legacy V2 (explicit compatibility policy only) ----
+          const hsm = new HandshakeStateMachine(this.peer.id, roomSecret, isInitiator);
+          this.handshakeState.set(conn.peer, hsm);
+
+          if (isInitiator) {
+            const myClassicalRaw = new Uint8Array(await crypto.subtle.exportKey('raw', this.keyPair.publicKey));
+            // Transcript serialization needs raw bytes, not the wrapped { bytes } object.
+            const myKyberPk = this.kyberKeyPair ? new Uint8Array(this.kyberKeyPair.publicKey.bytes) : null;
+
+            const payload = await hsm.startHello(this.roomId, myClassicalRaw, myKyberPk);
+            payload.username = this.username;
+            conn.send(payload);
+          }
         }
-        conn.send(payload);
       } catch (err) {
-        console.error('[Peer] Key exchange export failed:', err);
+        // Fail closed: a handshake we cannot start is a connection we do not use.
+        console.error('[Peer] Handshake initiation failed:', err);
+        try { conn.close(); } catch (e) { /* already closing */ }
       }
     };
 
@@ -541,6 +697,18 @@ export class PeerManager {
       this.peerPublicKeys.delete(conn.peer);
       if (this.pendingConns) this.pendingConns.delete(conn.peer);
 
+      // Clear per-session V3 state (pins persist — they are long-term trust).
+      this.handshakeState.delete(conn.peer);
+      this.v3KemKeyPairs.delete(conn.peer);
+      this.keyTrees.delete(conn.peer);
+      if (this.ratchetSessions.has(conn.peer)) {
+        try { this.ratchetSessions.get(conn.peer).destroy(); } catch (e) {}
+        this.ratchetSessions.delete(conn.peer);
+      }
+      this.sessionSuites.delete(conn.peer);
+      this.certReassemblers.delete(conn.peer);
+      this.peerTrustLevels.delete(conn.peer);
+
       if (wasFullyConnected && this.onPeerDisconnected) {
         this.onPeerDisconnected(conn.peer);
       }
@@ -567,8 +735,8 @@ export class PeerManager {
 
     // Direct Instant Key Exchange (Both sides derive key in 1 roundtrip)
 
-    // 6. Key Exchange (Host receives from guest after approval, or peer-to-peer)
-    if (data.type === 'key-exchange') {
+    // 6. Phase 1.5B Handshake State Machine
+    if (data.type === 'handshake-hello') {
       if (peerId === this.peer?.id) {
         console.warn('[Peer] Detected self-connection, closing:', peerId);
         const c = getConn();
@@ -576,157 +744,238 @@ export class PeerManager {
         this.connections.delete(peerId);
         return;
       }
-
       try {
-        const theirPublicKey = await importPublicKey(data.publicKey);
-        this.peerPublicKeys.set(peerId, {
-          key: theirPublicKey,
-          username: data.username || 'User',
-        });
-
-        // Ensure connection is tracked
-        if (!this.connections.has(peerId)) {
-          const c = getConn();
-          if (c) this.connections.set(peerId, c);
+        if (this.sessionReplay.checkAndAdd(data.nonce.join(','))) {
+           console.warn('[Peer] Replay detected for handshake nonce, dropping HELLO');
+           return;
         }
 
-        // Classical ECDH derivation
-        let ecdhBytes = null;
-        try {
-          const rawBits = await crypto.subtle.deriveBits(
-            { name: 'ECDH', public: theirPublicKey },
-            this.keyPair.privateKey,
-            256
+        // MZ-P1-001: canonical room auth secret (resolved in init()).
+        const roomSecret = this.roomAuthSecretHex;
+        let welcomePayload;
+
+        if (String(data.protocol) === '3') {
+          // ---- Protocol V3 responder ----
+          if (this.protocolVersion < 3) {
+            throw new Error('Received a V3 HELLO but this room is running a legacy policy.');
+          }
+
+          // Negotiate: the strongest suite that is mutually supported AND at or
+          // above our floor. Throws (fail closed) on any downgrade attempt.
+          const negotiated = selectSuite(this.roomPolicy, data.offeredSuites || [data.selectedSuite]);
+          if (negotiated.id !== data.selectedSuite) {
+            throw new Error(
+              `Suite negotiation mismatch: peer selected ${data.selectedSuite}, our policy resolves to ${negotiated.id}.`
+            );
+          }
+
+          const hsm = new HandshakeStateMachine(this.peer.id, roomSecret, false, {
+            version: 3,
+            suiteId: negotiated.id,
+            policy: this.roomPolicy,
+            identityKeyHash: this.identity ? identityKeyHash(this.identity.mldsaPublicKey) : null,
+          });
+          this.handshakeState.set(peerId, hsm);
+          this.sessionSuites.set(peerId, negotiated.id);
+
+          // Encapsulate to the initiator's ML-KEM public key.
+          const kemName = negotiated.kem;
+          const { cipherText, sharedSecret: pqSecret } = kemEncapsulate(kemName, new Uint8Array(data.pqKey));
+
+          // X25519 — required, fails closed on invalid/low-order keys.
+          const classicalSecret = x25519SharedSecret(
+            this.x25519KeyPair.privateKey,
+            new Uint8Array(data.classicalKey)
           );
-          ecdhBytes = new Uint8Array(rawBits);
-        } catch (e) {
-          console.warn('[Peer] deriveBits fallback:', e);
-        }
 
-        let sharedKey;
-        let kyberReplyCiphertext = null;
-
-        // Post-Quantum Kyber-768 Execution Flow
-        if (data.kyberCiphertext && this.kyberKeyPair) {
-          // Case 1: Peer encapsulated against our Kyber public key; decapsulate to recover secret
-          const t0 = performance.now();
-          const pqSecret = await kyberDecapsulate(data.kyberCiphertext, this.kyberKeyPair.privateKey);
-          const decapTime = performance.now() - t0;
-
-          if (ecdhBytes) {
-            sharedKey = await deriveHybridPostQuantumSecret(ecdhBytes, pqSecret);
-          } else {
-            const classicalKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-            const classicalRaw = await crypto.subtle.exportKey('raw', classicalKey);
-            sharedKey = await deriveHybridPostQuantumSecret(new Uint8Array(classicalRaw), pqSecret);
-          }
-
-          this.peerKyberTelemetry.set(peerId, {
-            algorithm: 'ML-KEM-768 (NIST FIPS 203) + P-256 (CNSA 2.0)',
-            role: 'Decapsulator',
-            latencyMs: decapTime.toFixed(2),
-            quantumOps: '2^164',
-            ring: 'Z_3329[X]/(X^256+1)',
-            dimension: 'k=3 (768 polynomials)',
-            status: 'ACTIVE_POST_QUANTUM',
-            timestamp: Date.now(),
-          });
-          console.log(`[PostQuantum] Decapsulated ML-KEM-768 in ${decapTime.toFixed(2)}ms with ${data.username}`);
-        } else if (data.kyberPublicKey && this.kyberKeyPair) {
-          // Case 2: Peer sent their Kyber public key; encapsulate ephemeral secret for them
-          const t0 = performance.now();
-          const { ciphertext, sharedSecret: pqSecret } = await kyberEncapsulate(data.kyberPublicKey);
-          const encapTime = performance.now() - t0;
-          kyberReplyCiphertext = ciphertext;
-
-          if (ecdhBytes) {
-            sharedKey = await deriveHybridPostQuantumSecret(ecdhBytes, pqSecret);
-          } else {
-            const classicalKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-            const classicalRaw = await crypto.subtle.exportKey('raw', classicalKey);
-            sharedKey = await deriveHybridPostQuantumSecret(new Uint8Array(classicalRaw), pqSecret);
-          }
-
-          this.peerKyberTelemetry.set(peerId, {
-            algorithm: 'ML-KEM-768 (NIST FIPS 203) + P-256 (CNSA 2.0)',
-            role: 'Encapsulator',
-            latencyMs: encapTime.toFixed(2),
-            quantumOps: '2^164',
-            ring: 'Z_3329[X]/(X^256+1)',
-            dimension: 'k=3 (768 polynomials)',
-            status: 'ACTIVE_POST_QUANTUM',
-            timestamp: Date.now(),
-          });
-          console.log(`[PostQuantum] Encapsulated ML-KEM-768 in ${encapTime.toFixed(2)}ms with ${data.username}`);
+          const ikm = combineHybridIKM(classicalSecret, pqSecret);
+          welcomePayload = await hsm.processHello(data, this.x25519KeyPair.publicKey, cipherText, ikm);
         } else {
-          // Fallback to classical ECDH if peer lacks Kyber payload
-          sharedKey = await deriveSharedKey(this.keyPair.privateKey, theirPublicKey);
-        }
-
-        this.sharedKeys.set(peerId, sharedKey);
-        console.log('[Encryption] 50-Year Post-Quantum Shared Key derived with:', data.username);
-
-        // Bidirectional key-exchange: ensure sender also has our public key / reply ciphertext
-        const currentConn = getConn();
-        if (currentConn && currentConn.open && !data.isReply) {
-          try {
-            const myPublicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-            const replyMsg = {
-              type: 'key-exchange',
-              publicKey: myPublicKeyJwk,
-              username: this.username,
-              isReply: true,
-            };
-            if (kyberReplyCiphertext) {
-              replyMsg.kyberCiphertext = kyberReplyCiphertext;
-            } else if (this.kyberKeyPair?.publicKey) {
-              replyMsg.kyberPublicKey = this.kyberKeyPair.publicKey;
-            }
-            currentConn.send(replyMsg);
-          } catch (e) {
-            console.error('[Peer] Reply key-exchange failed:', e);
+          // ---- Legacy V2 responder ----
+          if (this.protocolVersion >= 3) {
+            throw new Error('Refusing a V2 HELLO: this room requires Protocol V3 (no silent downgrade).');
           }
+
+          const hsm = this.handshakeState.get(peerId) || new HandshakeStateMachine(this.peer.id, roomSecret, false);
+          this.handshakeState.set(peerId, hsm);
+
+          const myClassicalRaw = new Uint8Array(await crypto.subtle.exportKey('raw', this.keyPair.publicKey));
+          let myKyberCiphertext = null;
+          let pqSecret = new Uint8Array(0);
+
+          if (data.pqKey && this.kyberKeyPair) {
+            const { ciphertext, sharedSecret } = await kyberEncapsulate(new Uint8Array(data.pqKey));
+            // The transcript needs raw ciphertext bytes, not the wrapped object.
+            myKyberCiphertext = new Uint8Array(ciphertext.bytes);
+            pqSecret = sharedSecret;
+          }
+
+          const theirClassicalKey = await crypto.subtle.importKey(
+            'raw', new Uint8Array(data.classicalKey), { name: 'ECDH', namedCurve: 'P-256' }, true, []
+          );
+          const ecdhBits = await crypto.subtle.deriveBits(
+            { name: 'ECDH', public: theirClassicalKey }, this.keyPair.privateKey, 256
+          );
+
+          const sharedSecret = await deriveHybridPostQuantumSecret(new Uint8Array(ecdhBits), pqSecret, this.password);
+
+          welcomePayload = await hsm.processHello(data, myClassicalRaw, myKyberCiphertext, sharedSecret);
         }
 
-        if (this.onPeerConnected) {
-          this.onPeerConnected(peerId);
+        const currentConn = getConn();
+        if (currentConn && currentConn.open) {
+          currentConn.send(welcomePayload);
         }
-        if (this.onEncryptionReady) {
-          this.onEncryptionReady(peerId, data.username || 'User');
+      } catch (err) {
+        // Fail closed: drop the connection rather than continue unauthenticated.
+        console.error('[Peer] processHello failed:', err.message);
+        this.handshakeState.delete(peerId);
+        const c = getConn();
+        if (c) { try { c.close(); } catch (e) { /* already closing */ } }
+      }
+      return;
+    }
+
+    if (data.type === 'handshake-welcome') {
+      try {
+        const hsm = this.handshakeState.get(peerId);
+        if (!hsm) throw new Error("No handshake state");
+
+        let confirmPayload;
+
+        if (hsm.version >= 3) {
+          // ---- Protocol V3 initiator ----
+          const kemKeyPair = this.v3KemKeyPairs.get(peerId);
+          if (!kemKeyPair) throw new Error('No ML-KEM key pair for this handshake');
+
+          const kemName = getSuite(hsm.suiteId).kem;
+          const ctBytes = new Uint8Array(data.pqCiphertext);
+          // Reject malformed lengths at the parser boundary (correction #8).
+          assertCiphertextLength(kemName, ctBytes);
+          const pqSecret = kemDecapsulate(kemName, ctBytes, kemKeyPair.secretKey);
+
+          // X25519 — required, fails closed on invalid/low-order keys.
+          const classicalSecret = x25519SharedSecret(
+            this.x25519KeyPair.privateKey,
+            new Uint8Array(data.classicalKey)
+          );
+
+          const ikm = combineHybridIKM(classicalSecret, pqSecret);
+          confirmPayload = await hsm.processWelcome(data, ikm);
+        } else {
+          // ---- Legacy V2 initiator ----
+          let pqSecret = new Uint8Array(0);
+          if (data.pqCiphertext && this.kyberKeyPair) {
+            pqSecret = await kyberDecapsulate(new Uint8Array(data.pqCiphertext), this.kyberKeyPair.privateKey);
+          }
+
+          const theirClassicalKey = await crypto.subtle.importKey(
+            'raw', new Uint8Array(data.classicalKey), { name: 'ECDH', namedCurve: 'P-256' }, true, []
+          );
+          const ecdhBits = await crypto.subtle.deriveBits(
+            { name: 'ECDH', public: theirClassicalKey }, this.keyPair.privateKey, 256
+          );
+
+          const sharedSecret = await deriveHybridPostQuantumSecret(new Uint8Array(ecdhBits), pqSecret, this.password);
+          confirmPayload = await hsm.processWelcome(data, sharedSecret);
         }
 
-        // Host acts as coordinator: introduce new guest to existing guests
+        const currentConn = getConn();
+        if (currentConn && currentConn.open) {
+          currentConn.send(confirmPayload);
+        }
+      } catch (err) {
+        // Fail closed: an unauthenticated WELCOME ends the connection.
+        console.error('[Peer] processWelcome failed:', err.message);
+        this.handshakeState.delete(peerId);
+        this.v3KemKeyPairs.delete(peerId);
+        const c = getConn();
+        if (c) { try { c.close(); } catch (e) { /* already closing */ } }
+      }
+      return;
+    }
+
+    if (data.type === 'handshake-confirm') {
+      try {
+        const hsm = this.handshakeState.get(peerId);
+        if (!hsm) throw new Error('No handshake state');
+
+        const ackPayload = await hsm.processConfirm(data);
+
+        await this._deriveSessionKeys(peerId, hsm);
+
+        const currentConn = getConn();
+        if (currentConn && currentConn.open) {
+          currentConn.send(ackPayload);
+        }
+
+        // The handshake is authenticated by RoomAuthSecret at this point, which
+        // is a valid first-contact trust anchor for identity exchange.
+        await this._exchangeIdentity(peerId, hsm, getConn());
+
+        if (this.onPeerConnected) this.onPeerConnected(peerId);
+        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');
+
         if (this.isHost) {
           const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
             return id !== peerId && this.sharedKeys.has(id);
           });
           if (otherPeerIds.length > 0) {
-            // Send existing peers to the new guest
             const newGuestConn = this.connections.get(peerId);
             if (newGuestConn && newGuestConn.open) {
-              console.log('[Peer] Sending mesh peer list to new guest:', otherPeerIds);
-              newGuestConn.send({
-                type: 'peer-list',
-                peers: otherPeerIds,
-              });
+              newGuestConn.send({ type: 'peer-list', peers: otherPeerIds });
             }
-
-            // ALSO notify existing guests about the new guest (bidirectional introduction)
             for (const otherId of otherPeerIds) {
               const otherConn = this.connections.get(otherId);
               if (otherConn && otherConn.open) {
-                console.log('[Peer] Notifying existing guest about new peer:', peerId);
-                otherConn.send({
-                  type: 'peer-list',
-                  peers: [peerId],
-                });
+                otherConn.send({ type: 'peer-list', peers: [peerId] });
               }
             }
           }
         }
       } catch (err) {
-        console.error('[Peer] Key exchange derivation failed:', err);
+        console.error('[Peer] processConfirm failed:', err);
       }
+      return;
+    }
+
+    if (data.type === 'handshake-confirm-ack') {
+      try {
+        const hsm = this.handshakeState.get(peerId);
+        if (!hsm) throw new Error('No handshake state');
+
+        await hsm.processConfirmAck(data);
+
+        await this._deriveSessionKeys(peerId, hsm);
+
+        await this._exchangeIdentity(peerId, hsm, getConn());
+
+        if (this.onPeerConnected) this.onPeerConnected(peerId);
+        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');
+      } catch (err) {
+        // Fail closed: key confirmation failure means no session.
+        console.error('[Peer] processConfirmAck failed:', err.message);
+        this.handshakeState.delete(peerId);
+        this.v3KemKeyPairs.delete(peerId);
+        const c = getConn();
+        if (c) { try { c.close(); } catch (e) { /* already closing */ } }
+      }
+      return;
+    }
+
+    // ---- Protocol V3 identity certificate exchange (chunked) ----
+    if (data.type === 'identity-cert-chunk') {
+      await this._handleCertificateChunk(peerId, data, getConn());
+      return;
+    }
+
+    if (data.type === 'identity-pinned-proof') {
+      await this._handlePinnedProof(peerId, data);
+      return;
+    }
+
+    if (data.type === 'identity-rotation') {
+      await this._handleIdentityRotation(peerId, data);
       return;
     }
 
@@ -742,13 +991,118 @@ export class PeerManager {
       return;
     }
 
-    // 5-Layer Encrypted message
-    if (data.type === 'encrypted-message') {
-      const sharedKey = this.sharedKeys.get(peerId);
-      if (!sharedKey) {
-        console.error('[Encryption] No shared key for peer:', peerId);
+    // V3 XChaCha20-Poly1305 envelope
+    if (data.type === 'encrypted-message-v3') {
+      const keys = this.sharedKeys.get(peerId);
+      if (!keys || keys.version !== 3) {
+        console.warn('[Encryption] V3 envelope received without a V3 session:', peerId);
         return;
       }
+      const ratchet = this.ratchetSessions.get(peerId);
+      if (ratchet) {
+        // Enqueue decryption to guarantee strict sequential state processing per peer
+        const prevQueue = this._decryptQueues.get(peerId) || Promise.resolve();
+        const nextQueue = prevQueue.then(async () => {
+          try {
+            const { plaintext } = await ratchetDecrypt(ratchet, data.envelope);
+            const message = JSON.parse(plaintext);
+            if (this.onMessage) this.onMessage(peerId, message);
+          } catch (err) {
+            console.error('[Encryption] V3 ratchet message rejected:', err.message);
+          }
+        });
+        this._decryptQueues.set(peerId, nextQueue.catch(() => {}));
+        return;
+      }
+      try {
+        const { plaintext } = openMessage(data.envelope, keys.messageKey, {
+          suiteId: keys.suiteId,
+          sessionId: keys.sessionId,
+          expectedSenderId: peerId,
+          replayGuard: this.recvReplayGuard,
+        });
+        const message = JSON.parse(plaintext);
+        if (this.onMessage) this.onMessage(peerId, message);
+      } catch (err) {
+        // No fallback: a V3 session never accepts a weaker path.
+        console.error('[Encryption] V3 message rejected:', err.message);
+      }
+      return;
+    }
+
+    // Phase 3: Post-Quantum Rekey Protocol Messages
+    if (data.type === 'pq-rekey-offer') {
+      const ratchet = this.ratchetSessions.get(peerId);
+      const conn = this.connections.get(peerId);
+      if (ratchet && conn && conn.open) {
+        try {
+          const response = await processPQOfferAndRespond(ratchet, data);
+          if (response) {
+            conn.send(response);
+          }
+        } catch (err) {
+          console.error('[Ratchet] PQ rekey offer handling failed:', err.message);
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'pq-rekey-ciphertext') {
+      const ratchet = this.ratchetSessions.get(peerId);
+      const conn = this.connections.get(peerId);
+      if (ratchet && conn && conn.open) {
+        try {
+          const confirm = await processPQCiphertextAndConfirm(ratchet, data);
+          if (confirm) {
+            conn.send(confirm);
+          }
+        } catch (err) {
+          console.error('[Ratchet] PQ rekey ciphertext handling failed:', err.message);
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'pq-rekey-confirm') {
+      const ratchet = this.ratchetSessions.get(peerId);
+      const conn = this.connections.get(peerId);
+      if (ratchet && conn && conn.open) {
+        try {
+          const ack = await processPQConfirmAndCommit(ratchet, data);
+          if (ack) {
+            conn.send(ack);
+          }
+        } catch (err) {
+          console.error('[Ratchet] PQ rekey confirm handling failed:', err.message);
+        }
+      }
+      return;
+    }
+
+    if (data.type === 'pq-rekey-ack') {
+      const ratchet = this.ratchetSessions.get(peerId);
+      if (ratchet) {
+        try {
+          await processPQAckAndCommit(ratchet, data);
+        } catch (err) {
+          console.error('[Ratchet] PQ rekey ack handling failed:', err.message);
+        }
+      }
+      return;
+    }
+
+    // 5-Layer Encrypted message (V2 legacy)
+    if (data.type === 'encrypted-message') {
+      const keys = this.sharedKeys.get(peerId);
+      if (!keys) {
+        console.warn('[Encryption] Received encrypted message from unknown peer:', peerId);
+        return;
+      }
+      if (keys.version === 3) {
+        console.warn('[Encryption] Refusing a V2 message payload on a V3 session (no downgrade).');
+        return;
+      }
+      const sharedKey = keys.messageRoot;
 
       try {
         const decrypted = await this._decryptPayload(data.payload, sharedKey);
@@ -916,35 +1270,64 @@ export class PeerManager {
    * Send a 5-layer encrypted message to all connected peers
    */
   async sendMessage(messageObj) {
+    let sentAny = false;
     for (const [peerId, conn] of this.connections) {
       if (!conn || !conn.open) continue;
       if (peerId === this.peer?.id) continue;
 
-      let sharedKey = this.sharedKeys.get(peerId);
-      if (!sharedKey) {
+      let keys = this.sharedKeys.get(peerId);
+      if (!keys) {
         // In case key derivation is in flight
         for (let i = 0; i < 4; i++) {
           await new Promise(r => setTimeout(r, 150));
-          sharedKey = this.sharedKeys.get(peerId);
-          if (sharedKey) break;
+          keys = this.sharedKeys.get(peerId);
+          if (keys) break;
         }
       }
 
-      if (!sharedKey) {
+      if (!keys) {
         console.warn('[Peer] Cannot send encrypted message: shared key missing for', peerId);
         continue;
       }
 
       try {
-        const encrypted = await this._encryptPayload(JSON.stringify(messageObj), sharedKey);
-        conn.send({
-          type: 'encrypted-message',
-          payload: encrypted,
-        });
+        if (keys.version === 3) {
+          // V3: Continuous Hybrid Ratchet (fresh per-message key) with direct key fallback
+          const ratchet = this.ratchetSessions.get(peerId);
+          if (ratchet) {
+            const prevQueue = this._encryptQueues.get(peerId) || Promise.resolve();
+            const nextQueue = prevQueue.then(async () => {
+              const envelope = await ratchetEncrypt(ratchet, JSON.stringify(messageObj), MESSAGE_TYPE.CHAT);
+              conn.send({ type: 'encrypted-message-v3', envelope });
+            });
+            this._encryptQueues.set(peerId, nextQueue.catch(() => {}));
+            await nextQueue;
+            sentAny = true;
+          } else {
+            const envelope = sealMessage(JSON.stringify(messageObj), keys.messageKey, {
+              suiteId: keys.suiteId,
+              sessionId: keys.sessionId,
+              senderId: this.peer.id,
+              keyEpoch: 1,
+              messageCounter: this.sendCounters.next(keys.sessionId, 1),
+              messageType: MESSAGE_TYPE.CHAT,
+            });
+            conn.send({ type: 'encrypted-message-v3', envelope });
+            sentAny = true;
+          }
+        } else {
+          const encrypted = await this._encryptPayload(JSON.stringify(messageObj), keys.messageRoot);
+          conn.send({
+            type: 'encrypted-message',
+            payload: encrypted,
+          });
+          sentAny = true;
+        }
       } catch (err) {
-        console.error('[Encryption] 5-Layer encryption failed:', err);
+        console.error('[Encryption] Message encryption failed:', err.message);
       }
     }
+    return sentAny;
   }
 
   /**
@@ -981,6 +1364,65 @@ export class PeerManager {
   }
 
   /**
+   * Create a backward-compatible Call object backed by NativeWebRTCTransport
+   */
+  _createCallObject(peerId, stream, options = {}) {
+    let existing = this.mediaConnections.get(peerId);
+    if (existing && existing.open) {
+      if (stream) {
+        this.localStream = stream;
+        this.transport?.startCall(peerId, stream, options.metadata || {});
+      }
+      return existing;
+    }
+
+    const handlers = new Map();
+    const self = this;
+    const callObj = {
+      peer: peerId,
+      metadata: options.metadata || {},
+      open: true,
+      get peerConnection() {
+        return self.transport?.peers?.get(peerId)?.pc || null;
+      },
+      on: (event, cb) => {
+        if (!handlers.has(event)) handlers.set(event, []);
+        handlers.get(event).push(cb);
+        return callObj;
+      },
+      _emitStream: (remoteStream) => {
+        const streamCbs = handlers.get('stream') || [];
+        for (const cb of streamCbs) {
+          try { cb(remoteStream); } catch (e) { console.error('[Call] stream cb error:', e); }
+        }
+      },
+      _emitClose: () => {
+        callObj.open = false;
+        const closeCbs = handlers.get('close') || [];
+        for (const cb of closeCbs) {
+          try { cb(); } catch (e) { console.error('[Call] close cb error:', e); }
+        }
+      },
+      answer: (answerStream) => {
+        self.localStream = answerStream;
+        self.transport?.answerCall(peerId, answerStream);
+      },
+      close: () => {
+        callObj.open = false;
+        callObj._emitClose();
+      },
+    };
+
+    if (stream) {
+      this.localStream = stream;
+      this.transport?.startCall(peerId, stream, options.metadata || {});
+    }
+
+    this.mediaConnections.set(peerId, callObj);
+    return callObj;
+  }
+
+  /**
    * Start a video/audio call
    */
   async startCall(peerId, videoEnabled = true) {
@@ -995,7 +1437,9 @@ export class PeerManager {
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
 
-      const call = this.peer.call(peerId, this.localStream);
+      const call = this._createCallObject(peerId, this.localStream, {
+        metadata: { type: videoEnabled ? 'video' : 'audio', username: this.username },
+      });
 
       call.on('stream', (remoteStream) => {
         this.mediaConnections.set(peerId, call);
@@ -1072,12 +1516,17 @@ export class PeerManager {
       });
     }
 
+    if (this.transport) {
+      try {
+        this.transport.endCall();
+      } catch (e) {}
+    }
+
     // Stop local stream tracks
     if (this.localStream) {
       this.localStream.getTracks().forEach(track => track.stop());
       this.localStream = null;
     }
-
 
     // Stop screen share tracks
     if (this.screenStream) {
@@ -1087,11 +1536,15 @@ export class PeerManager {
 
     // Close all media connections
     for (const [peerId, call] of this.mediaConnections) {
-      call.close();
+      try {
+        call.close();
+      } catch (e) {}
       // Notify peer
       const conn = this.connections.get(peerId);
       if (conn) {
-        conn.send({ type: 'call-end' });
+        try {
+          conn.send({ type: 'call-end' });
+        } catch (e) {}
       }
     }
     this.mediaConnections.clear();
@@ -1360,6 +1813,320 @@ export class PeerManager {
     }
   }
 
+  // ============================================================
+  // Protocol V3 session key derivation & identity exchange
+  // ============================================================
+
+  /**
+   * Derive per-session keys once the handshake reaches ESTABLISHED.
+   * V3 uses the full labelled key tree; V2 keeps its original three subkeys.
+   */
+  async _deriveSessionKeys(peerId, hsm) {
+    if (hsm.version >= 3) {
+      const tree = await deriveV3KeyTree(hsm.sessionRoot);
+      this.keyTrees.set(peerId, tree);
+      // Phase 3: Initialize pairwise Continuous Hybrid Ratchet session
+      try {
+        const ratchet = await initRatchetSession({
+          sessionRoot: tree.ratchetRoot || hsm.sessionRoot,
+          isInitiator: hsm.isInitiator,
+          suiteId: hsm.suiteId,
+          sessionId: hsm.sessionId,
+          myPeerId: this.peer?.id || 'local',
+          theirPeerId: peerId,
+        });
+        this.ratchetSessions.set(peerId, ratchet);
+      } catch (rErr) {
+        console.error('[Ratchet] Ratchet session initialization failed:', rErr);
+      }
+
+      // messageRoot stays a raw 32-byte key: V3 messages use XChaCha20-Poly1305.
+      this.sharedKeys.set(peerId, {
+        version: 3,
+        suiteId: hsm.suiteId,
+        sessionId: hsm.sessionId,
+        messageKey: tree.messageKey,
+        fileKek: tree.fileKek,
+        fileMetadataKey: tree.fileMetadataKey,
+        mediaCallRoot: tree.mediaCallRoot,
+        sasKey: tree.sasKey,
+      });
+      // Anonymous rooms are authenticated by RoomAuthSecret alone.
+      if (!this.peerTrustLevels.has(peerId)) {
+        this._setTrustLevel(peerId, TRUST_LEVEL.ANONYMOUS_SECRET_VERIFIED);
+      }
+      console.log(`[Encryption] V3 session established with ${peerId} — suite ${hsm.suiteId}`);
+    } else {
+      const messageRoot = await deriveSubKey(hsm.sessionRoot, 'muvlk-v2/message-root', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
+      const fileKek = await deriveSubKey(hsm.sessionRoot, 'muvlk-v2/file-kek', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
+      const mediaCallRoot = await deriveSubKey(hsm.sessionRoot, 'muvlk-v2/media-call-root', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
+
+      this.sharedKeys.set(peerId, { version: 2, messageRoot, fileKek, mediaCallRoot });
+      this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+      console.log(`[Encryption] V2 legacy session established with ${peerId}`);
+    }
+  }
+
+  _setTrustLevel(peerId, level) {
+    this.peerTrustLevels.set(peerId, level);
+    if (this.onTrustLevelChange) this.onTrustLevelChange(peerId, level);
+  }
+
+  getTrustLevel(peerId) {
+    return this.peerTrustLevels.get(peerId) || TRUST_LEVEL.UNVERIFIED_LEGACY;
+  }
+
+  getSessionSuite(peerId) {
+    return this.sessionSuites.get(peerId) || (this.protocolVersion >= 3 ? this.roomPolicy.offered[0] : 'MUVLK_V2_STANDARD');
+  }
+
+  /**
+   * Perform an ephemeral classical X25519 DH ratchet step for a peer session.
+   */
+  async stepDHRatchet(peerId) {
+    const ratchet = this.ratchetSessions.get(peerId);
+    if (!ratchet) return false;
+    await stepDHRatchet(ratchet);
+    return true;
+  }
+
+  /**
+   * Initiate a Post-Quantum Sparse Rekey with a connected peer.
+   */
+  async initiatePQRekey(peerId) {
+    const ratchet = this.ratchetSessions.get(peerId);
+    const conn = this.connections.get(peerId);
+    if (!ratchet || !conn || !conn.open) return false;
+    if (ratchet.pqState !== PQ_REKEY_STATE.IDLE) return false;
+    const offer = createPQOffer(ratchet);
+    conn.send(offer);
+    return true;
+  }
+
+  /**
+   * After the handshake authenticates, present our persistent identity if we
+   * have one. If the peer already pinned us (they advertised our identity key
+   * hash in the transcript), send the compact pinned proof instead of the full
+   * ~37KB certificate (correction #4).
+   */
+  async _exchangeIdentity(peerId, hsm, conn) {
+    if (hsm.version < 3) return;              // identity is a V3 feature
+    if (!this.identity || !this.identityCertificate) return; // anonymous room
+    if (!conn || !conn.open) return;
+
+    try {
+      const pin = this._findPinForPeer(peerId, hsm);
+      if (pin) {
+        // Peer already knows us: compact re-presentation.
+        const proof = buildPinnedIdentityProof(
+          { pin: this._selfPin(), transcriptHash: hsm.transcriptHash, sessionId: hsm.sessionId },
+          this.identity.mldsaSecretKey
+        );
+        conn.send(proof);
+        return;
+      }
+
+      // First contact: send the full checkpointed certificate in bounded chunks.
+      const encoded = encodeSignedCertificate(this.identityCertificate);
+      for (const frame of chunkCertificate(encoded)) {
+        conn.send(frame);
+      }
+    } catch (err) {
+      console.warn('[Identity] Certificate presentation failed:', err.message);
+    }
+  }
+
+  /** Our own pin record, used to build compact proofs about ourselves. */
+  _selfPin() {
+    const cert = this.identityCertificate.certificate;
+    const idHex = Array.from(cert.IdentityID).map((b) => b.toString(16).padStart(2, '0')).join('');
+    return {
+      identityId: cert.IdentityID,
+      identityIdHex: idHex,
+      certificateFingerprint: certificateFingerprint(cert),
+      mldsaPublicKey: cert.MLDSAPublicKey,
+      keyGeneration: cert.KeyGeneration,
+    };
+  }
+
+  _findPinForPeer(peerId, hsm) {
+    if (this.peerPins.has(peerId)) return this.peerPins.get(peerId);
+    // A remote identity key hash in the transcript tells us which pin applies.
+    if (hsm?.remoteIdentityKeyHash?.length) {
+      for (const pin of this.identityPins.values()) {
+        if (Buffer.from(pin.identityKeyHash).equals(Buffer.from(hsm.remoteIdentityKeyHash))) return pin;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Reassemble a chunked certificate and establish trust. First contact is
+   * anchored by the already-authenticated RoomAuthSecret session; a reconnect
+   * is checked against the existing pin (correction #2).
+   */
+  async _handleCertificateChunk(peerId, frame, conn) {
+    try {
+      let reassembler = this.certReassemblers.get(peerId);
+      if (!reassembler) {
+        reassembler = new CertificateReassembler();
+        this.certReassemblers.set(peerId, reassembler);
+      }
+
+      const complete = reassembler.accept(frame);
+      if (!complete) return;
+      this.certReassemblers.delete(peerId);
+
+      const signedCert = decodeSignedCertificate(complete);
+      let hsm = this.handshakeState.get(peerId);
+      if (hsm && hsm.state !== 'ESTABLISHED') {
+        for (let i = 0; i < 10 && hsm.state !== 'ESTABLISHED'; i++) {
+          await new Promise(r => setTimeout(r, 50));
+          hsm = this.handshakeState.get(peerId);
+        }
+      }
+      if (!hsm || hsm.state !== 'ESTABLISHED') {
+        console.warn('[Identity] Certificate received before the session was established; ignoring.');
+        return;
+      }
+
+      const existingPin = this._findPinForPeer(peerId, hsm);
+      const result = existingPin
+        ? establishTrust(signedCert, { type: TRUST_ANCHOR.PINNED, pin: existingPin })
+        : establishTrust(signedCert, { type: TRUST_ANCHOR.ROOM_SECRET, sessionAuthenticated: true });
+
+      if (!result.trusted) {
+        console.warn(`[Identity] Certificate from ${peerId} not trusted: ${result.reason}`);
+        this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+        return;
+      }
+
+      this.peerPins.set(peerId, result.pin);
+      this.identityPins.set(result.pin.identityIdHex, result.pin);
+      this._setTrustLevel(peerId, result.trustLevel);
+      console.log(
+        `[Identity] ${peerId} verified — ${result.trustLevel}, fingerprint ${formatFingerprint(result.pin.certificateFingerprint)}`
+      );
+    } catch (err) {
+      console.warn('[Identity] Certificate reassembly failed:', err.message);
+      this.certReassemblers.delete(peerId);
+    }
+  }
+
+  /** Verify a compact pinned-identity proof from a peer we already pinned. */
+  async _handlePinnedProof(peerId, proof) {
+    try {
+      let hsm = this.handshakeState.get(peerId);
+      if (hsm && hsm.state !== 'ESTABLISHED') {
+        for (let i = 0; i < 10 && hsm.state !== 'ESTABLISHED'; i++) {
+          await new Promise(r => setTimeout(r, 50));
+          hsm = this.handshakeState.get(peerId);
+        }
+      }
+      if (!hsm || hsm.state !== 'ESTABLISHED') return;
+
+      const pin = this.identityPins.get(proof.identityIdHex) || this.peerPins.get(peerId);
+      if (!pin) {
+        console.warn('[Identity] Pinned proof for an unknown identity; full certificate required.');
+        return;
+      }
+
+      const result = verifyPinnedIdentityProof(proof, {
+        pin,
+        transcriptHash: hsm.transcriptHash,
+        sessionId: hsm.sessionId,
+      });
+
+      if (!result.trusted) {
+        console.warn(`[Identity] Pinned proof from ${peerId} rejected: ${result.reason}`);
+        this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+        return;
+      }
+
+      this.peerPins.set(peerId, pin);
+      this._setTrustLevel(peerId, result.trustLevel);
+      console.log(`[Identity] ${peerId} re-verified from pin (generation ${pin.keyGeneration})`);
+    } catch (err) {
+      console.warn('[Identity] Pinned proof verification failed:', err.message);
+    }
+  }
+
+  /**
+   * Handle an identity rotation. Accepted only when authorized by the
+   * previously pinned identity key, carrying the previous key hash and a
+   * strictly greater KeyGeneration (correction #2/#12).
+   */
+  async _handleIdentityRotation(peerId, data) {
+    try {
+      const pin = this.identityPins.get(data.identityIdHex) || this.peerPins.get(peerId);
+      if (!pin) {
+        console.warn('[Identity] Rotation for an unpinned identity rejected.');
+        return;
+      }
+
+      const signedCert = decodeSignedCertificate(new Uint8Array(data.certificate));
+      const authorization = new Uint8Array(data.rotationAuthorization);
+
+      const result = verifyRotation(signedCert, authorization, pin);
+      if (!result.trusted) {
+        console.warn(`[Identity] Rotation from ${peerId} rejected: ${result.reason}`);
+        return;
+      }
+
+      this.peerPins.set(peerId, result.pin);
+      this.identityPins.set(result.pin.identityIdHex, result.pin);
+      this._setTrustLevel(peerId, TRUST_LEVEL.VERIFIED_PERSISTENT_IDENTITY);
+      console.log(`[Identity] ${peerId} rotated to key generation ${result.pin.keyGeneration}`);
+    } catch (err) {
+      console.warn('[Identity] Rotation handling failed:', err.message);
+    }
+  }
+
+  /**
+   * Broadcast an authorized identity rotation to all connected peers.
+   */
+  async broadcastIdentityRotation(newIdentity, newCertificate, authorization) {
+    this.identity = newIdentity;
+    this.identityCertificate = newCertificate;
+    const certBytes = encodeSignedCertificate(newCertificate);
+    const idHex = Array.from(newCertificate.certificate.IdentityID).map(b => b.toString(16).padStart(2, '0')).join('');
+    const payload = {
+      type: 'identity-rotation',
+      identityIdHex: idHex,
+      certificate: Array.from(certBytes),
+      rotationAuthorization: Array.from(authorization),
+    };
+    for (const [peerId, conn] of this.connections) {
+      if (conn && conn.open && peerId !== this.peer?.id) {
+        conn.send(payload);
+      }
+    }
+  }
+
+  /**
+   * Mark a peer as manually SAS-verified after the user compares fingerprints
+   * out of band. Upgrades the pin's trust anchor (correction #2).
+   */
+  confirmSasVerification(peerId) {
+    const pin = this.peerPins.get(peerId);
+    if (pin) {
+      pin.anchor = TRUST_ANCHOR.SAS;
+      this.identityPins.set(pin.identityIdHex, pin);
+    }
+    this._setTrustLevel(peerId, TRUST_LEVEL.MANUALLY_SAS_VERIFIED);
+  }
+
+  /** Human-readable identity fingerprint for out-of-band comparison. */
+  getPeerFingerprint(peerId) {
+    const pin = this.peerPins.get(peerId);
+    return pin ? formatFingerprint(pin.certificateFingerprint) : null;
+  }
+
+  getMyFingerprint() {
+    if (!this.identityCertificate) return null;
+    return formatFingerprint(certificateFingerprint(this.identityCertificate.certificate));
+  }
+
   /**
    * Encrypt a payload using 100-layer cascaded defense, and optionally a Password layer.
    */
@@ -1475,13 +2242,6 @@ export class PeerManager {
       clearInterval(this._registrySyncInterval);
       this._registrySyncInterval = null;
     }
-    if (typeof window !== 'undefined' && this.roomId && this.peer?.id) {
-      try {
-        fetch(`/api/room-peers?roomId=${encodeURIComponent(this.roomId)}&peerId=${encodeURIComponent(this.peer.id)}`, {
-          method: 'DELETE',
-        }).catch(() => {});
-      } catch (e) {}
-    }
     if (this.reconnectTimer) {
       clearInterval(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -1496,15 +2256,46 @@ export class PeerManager {
     }
     this.endCall();
     for (const [, conn] of this.connections) {
-      conn.close();
+      try { conn.close(); } catch (e) {}
     }
     this.connections.clear();
     this.sharedKeys.clear();
     this.peerPublicKeys.clear();
     this.peerKyberTelemetry.clear();
 
+    // Wipe V3 session state and ephemeral private keys.
+    this.handshakeState.clear();
+    this.keyTrees.clear();
+    this.sessionSuites.clear();
+    this.certReassemblers.clear();
+    this.peerTrustLevels.clear();
+    for (const kp of this.v3KemKeyPairs.values()) {
+      if (kp?.secretKey instanceof Uint8Array) kp.secretKey.fill(0);
+    }
+    this.v3KemKeyPairs.clear();
+    if (this.x25519KeyPair?.privateKey instanceof Uint8Array) {
+      this.x25519KeyPair.privateKey.fill(0);
+      this.x25519KeyPair = null;
+    }
+
+    for (const r of this.ratchetSessions.values()) {
+      try { r.destroy(); } catch (e) {}
+    }
+    this.ratchetSessions.clear();
+
+    if (this.transport) {
+      try { this.transport.destroy(); } catch (e) {}
+      this.transport = null;
+    }
+    if (this.signalingClient) {
+      try { this.signalingClient.destroy(); } catch (e) {}
+      this.signalingClient = null;
+    }
+
     if (this.peer) {
-      this.peer.destroy();
+      if (typeof this.peer.destroy === 'function') {
+        try { this.peer.destroy(); } catch (e) {}
+      }
       this.peer = null;
     }
   }
