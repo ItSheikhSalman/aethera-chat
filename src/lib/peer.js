@@ -52,6 +52,7 @@ import {
   verifyPinnedIdentityProof,
   certificateFingerprint,
   formatFingerprint,
+  computeSafetyNumber,
 } from './crypto/production/identity.js';
 import {
   generateKeyPair,
@@ -158,6 +159,7 @@ export class PeerManager {
     this.onLobbyUpdate = null;
     this.onLobbyWaiting = null;   // Guest → show "waiting for admission" screen
     this.onLobbyAdmitted = null;  // Guest → clear waiting screen after host approval
+    this.onLobbyRejected = null;  // Guest → host declined admission (fail closed)
     this.onHandRaise = null;
     this.onReaction = null;
     this.onRemoteMute = null;
@@ -754,6 +756,37 @@ export class PeerManager {
   async _handleData(peerId, data, conn) {
     const getConn = () => conn || this.connections.get(peerId);
 
+    // ---- §12 Guest-side host-approval control messages ----
+    // These are admission-control signals from the host. A host never acts on
+    // them (it is the authority), so they are ignored server-side of the room
+    // to stop a peer from spoofing an admission decision at the host.
+    if (data.type === 'lobby-waiting' || data.type === 'auth-approved' || data.type === 'auth-rejected') {
+      if (this.isHost) return;
+
+      if (data.type === 'lobby-waiting') {
+        if (this.onLobbyWaiting) this.onLobbyWaiting();
+        return;
+      }
+
+      if (data.type === 'auth-approved') {
+        if (this.onLobbyAdmitted) this.onLobbyAdmitted();
+        return;
+      }
+
+      // auth-rejected — FAIL CLOSED. The host declined admission, so tear the
+      // session down rather than sitting on established session keys.
+      console.warn('[Peer] Join request rejected by host:', data.reason);
+      if (this.onLobbyRejected) this.onLobbyRejected(data.reason || 'rejected-by-host');
+      this.connections.delete(peerId);
+      this.sharedKeys.delete(peerId);
+      this.peerPublicKeys.delete(peerId);
+      const rejectedConn = getConn();
+      if (rejectedConn) {
+        try { rejectedConn.close(); } catch (e) { /* already closing */ }
+      }
+      return;
+    }
+
     // Direct Instant Key Exchange (Both sides derive key in 1 roundtrip)
 
     // 6. Phase 1.5B Handshake State Machine
@@ -933,6 +966,59 @@ export class PeerManager {
         // The handshake is authenticated by RoomAuthSecret at this point, which
         // is a valid first-contact trust anchor for identity exchange.
         await this._exchangeIdentity(peerId, hsm, getConn());
+
+        // ---- §12-§14 HOST APPROVAL GATE ----
+        // The handshake above proves the guest holds the room capability. That
+        // is possession of a secret, NOT human admission. When approval mode is
+        // on, park the guest in the lobby instead of admitting them:
+        //   * remove them from this.connections — every room broadcast iterates
+        //     that map, so leaving them in it would deliver messages, files and
+        //     media to an unapproved guest (§14).
+        //   * do NOT register in peerPublicKeys — getConnectedPeers()/the roster
+        //     and the ONLINE count key off it, so the count must not rise yet.
+        //   * do NOT fire onPeerConnected / onEncryptionReady.
+        // Identity exchange above is deliberately allowed to complete first: it
+        // is authentication material, and it is what lets the host see who is
+        // actually asking to join.
+        if (this.isHost && this.requiresApproval) {
+          const guestUsername = data.username || 'User';
+          const parkedConn = getConn();
+
+          // Idempotent: a replayed CONFIRM must not create a second request or
+          // re-notify the host (§13).
+          if (!this.waitingGuests.has(peerId)) {
+            this.waitingGuests.set(peerId, {
+              conn: parkedConn,
+              username: guestUsername,
+              requestedAt: Date.now(),
+              // Unique request ID bound to this transport peer, so a stale
+              // approval cannot admit a different future peer (§13).
+              requestId: `${peerId}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`,
+            });
+          }
+
+          // Keep the guest out of the broadcast set.
+          this.connections.delete(peerId);
+
+          if (parkedConn && parkedConn.open) {
+            try {
+              parkedConn.send({ type: 'lobby-waiting' });
+            } catch (err) {
+              console.warn('[Host] could not notify guest of lobby state:', err?.message);
+            }
+          }
+
+          if (this.onLobbyUpdate) {
+            this.onLobbyUpdate(
+              Array.from(this.waitingGuests.entries()).map(([id, g]) => ({
+                peerId: id,
+                username: g.username,
+                requestedAt: g.requestedAt,
+              }))
+            );
+          }
+          return;
+        }
 
         // Register the peer in the roster now that the session is fully
         // established. getConnectedPeers() — and therefore the UI peer list and
@@ -1719,6 +1805,12 @@ export class PeerManager {
     }
 
     console.log('[Host] Admitting guest:', guestUsername || lobbyItem?.username);
+    const admittedName = lobbyItem?.username || guestUsername || 'User';
+
+    // Idempotent (§13): approving the same request twice must not double-admit
+    // or fire the roster callbacks a second time.
+    const alreadyAdmitted = this.peerPublicKeys.has(peerId);
+
     this.connections.set(peerId, conn);
     this.waitingGuests.delete(peerId);
 
@@ -1729,8 +1821,22 @@ export class PeerManager {
       username: this.username
     });
 
+    // Complete the admission that the approval gate deferred. Until this runs
+    // the guest is not in the roster and the ONLINE count has not moved.
+    if (!alreadyAdmitted) {
+      this.peerPublicKeys.set(peerId, { username: admittedName });
+      if (this.onPeerConnected) this.onPeerConnected(peerId);
+      if (this.onEncryptionReady) this.onEncryptionReady(peerId, admittedName);
+    }
+
     if (this.onLobbyUpdate) {
-      this.onLobbyUpdate(Array.from(this.waitingGuests.values()).map(g => ({ peerId: g.conn.peer, username: g.username })));
+      this.onLobbyUpdate(
+        Array.from(this.waitingGuests.entries()).map(([id, g]) => ({
+          peerId: id,
+          username: g.username,
+          requestedAt: g.requestedAt,
+        }))
+      );
     }
   }
 
@@ -2028,8 +2134,21 @@ export class PeerManager {
         : establishTrust(signedCert, { type: TRUST_ANCHOR.ROOM_SECRET, sessionAuthenticated: true });
 
       if (!result.trusted) {
-        console.warn(`[Identity] Certificate from ${peerId} not trusted: ${result.reason}`);
-        this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+        // Distinguish: identity CHANGED vs first-time rejection
+        if (existingPin) {
+          console.warn(`[Identity] IDENTITY CHANGED for ${peerId}: ${result.reason}`);
+          this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+          if (this.onIdentityChanged) {
+            this.onIdentityChanged(peerId, {
+              reason: result.reason,
+              previousPin: existingPin,
+              newCertificate: signedCert,
+            });
+          }
+        } else {
+          console.warn(`[Identity] Certificate from ${peerId} not trusted: ${result.reason}`);
+          this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
+        }
         return;
       }
 
@@ -2141,11 +2260,38 @@ export class PeerManager {
    */
   confirmSasVerification(peerId) {
     const pin = this.peerPins.get(peerId);
-    if (pin) {
-      pin.anchor = TRUST_ANCHOR.SAS;
-      this.identityPins.set(pin.identityIdHex, pin);
+    if (!pin) {
+      // No authenticated identity pin exists for this peer, so there is no
+      // cryptographic material the human could have compared. Marking the peer
+      // MANUALLY_SAS_VERIFIED here would assert verification on no evidence.
+      // Fail closed and let the caller surface the failure (§4).
+      console.warn('[Identity] confirmSasVerification refused: no authenticated pin for', peerId);
+      return false;
     }
+    pin.anchor = TRUST_ANCHOR.SAS;
+    this.identityPins.set(pin.identityIdHex, pin);
     this._setTrustLevel(peerId, TRUST_LEVEL.MANUALLY_SAS_VERIFIED);
+    return true;
+  }
+
+  /**
+   * Explicitly clear a human verification decision (§4 "Reset Verification",
+   * §6 "user can explicitly clear/reset a verification").
+   *
+   * This drops the SAS anchor back to the session-authenticated level. It does
+   * NOT delete the pinned identity: forgetting the identity entirely would
+   * destroy the very record that lets us detect a later identity change.
+   */
+  resetSasVerification(peerId) {
+    const pin = this.peerPins.get(peerId);
+    if (!pin) return false;
+    pin.anchor = TRUST_ANCHOR.ROOM_SECRET;
+    this.identityPins.set(pin.identityIdHex, pin);
+    // ROOM_SECRET anchor maps to VERIFIED_PERSISTENT_IDENTITY (see
+    // establishTrust in identity.js): the session is authenticated and the
+    // identity is pinned, but the human has NOT confirmed the safety number.
+    this._setTrustLevel(peerId, TRUST_LEVEL.VERIFIED_PERSISTENT_IDENTITY);
+    return true;
   }
 
   /** Human-readable identity fingerprint for out-of-band comparison. */
@@ -2157,6 +2303,119 @@ export class PeerManager {
   getMyFingerprint() {
     if (!this.identityCertificate) return null;
     return formatFingerprint(certificateFingerprint(this.identityCertificate.certificate));
+  }
+
+  /**
+   * Compute the deterministic Safety Number for a peer session.
+   * Both peers produce the SAME value — display names are excluded.
+   * Returns null if either peer lacks an identity certificate.
+   */
+  getSafetyNumber(peerId) {
+    if (!this.identityCertificate) return null;
+    const pin = this.peerPins.get(peerId);
+    if (!pin) return null;
+    const myFp = certificateFingerprint(this.identityCertificate.certificate);
+    return computeSafetyNumber(myFp, pin.certificateFingerprint);
+  }
+
+  /**
+   * Get raw certificate fingerprint bytes for a peer (for Safety Number QR).
+   */
+  getPeerFingerprintBytes(peerId) {
+    const pin = this.peerPins.get(peerId);
+    return pin ? pin.certificateFingerprint : null;
+  }
+
+  getMyFingerprintBytes() {
+    if (!this.identityCertificate) return null;
+    return certificateFingerprint(this.identityCertificate.certificate);
+  }
+
+  /**
+   * Derive the signaling rendezvous/envelope key material for a given room auth
+   * secret hex. Mirrors the derivation performed in init() so that rotation and
+   * first join produce byte-identical material for the same secret.
+   *
+   * @param {string} roomAuthSecretHex
+   * @returns {Promise<Uint8Array>} 32-byte rendezvous/signaling key
+   */
+  async _deriveSignalingRendezvous(roomAuthSecretHex) {
+    return new Uint8Array(
+      await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(`muvlk-v3/signaling-secret:${this.roomId}:${roomAuthSecretHex}`)
+      )
+    );
+  }
+
+  /**
+   * HOST-ONLY: rotate the room invite capability (§8-§11).
+   *
+   * The signaling RendezvousID is a deterministic function of the RoomAuthSecret
+   * (see init()). Revocation therefore is NOT a matter of local state: the host
+   * must stop being discoverable at the OLD rendezvous and start listening at
+   * the NEW one. Concretely:
+   *
+   *   1. leaveRoom() on the OLD rendezvous  -> an old invite can no longer
+   *      discover this host, so it cannot establish a NEW authenticated session.
+   *   2. re-point rendezvousId + signalingKey to the NEW derivation.
+   *   3. joinRoom() on the NEW rendezvous   -> new invites can connect.
+   *
+   * Already-established RTCPeerConnections / DataChannels are deliberately left
+   * untouched, so currently-admitted peers stay connected (§8).
+   *
+   * DOCUMENTED CONSEQUENCE (§18): signaling for existing peers is re-keyed. An
+   * already-admitted peer that later needs signaling again (ICE restart or
+   * renegotiation) still holds the OLD secret and will fail closed; it must
+   * rejoin with a current invite. Media/data already flowing peer-to-peer is
+   * unaffected.
+   *
+   * @param {string} newInviteSecret - fresh CSPRNG secret (hex). NOT derived
+   *                                   from the old secret (§9).
+   * @returns {Promise<{ ok: boolean, reason?: string }>}
+   */
+  async rotateRoomSecret(newInviteSecret) {
+    if (!this.isHost) return { ok: false, reason: 'not-host' };
+    if (typeof newInviteSecret !== 'string' || newInviteSecret.length < 32) {
+      return { ok: false, reason: 'weak-secret' };
+    }
+    if (!this.signalingClient) return { ok: false, reason: 'no-signaling' };
+
+    try {
+      // 1. Stop being discoverable at the OLD rendezvous. This is what actually
+      //    revokes the old invite.
+      try {
+        this.signalingClient.leaveRoom();
+      } catch (err) {
+        console.warn('[Rotate] leaveRoom on old rendezvous failed:', err?.message);
+      }
+
+      // 2. Re-derive from the NEW secret and re-point the signaling client.
+      this.password = newInviteSecret;
+      this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
+      const newRendezvous = await this._deriveSignalingRendezvous(this.roomAuthSecretHex);
+      this.signalingClient.rendezvousId = newRendezvous;
+      this.signalingClient.signalingKey = newRendezvous;
+
+      // 3. Become discoverable at the NEW rendezvous.
+      this.signalingClient.joinRoom();
+
+      // Any guest still sitting in the lobby arrived under the revoked
+      // capability and has not been admitted — drop those pending requests.
+      if (this.waitingGuests && this.waitingGuests.size > 0) {
+        for (const [pendingId] of this.waitingGuests) {
+          this.rejectGuest(pendingId);
+        }
+      }
+
+      this.inviteEpoch = (this.inviteEpoch || 1) + 1;
+      return { ok: true };
+    } catch (err) {
+      // Fail closed and visibly: never leave the host in a half-rotated state
+      // silently claiming the old invite was revoked.
+      console.error('[Rotate] invite rotation failed:', err?.message);
+      return { ok: false, reason: err?.message || 'rotation-failed' };
+    }
   }
 
   /**

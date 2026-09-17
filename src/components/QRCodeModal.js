@@ -15,8 +15,8 @@ export default function QRCodeModal({ isOpen, onClose, roomId, secret = '' }) {
   // at the "invite link required" screen. A code-only /chat/ link never connects.
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://muvlk.vercel.app';
   const inviteUrl = secret
-    ? `${origin}/?action=join&room=${roomId}#s=${encodeURIComponent(secret)}`
-    : `${origin}/?action=join&room=${roomId}`;
+    ? `${origin}/j/${roomId}#${secret}`
+    : `${origin}/j/${roomId}`;
 
   useEffect(() => {
     if (!roomId) return;

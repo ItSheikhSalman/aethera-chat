@@ -4,6 +4,7 @@
 // ============================================================
 
 import { encryptData, decryptData } from './encryption.js';
+import { FILE_LIMITS, sanitizeFilename } from '../../securityConstants.js';
 
 /**
  * Creates 96-bit Nonce from 64-bit prefix and 32-bit chunk index.
@@ -252,6 +253,30 @@ export class FileReceiver {
 
   async handleData(data, sharedKey) {
     if (data.type === 'file-start') {
+      // P0 file security bounds (§34) — sourced from the single central
+      // constants module so limits cannot drift between call sites.
+      const MAX_CONCURRENT = FILE_LIMITS.MAX_ACTIVE_TRANSFERS;
+      const MAX_CHUNKS = FILE_LIMITS.MAX_CHUNK_COUNT;
+      const MAX_FILE_ID_LEN = FILE_LIMITS.MAX_FILE_ID_LENGTH;
+
+      if (this.files.size >= MAX_CONCURRENT) {
+        if (this.onError) this.onError(data.fileId, 'Too many concurrent transfers');
+        return;
+      }
+      if (typeof data.fileId !== 'string' || data.fileId.length > MAX_FILE_ID_LEN) {
+        if (this.onError) this.onError(data.fileId, 'Invalid file ID');
+        return;
+      }
+      if (!Number.isInteger(data.totalChunks) || data.totalChunks < 1 || data.totalChunks > MAX_CHUNKS) {
+        if (this.onError) this.onError(data.fileId, `Chunk count ${data.totalChunks} out of bounds`);
+        return;
+      }
+      if (this.files.has(data.fileId)) {
+        // Duplicate file-start for same fileId: reject to prevent state confusion
+        if (this.onError) this.onError(data.fileId, 'Duplicate transfer ID');
+        return;
+      }
+
       let dek = null;
       if (data.encrypted && sharedKey) {
         try {
@@ -274,6 +299,23 @@ export class FileReceiver {
         }
       }
 
+      // Sanitize filename from metadata (§35 — a received filename is
+      // untrusted data). Shared helper so every call site strips the same set.
+      if (metadata.fileName) {
+        metadata.fileName = sanitizeFilename(metadata.fileName);
+      }
+
+      // Reject an implausible declared size BEFORE allocating (§33). Checked as
+      // a strict integer: `fileSize && fileSize > MAX` would let a negative or
+      // non-numeric declared size through unvalidated.
+      if (metadata.fileSize !== undefined && metadata.fileSize !== null) {
+        if (!Number.isInteger(metadata.fileSize) || metadata.fileSize < 0 ||
+            metadata.fileSize > FILE_LIMITS.MAX_FILE_SIZE) {
+          if (this.onError) this.onError(data.fileId, 'Declared file size out of bounds');
+          return;
+        }
+      }
+
       this.files.set(data.fileId, {
         chunks: new Array(data.totalChunks),
         received: 0,
@@ -287,6 +329,14 @@ export class FileReceiver {
     else if (data.type === 'file-chunk') {
       const fileData = this.files.get(data.fileId);
       if (!fileData) return;
+
+      // P0: bounds-check chunk index
+      if (!Number.isInteger(data.index) || data.index < 0 || data.index >= fileData.total) {
+        if (this.onError) this.onError(data.fileId, `Chunk index ${data.index} out of range [0, ${fileData.total})`);
+        return;
+      }
+      // Reject duplicate chunk (already received for this index)
+      if (fileData.chunks[data.index] !== undefined) return;
 
       let chunkData = data.data;
       if (data.encrypted && fileData.dek) {

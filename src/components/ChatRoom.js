@@ -329,6 +329,25 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [myFingerprint, setMyFingerprint] = useState(null);
   const [peerFingerprints, setPeerFingerprints] = useState({});
 
+  // P0 Security Hardening: Host approval lobby
+  const [lobbyGuests, setLobbyGuests] = useState([]);
+  const [joinApprovalEnabled, setJoinApprovalEnabled] = useState(true);
+
+  // P0 Security Hardening: Safety Numbers
+  const [peerSafetyNumbers, setPeerSafetyNumbers] = useState({});
+  const [showVerifyModal, setShowVerifyModal] = useState(null); // peerId or null
+
+  // P0 Security Hardening: Identity change warnings
+  const [identityWarnings, setIdentityWarnings] = useState([]);
+
+  // P0 Security Hardening: Invite rotation
+  const [inviteEpoch, setInviteEpoch] = useState(1);
+  const [currentInviteSecret, setCurrentInviteSecret] = useState(options.password || '');
+
+  // P0 Security Hardening: Room expiration
+  const [roomExpiresAt, setRoomExpiresAt] = useState(null);
+  const [roomTtlMinutes, setRoomTtlMinutes] = useState(240); // 4 hours default
+
   // Trust-level presentation. Wording is deliberately precise about what each
   // level actually proves — an anonymous room is authenticated by the shared
   // room secret only, not by any persistent identity.
@@ -578,15 +597,53 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const optPassword = options.password || '';
   const optApproval = options.requiresApproval || false;
 
-  // Build the shareable invite link. The room's invite secret (optPassword) is the
-  // canonical auth material: two peers derive the same rendezvous/signaling keys ONLY
-  // if they share the same secret, so it MUST travel in the link as the #s= fragment.
-  // A link with the bare 6-char code alone cannot authenticate a guest (fail-closed),
-  // so every share surface (buttons + QR) uses this. Links route through the homepage
-  // join route so the guest can enter a name before landing in /chat.
+  // Build the shareable invite link using the CURRENT invite secret.
+  // After rotation, currentInviteSecret changes so new links use the new capability.
   const buildInviteLink = () => {
-    const base = `${window.location.origin}/?action=join&room=${roomId}`;
-    return optPassword ? `${base}#s=${encodeURIComponent(optPassword)}` : base;
+    const base = `${window.location.origin}/j/${roomId}`;
+    const secret = currentInviteSecret || optPassword;
+    return secret ? `${base}#${secret}` : base;
+  };
+
+  // P0: Invite rotation (§8-§11) — generate a fresh CSPRNG secret and re-point
+  // the signaling rendezvous so the OLD invite genuinely stops working.
+  //
+  // The RendezvousID is derived from the RoomAuthSecret, so revocation only
+  // happens if the host leaves the old rendezvous and joins the new one. That
+  // is done inside peer.rotateRoomSecret(). We only update the displayed invite
+  // and claim revocation if that call actually succeeded — otherwise the UI
+  // would be asserting a security property that does not hold.
+  const rotateInvite = async () => {
+    const peer = peerRef.current;
+    if (!peer?.rotateRoomSecret) {
+      addToast('Invite rotation unavailable — no active secure session', 'error');
+      return;
+    }
+
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const newSecret = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
+    const result = await peer.rotateRoomSecret(newSecret);
+
+    if (!result?.ok) {
+      // FAIL CLOSED AND VISIBLY. Keep showing the previous invite: it is still
+      // the live capability, and pretending otherwise would be a false claim.
+      addToast(`Invite rotation failed (${result?.reason || 'unknown'}) — previous invite is still active`, 'error');
+      addSystemMessage('Invite rotation failed. The previous secure invite remains active.');
+      return;
+    }
+
+    setCurrentInviteSecret(newSecret);
+    const newEpoch = inviteEpoch + 1;
+    setInviteEpoch(newEpoch);
+    // Keep this tab's stored capability in sync so a reload reconnects with the
+    // secret the host is actually listening on.
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem(`muvlk:room:${roomId}:auth`, newSecret);
+    }
+    addSystemMessage(`Invite rotated (generation ${newEpoch}). Old invite links can no longer authorize new participants. Existing secure sessions remain connected.`);
+    addToast('Invite rotated — old links revoked', 'success');
   };
 
   // Initialize peer connection
@@ -617,14 +674,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       playConnectSound();
     };
 
-    // Protocol V3: surface the negotiated suite and the peer's trust level.
-    peer.onTrustLevelChange = (peerId, level) => {
-      setTrustLevel(level);
-      setActiveSuite(peer.getSessionSuite(peerId));
-      const fp = peer.getPeerFingerprint(peerId);
-      if (fp) setPeerFingerprints(prev => ({ ...prev, [peerId]: fp }));
-      setMyFingerprint(peer.getMyFingerprint());
-    };
+    // Protocol V3: trust level change is handled in the P0 security block below
+    // which also computes safety numbers.
 
     peer.onEncryptionReady = (peerId, peerUsername) => {
       const currentPeers = peer.getConnectedPeers();
@@ -845,14 +896,53 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       }));
     };
 
-    peer.onLobbyWaiting = () => addSystemMessage('Waiting for admission...');
+    peer.onLobbyWaiting = () => addSystemMessage('Waiting for host approval…');
     peer.onLobbyAdmitted = () => {
       if (!hasAdmittedToastRef.current) {
         hasAdmittedToastRef.current = true;
         addToast('Admitted to room!', 'success');
       }
     };
-    peer.onLobbyUpdate = () => { };
+
+    // §12/§83: host declined admission — fail closed and leave the room.
+    peer.onLobbyRejected = () => {
+      addToast('The host declined your request to join this room.', 'error');
+      addSystemMessage('Join request rejected by host.');
+      setTimeout(() => router.push('/'), 2500);
+    };
+
+    // P0: Host approval lobby
+    peer.onLobbyUpdate = (guests) => {
+      setLobbyGuests(guests || []);
+      if (guests && guests.length > 0) {
+        addToast(`${guests[guests.length - 1]?.username || 'Someone'} is requesting to join`, 'info');
+      }
+    };
+
+    // P0: Safety Number computation — update whenever trust level changes
+    peer.onTrustLevelChange = (peerId, level) => {
+      setTrustLevel(level);
+      setActiveSuite(peer.getSessionSuite(peerId));
+      const fp = peer.getPeerFingerprint(peerId);
+      if (fp) setPeerFingerprints(prev => ({ ...prev, [peerId]: fp }));
+      setMyFingerprint(peer.getMyFingerprint());
+      // Compute Safety Number
+      const sn = peer.getSafetyNumber(peerId);
+      if (sn) setPeerSafetyNumbers(prev => ({ ...prev, [peerId]: sn }));
+    };
+
+    // P0: Identity change warning
+    peer.onIdentityChanged = (peerId, details) => {
+      setIdentityWarnings(prev => [...prev, {
+        peerId,
+        reason: details.reason,
+        timestamp: Date.now(),
+        dismissed: false,
+      }]);
+      addSystemMessage(`⚠️ IDENTITY CHANGED: The cryptographic identity for a participant does not match their previously verified identity.`);
+      addToast('Participant identity changed — verify before continuing', 'warning');
+    };
+
     peer.onHandRaise = () => { };
     peer.onReaction = (peerId, emoji, messageId, action) => {
       if (messageId && emoji) {
@@ -911,6 +1001,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, username, isHost, optPrivate, optPassword, optApproval]);
+
+  // P0 (§15): keep the host's live approval mode in sync with the UI toggle.
+  // Without this the toggle would be decorative — peer.requiresApproval would
+  // keep whatever init() set and guests would be admitted against the setting.
+  useEffect(() => {
+    if (!isHost) return;
+    peerRef.current?.setApprovalMode?.(joinApprovalEnabled);
+  }, [isHost, joinApprovalEnabled]);
 
   // Auto-scroll
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
@@ -1780,9 +1878,22 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 >
                   <UsersIcon size={16} /> Invite Friends
                 </button>
+                {isHost && (
+                  <button
+                    className="btn-sidebar-invite"
+                    onClick={() => {
+                      if (confirm('Rotate invite? Old secure invite links will no longer authorize new participants. Existing secure sessions will remain connected.')) {
+                        rotateInvite();
+                      }
+                    }}
+                    style={{ background: 'rgba(251, 191, 36, 0.08)', border: '1px solid rgba(251, 191, 36, 0.2)', color: '#fbbf24', fontSize: 11, padding: '7px 10px', marginTop: 4, borderRadius: 8, cursor: 'pointer', width: '100%', fontWeight: 600 }}
+                  >
+                    ↻ Rotate Invite (Gen {inviteEpoch})
+                  </button>
+                )}
                 <div className="security-badge-pill">
                   <ShieldCheckIcon size={14} />
-                  <span>End-to-End Encrypted</span>
+                  <span>{peers.length > 0 ? 'SECURE SESSION ACTIVE' : 'ESTABLISHING SECURE SESSION'}</span>
                 </div>
               </div>
 
@@ -2208,7 +2319,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <div className="radar-card-icon">
                       <UsersIcon size={18} />
                     </div>
-                    <span className="radar-card-label">Share Room Code</span>
+                    <span className="radar-card-label">ROOM ID</span>
                     <span className="radar-card-val">{roomId}</span>
                   </div>
                   <div
@@ -2222,7 +2333,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <div className="radar-card-icon">
                       <LinkIcon size={18} />
                     </div>
-                    <span className="radar-card-label">Copy Invite Link</span>
+                    <span className="radar-card-label">Copy Secure Invite</span>
                     <span className="radar-card-val">Quick &amp; easy</span>
                   </div>
                   <div className="radar-feature-card">
@@ -2230,7 +2341,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                       <ShieldCheckIcon size={18} />
                     </div>
                     <span className="radar-card-label">Secure Connection</span>
-                    <span className="radar-card-val" style={{ color: '#10b981' }}>End-to-End Encrypted</span>
+                    <span className="radar-card-val" style={{ color: peers.length > 0 ? '#10b981' : '#fbbf24' }}>{peers.length > 0 ? 'SECURE SESSION ACTIVE' : 'ESTABLISHING SECURE SESSION'}</span>
                   </div>
                 </div>
               </div>
@@ -2430,13 +2541,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     value={inputText}
                     onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
-                    placeholder={isConnected ? "Type a message..." : "Type a message..."}
+                    placeholder={peers.length > 0 ? "Type a message..." : "Waiting for secure connection..."}
+                    disabled={peers.length === 0}
                   />
 
                   <button
                     className="floating-send-btn"
                     onClick={sendMessage}
-                    disabled={!inputText.trim() && selectedFiles.length === 0}
+                    disabled={peers.length === 0 || (!inputText.trim() && selectedFiles.length === 0)}
                     title="Send"
                   >
                     <SendIcon size={16} />
@@ -3175,12 +3287,104 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         </div>
       )}
 
+      {/* P0: Host Approval Lobby Panel */}
+      {isHost && lobbyGuests.length > 0 && (
+        <div className="modal-overlay" style={{ zIndex: 10600 }}>
+          <div onClick={e => e.stopPropagation()} style={{
+            width: '100%', maxWidth: '400px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
+            borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
+            padding: '24px', display: 'flex', flexDirection: 'column', gap: 16
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ width: 40, height: 40, borderRadius: 10, background: 'rgba(251, 191, 36, 0.15)', border: '1px solid rgba(251, 191, 36, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fbbf24' }}>
+                <ShieldCheckIcon size={20} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: 16, fontWeight: 800, color: '#f1f5f9', margin: 0 }}>Join Approval Required</h3>
+                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>{lobbyGuests.length} pending request{lobbyGuests.length !== 1 ? 's' : ''}</div>
+              </div>
+            </div>
+
+            {lobbyGuests.map((guest) => (
+              <div key={guest.peerId} style={{
+                background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 12, padding: 14
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                  <div className="avatar" style={{ width: 36, height: 36, fontSize: 14, background: '#4f46e5', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>
+                    {(guest.username || '?')[0].toUpperCase()}
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: '#e2e8f0' }}>{guest.username || 'Unknown'}</div>
+                    <div style={{ fontSize: 10, color: '#fbbf24' }}>New unverified identity</div>
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    onClick={() => peerRef.current?.acceptGuest?.(guest.peerId, guest.username)}
+                    style={{ flex: 1, padding: '9px 0', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: 8, color: '#34d399', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    ✓ Approve
+                  </button>
+                  <button
+                    onClick={() => peerRef.current?.rejectGuest?.(guest.peerId)}
+                    style={{ flex: 1, padding: '9px 0', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 8, color: '#ef4444', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    ✕ Reject
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* P0: Identity Change Warning */}
+      {identityWarnings.filter(w => !w.dismissed).length > 0 && (
+        <div className="modal-overlay" style={{ zIndex: 10700 }}>
+          <div onClick={e => e.stopPropagation()} style={{
+            width: '100%', maxWidth: '420px', background: 'linear-gradient(180deg, #1a0a0a 0%, #0e0e1a 100%)',
+            borderRadius: '20px', border: '1px solid rgba(239, 68, 68, 0.4)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 40px rgba(239, 68, 68, 0.15)',
+            padding: '24px'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
+              <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ef4444' }}>
+                <ShieldCheckIcon size={24} />
+              </div>
+              <div>
+                <h3 style={{ fontSize: 16, fontWeight: 800, color: '#fca5a5', margin: 0 }}>PARTICIPANT IDENTITY CHANGED</h3>
+                <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 2 }}>Cryptographic verification mismatch</div>
+              </div>
+            </div>
+            <p style={{ fontSize: 13, color: '#e2e8f0', lineHeight: 1.6, margin: '0 0 16px' }}>
+              The cryptographic identity previously verified for this trusted participant does not match the current identity. This could indicate a new device, reinstall, or a potential impersonation.
+            </p>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                onClick={() => {
+                  setIdentityWarnings(prev => prev.map(w => ({ ...w, dismissed: true })));
+                  setShowSecurityModal(true);
+                }}
+                style={{ flex: 1, padding: '10px 0', background: 'rgba(251, 191, 36, 0.12)', border: '1px solid rgba(251, 191, 36, 0.3)', borderRadius: 8, color: '#fbbf24', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Review Identity
+              </button>
+              <button
+                onClick={() => setIdentityWarnings(prev => prev.map(w => ({ ...w, dismissed: true })))}
+                style={{ flex: 1, padding: '10px 0', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 8, color: '#ef4444', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* QR Code Modal */}
       <QRCodeModal
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         roomId={roomId}
-        secret={optPassword}
+        secret={currentInviteSecret || optPassword}
       />
 
       {/* 100-Layer Cryptographic Safety Inspection Modal */}
@@ -3237,24 +3441,77 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               {Object.keys(peerFingerprints).length > 0 && (
                 <div style={{ marginTop: 10 }}>
                   <div style={{ fontSize: 10, fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>
-                    Peer Identity Fingerprints — compare out of band
+                    Peer Identity Fingerprints
                   </div>
                   {Object.entries(peerFingerprints).map(([pid, fp]) => (
                     <div key={pid} style={{ fontFamily: 'monospace', fontSize: 12, letterSpacing: 1, color: '#a5b4fc', background: '#06060c', padding: 10, borderRadius: 8, border: '1px dashed rgba(255,255,255,0.15)', wordBreak: 'break-all', marginBottom: 6 }}>
                       {fp}
                     </div>
                   ))}
-                  {trustLevel !== 'MANUALLY_SAS_VERIFIED' && (
-                    <button
-                      onClick={() => {
-                        const pid = Object.keys(peerFingerprints)[0];
-                        peerRef.current?.confirmSasVerification?.(pid);
-                        addToast('Marked as manually verified', 'success');
-                      }}
-                      style={{ marginTop: 4, width: '100%', padding: '8px 12px', background: 'rgba(167, 139, 250, 0.15)', border: '1px solid rgba(167, 139, 250, 0.35)', borderRadius: 8, color: '#a78bfa', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                    >
-                      I compared these fingerprints — mark as verified
-                    </button>
+
+                  {/* P0: Safety Number verification panel */}
+                  {Object.keys(peerSafetyNumbers).length > 0 && (
+                    <div style={{ marginTop: 12, background: '#06060c', border: '1px solid rgba(167, 139, 250, 0.25)', borderRadius: 12, padding: 16 }}>
+                      <div style={{ fontSize: 10, fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
+                        Safety Number Verification
+                      </div>
+                      <p style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.5, margin: '0 0 12px' }}>
+                        Compare this number with your contact through an independent channel (in person, phone call, or other trusted app). Both peers should see the same value.
+                      </p>
+                      {Object.entries(peerSafetyNumbers).map(([pid, sn]) => (
+                        <div key={pid} style={{ textAlign: 'center', marginBottom: 12 }}>
+                          <div style={{ fontFamily: 'monospace', fontSize: 22, fontWeight: 800, letterSpacing: 4, color: '#e2e8f0', lineHeight: 1.8, padding: '12px 0' }}>
+                            {sn.split(' ').slice(0, 3).join('  ')}
+                            <br />
+                            {sn.split(' ').slice(3).join('  ')}
+                          </div>
+                          <div style={{ fontSize: 10, color: '#64748b', marginTop: 4 }}>
+                            {trustLevel === 'MANUALLY_SAS_VERIFIED'
+                              ? '✓ VERIFIED — Identity confirmed'
+                              : 'UNVERIFIED — Compare this number with your contact'}
+                          </div>
+                        </div>
+                      ))}
+
+                      {trustLevel !== 'MANUALLY_SAS_VERIFIED' ? (
+                        <button
+                          onClick={() => {
+                            const pid = Object.keys(peerSafetyNumbers)[0];
+                            // Only reflect VERIFIED if the peer manager actually
+                            // recorded it against an authenticated identity pin.
+                            // Asserting verification the crypto layer refused
+                            // would be a false trust claim.
+                            const ok = peerRef.current?.confirmSasVerification?.(pid);
+                            if (!ok) {
+                              addToast('Cannot mark verified — no authenticated identity for this peer yet', 'error');
+                              return;
+                            }
+                            setTrustLevel('MANUALLY_SAS_VERIFIED');
+                            addToast('Peer marked as verified', 'success');
+                            addSystemMessage('Participant identity verified via Safety Number comparison.');
+                          }}
+                          style={{ width: '100%', padding: '10px 12px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: 8, color: '#34d399', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          ✓ I verified this Safety Number — Mark Verified
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => {
+                            const pid = Object.keys(peerSafetyNumbers)[0];
+                            // Clear the SAS anchor in the peer manager too —
+                            // resetting only React state would leave the crypto
+                            // layer still treating the peer as SAS-verified.
+                            peerRef.current?.resetSasVerification?.(pid);
+                            setTrustLevel('VERIFIED_PERSISTENT_IDENTITY');
+                            addToast('Verification reset', 'info');
+                            addSystemMessage('Participant verification was reset. The session remains encrypted and authenticated, but the identity is no longer user-verified.');
+                          }}
+                          style={{ width: '100%', padding: '10px 12px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 8, color: '#ef4444', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Reset Verification
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               )}

@@ -106,9 +106,13 @@ function HomeContent() {
     const secretHex = Array.from(secretBytes).map(b => b.toString(16).padStart(2, '0')).join('');
     const finalSecret = roomPassword ? `${secretHex}_${btoa(encodeURIComponent(roomPassword))}` : secretHex;
 
-    const dest = `/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}#s=${finalSecret}`;
-    // Full-document navigation preserves the URL fragment (#s= secret) client-side only
-    window.location.href = dest;
+    // Store host configuration in sessionStorage
+    sessionStorage.setItem(`muvlk:room:${code}:role`, 'host');
+    sessionStorage.setItem(`muvlk:room:${code}:username`, username.trim());
+    sessionStorage.setItem(`muvlk:room:${code}:auth`, finalSecret);
+
+    // Clean URL redirect
+    window.location.href = `/chat/${code}`;
   };
 
   const handleJoinRoom = async () => {
@@ -123,18 +127,23 @@ function HomeContent() {
 
     const code = cleanCode;
     localStorage.setItem('sv_username', username.trim());
-    let dest = `/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`;
+
+    // Store guest configuration in sessionStorage
+    sessionStorage.setItem(`muvlk:room:${code}:role`, 'guest');
+    sessionStorage.setItem(`muvlk:room:${code}:username`, username.trim());
 
     let inviteSecret = '';
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
       inviteSecret = window.location.hash.slice(3);
     }
-    if (inviteSecret) {
-      dest += `#s=${inviteSecret}`;
-    } else if (roomPassword) {
-      dest += `#s=${btoa(encodeURIComponent(roomPassword))}`;
+
+    const finalSecret = inviteSecret || (roomPassword ? btoa(encodeURIComponent(roomPassword)) : '');
+    if (finalSecret) {
+      sessionStorage.setItem(`muvlk:room:${code}:auth`, finalSecret);
     }
-    window.location.href = dest;
+
+    // Clean URL redirect
+    window.location.href = `/chat/${code}`;
   };
 
   const regenerateCode = () => setGeneratedCode(generateRoomCode());
@@ -1127,7 +1136,7 @@ function HomeContent() {
         <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setIsModalOpen(false); }}>
           <div className="modal-content">
             <button className="modal-close-btn" onClick={() => setIsModalOpen(false)} title="Close">×</button>
-            
+
             <h2 style={{ fontSize: '24px', fontWeight: 800, marginBottom: '24px', textAlign: 'center' }}>
               {action === 'create' ? 'Create a Secure Room' : 'Join a Secure Room'}
             </h2>

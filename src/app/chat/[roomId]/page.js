@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
@@ -30,76 +30,63 @@ export default function ChatRoomPage() {
 
 function ChatRoomContent() {
   const params = useParams();
-  const searchParams = useSearchParams();
   const router = useRouter();
-
   const roomId = params?.roomId;
-  const userParam = searchParams.get('user');
-  const isHost = searchParams.get('host') === 'true';
-  const isEmbed = searchParams.get('embed') === 'true';
 
-  const [username, setUsername] = useState(() => {
-    if (userParam) return userParam;
-    if (typeof window !== 'undefined') {
-      const stored = localStorage.getItem('sv_username');
-      if (stored) return stored;
-      
-      const arr = new Uint32Array(1);
-      crypto.getRandomValues(arr);
-      const guestId = arr[0] % 900 + 100;
-      if (isEmbed) return `Guest_${guestId}`;
-    }
-    
-    const arr2 = new Uint32Array(1);
-    const guestId2 = typeof crypto !== 'undefined' ? (crypto.getRandomValues(arr2)[0] % 900 + 100) : Math.floor(100 + Math.random() * 900);
-    return isEmbed ? `Guest_${guestId2}` : '';
-  });
+  const [username, setUsername] = useState('');
+  const [isHost, setIsHost] = useState(false);
+  const [roomPassword, setRoomPassword] = useState('');
+  const [secretResolved, setSecretResolved] = useState(false);
+  const [failedClosed, setFailedClosed] = useState(false);
 
   useEffect(() => {
     if (!roomId) {
       router.push('/');
       return;
     }
-    if (!username) {
-      const stored = localStorage.getItem('sv_username');
-      if (stored) {
-        setUsername(stored);
-      } else if (isEmbed) {
-        const arr = new Uint32Array(1);
-        crypto.getRandomValues(arr);
-        setUsername(`Guest_${arr[0] % 900 + 100}`);
-      } else {
-        router.push(`/?room=${roomId}`);
+
+    if (typeof window !== 'undefined') {
+      const storedRole = sessionStorage.getItem(`muvlk:room:${roomId}:role`);
+      const storedUsername = sessionStorage.getItem(`muvlk:room:${roomId}:username`);
+      const storedAuth = sessionStorage.getItem(`muvlk:room:${roomId}:auth`);
+
+      if (!storedAuth) {
+        // FAIL CLOSED: No room auth secret found for this session
+        setFailedClosed(true);
+        setSecretResolved(true);
         return;
       }
-    }
-  }, [roomId, username, isHost, router]);
 
-  const [roomPassword, setRoomPassword] = useState('');
-  // Whether we've had a chance to read the invite secret from the URL fragment.
-  // ChatRoom must NOT mount before this is true: the invite secret (#s=) is the
-  // room's canonical auth material, and mounting with an empty secret makes
-  // peer.init() throw MissingRoomSecretError -> "CONNECTION FAILED", then race a
-  // re-init once the secret finally arrives. Gating the mount removes that race,
-  // so peer.init() runs exactly once with the correct secret.
-  const [secretResolved, setSecretResolved] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const hash = window.location.hash;
-      if (hash && hash.startsWith('#s=')) {
-        const storedPass = decodeURIComponent(hash.slice(3));
-        setRoomPassword(storedPass);
-        // Clear fragment to hide it from address bar after reading
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
+      setIsHost(storedRole === 'host');
+      setUsername(storedUsername || 'Guest');
+      setRoomPassword(storedAuth);
+      setSecretResolved(true);
     }
-    setSecretResolved(true);
-  }, []);
+  }, [roomId, router]);
+
+  if (failedClosed) {
+    return (
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ color: 'var(--accent-red)', marginBottom: '16px' }}>
+          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </div>
+        <h2 style={{ color: 'var(--text-primary)', marginBottom: '8px' }}>Secure Invite Required</h2>
+        <p style={{ color: 'var(--text-secondary)', textAlign: 'center', maxWidth: '400px' }}>
+          You cannot join this room directly via the room code alone. Please ask the host for a Secure Invite link to obtain the cryptographic capability.
+        </p>
+        <button className="muvlk-btn mt-6" onClick={() => router.push('/')}>
+          Return to Home
+        </button>
+      </div>
+    );
+  }
 
   if (!roomId || !username || !secretResolved) {
     return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex' }}>
         <div className="spinner" />
         <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
           Loading secure room...
@@ -108,6 +95,10 @@ function ChatRoomContent() {
     );
   }
 
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} isEmbed={isEmbed} options={{ password: roomPassword }} />;
+  // Join approval defaults ON for secure rooms (§15). Possession of a valid
+  // invite proves the room capability; it does NOT imply human admission.
+  // This must be passed explicitly — PeerManager defaults requiresApproval to
+  // false, so omitting it silently auto-admits every guest.
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, requiresApproval: true }} />;
 }
 
