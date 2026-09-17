@@ -1,11 +1,13 @@
 {
-  "scanned_at": "2026-09-04T05:30:13.477Z",
+  "scanned_at": "2026-09-17T13:30:10.550Z",
   "project_name": "Chatting Website",
   "project_path": "d:\\Chatting Website",
   "type": [
     "node"
   ],
-  "languages": [],
+  "languages": [
+    "JavaScript"
+  ],
   "frameworks": [
     "Next.js"
   ],
@@ -21,19 +23,30 @@
       "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party",
       "scripts": {
         "dev": "next dev",
+        "dev:full": "node scripts/dev-full.mjs",
+        "signaling": "node services/signaling-server/server.js",
         "build": "next build",
-        "start": "next start"
+        "start": "next start",
+        "test:security": "node src/lib/crypto/production/test_security_v3.mjs",
+        "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs"
       }
-    }
+    },
+    "README.md": "# MUVLK Protocol V3\n\nPost-quantum, end-to-end encrypted WebRTC chat. A Next.js (App Router) web client, a\nstandalone Node.js WebSocket **signaling** server, and a **coturn** STUN/TURN relay.\nMedia and messages travel peer-to-peer over encrypted WebRTC data channels; the\nsignaling server only brokers opaque, content-blind rendezvous envelopes and never\nsees plaintext, keys, or media.\n\n> **Release state: `AUDIT_READY_EXTERNAL_AUDIT_PENDING`.**\n> All local engineering gates are green. This build is **not** authorized for\n> production release: it still requires an independent external security audit and\n> verification on live infrastructure. See\n> [`MUVLK_FINAL_RELEASE_GATE.md`](MUVLK_FINAL_RELEASE_GATE.md) and\n> [`FINAL_DELIVERY/`](FINAL_DELIVERY/).\n\n---\n\n## What this is (and is not)\n\n- It **"
   },
   "source_structure": [
     "src"
   ],
   "dependencies": [
+    "@noble/ciphers",
+    "@noble/curves",
+    "@noble/hashes",
+    "@noble/post-quantum",
+    "dompurify",
     "next",
-    "peerjs",
+    "qrcode",
     "react",
-    "react-dom"
+    "react-dom",
+    "shamir-secret-sharing"
   ],
   "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party"
 }

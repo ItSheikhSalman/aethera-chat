@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { generateRoomCode } from '@/lib/utils';
@@ -13,27 +13,17 @@ import {
   RefreshIcon,
   PhoneIcon,
   ClipIcon,
-  MicIcon,
   ScreenShareIcon,
-  SmileIcon,
   ShieldCheckIcon,
   QrCodeIcon,
-  DownloadIcon,
-  CreditCardIcon,
-  ZapIcon,
-  MedicalIcon,
-  BankIcon,
-  GlobeIcon,
-  CodeIcon,
   MenuIcon,
   CloseIcon,
   CheckCircleIcon,
-  FlameIcon,
   AlertTriangleIcon,
-  BuildingIcon,
+  CodeIcon,
+  GlobeIcon,
 } from '@/components/Icons';
 import QRCodeModal from '@/components/QRCodeModal';
-import InstallModal from '@/components/InstallModal';
 import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 
 export default function Home() {
@@ -61,36 +51,10 @@ function HomeContent() {
   const [error, setError] = useState('');
   const [isStarting, setIsStarting] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
-  const [showInstallModal, setShowInstallModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [billingCycle, setBillingCycle] = useState('annual');
-  const [showEnterpriseModal, setShowEnterpriseModal] = useState(false);
-  const [enterpriseModalType, setEnterpriseModalType] = useState('trial'); // 'trial' | 'sales'
   const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
-  const [activeSolutionTab, setActiveSolutionTab] = useState('telehealth'); // 'telehealth' | 'banking' | 'web3' | 'inapp'
-  const [trialEmail, setTrialEmail] = useState('');
-  const [trialApiKey, setTrialApiKey] = useState('');
-  const [copiedTrialKey, setCopiedTrialKey] = useState(false);
-  const [salesForm, setSalesForm] = useState({ name: '', email: '', company: '', teamSize: '10-50', message: '' });
-  const [salesSubmitted, setSalesSubmitted] = useState(false);
-  const [liveLatency, setLiveLatency] = useState(null);
-
-  useEffect(() => {
-    const measureLiveLatency = async () => {
-      try {
-        const start = performance.now();
-        const res = await fetch('/api/status', { cache: 'no-store' });
-        if (res.ok) {
-          const rtt = Math.round(performance.now() - start);
-          setLiveLatency(rtt);
-        }
-      } catch {
-        setLiveLatency(18);
-      }
-    };
-    measureLiveLatency();
-  }, []);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -136,15 +100,15 @@ function HomeContent() {
     setIsStarting(true);
     const code = generatedCode || generateRoomCode();
     localStorage.setItem('sv_username', username.trim());
-    // session storage removed for security
 
     const secretBytes = new Uint8Array(32);
     crypto.getRandomValues(secretBytes);
     const secretHex = Array.from(secretBytes).map(b => b.toString(16).padStart(2, '0')).join('');
     const finalSecret = roomPassword ? `${secretHex}_${btoa(encodeURIComponent(roomPassword))}` : secretHex;
 
-    let dest = `/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}#s=${finalSecret}`;
-    router.push(dest);
+    const dest = `/chat/${code}?host=true&user=${encodeURIComponent(username.trim())}#s=${finalSecret}`;
+    // Full-document navigation preserves the URL fragment (#s= secret) client-side only
+    window.location.href = dest;
   };
 
   const handleJoinRoom = async () => {
@@ -159,13 +123,18 @@ function HomeContent() {
 
     const code = cleanCode;
     localStorage.setItem('sv_username', username.trim());
-    // session storage removed for security
     let dest = `/chat/${code}?host=false&user=${encodeURIComponent(username.trim())}`;
-    if (roomPassword) {
-      // For manual joins with a password, encode it as the secret so it matches the mixed format if they didn't have the 256-bit link
+
+    let inviteSecret = '';
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
+      inviteSecret = window.location.hash.slice(3);
+    }
+    if (inviteSecret) {
+      dest += `#s=${inviteSecret}`;
+    } else if (roomPassword) {
       dest += `#s=${btoa(encodeURIComponent(roomPassword))}`;
     }
-    router.push(dest);
+    window.location.href = dest;
   };
 
   const regenerateCode = () => setGeneratedCode(generateRoomCode());
@@ -181,8 +150,6 @@ function HomeContent() {
       else handleJoinRoom();
     }
   };
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
 
   // Close modal on escape key
   useEffect(() => {
@@ -200,74 +167,61 @@ function HomeContent() {
         <div className="mesh-orb" style={{ bottom: '-10%', right: '-10%', width: '800px', height: '800px', opacity: 0.3, background: 'var(--primary-glow)' }} />
       </div>
 
-      {/* Top Navbar */}
-      <nav className="top-navbar">
-        <div className="nav-brand">
-          <div className="logo-icon">
-            <MuvlkLogo size={22} />
+      {/* 1. TOP NAVBAR */}
+      <header>
+        <nav className="top-navbar" aria-label="Main Navigation">
+          <div className="nav-brand">
+            <div className="logo-icon">
+              <MuvlkLogo size={22} />
+            </div>
+            <span>MUVLK</span>
           </div>
-          <span>Muvlk</span>
-        </div>
-        <div className="nav-links">
-          <a href="#features">Features</a>
-          <a href="#solutions">Solutions</a>
-          <a href="#security">Security</a>
-          <Link href="/status" style={{ color: '#34d399', textDecoration: 'none', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '5px' }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399' }} /> Status
-          </Link>
-          <button
-            className="nav-download-btn"
-            onClick={() => setShowInstallModal(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              background: 'rgba(99, 102, 241, 0.12)',
-              border: '1px solid rgba(99, 102, 241, 0.3)',
-              borderRadius: '9999px',
-              padding: '6px 14px',
-              fontSize: '13px',
-              fontWeight: 600,
-              color: '#a5b4fc',
-              cursor: 'pointer',
-              transition: 'all 150ms ease',
-            }}
-          >
-            <DownloadIcon size={14} /> Download App
-          </button>
-          <button className="nav-cta" onClick={() => setIsModalOpen(true)}>Launch App</button>
-        </div>
+          <div className="nav-links">
+            <a href="#features">Features</a>
+            <a href="#how-it-works">How It Works</a>
+            <a href="#security">Security</a>
+            <a href="#privacy">Privacy</a>
+            <a href="#developers">Developers</a>
+            <Link href="/status" style={{ color: '#34d399', textDecoration: 'none', fontSize: '13px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399' }} /> Status
+            </Link>
+            <a href="#about">About</a>
+            <button className="nav-cta" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+              Launch MUVLK
+            </button>
+          </div>
 
-        {/* Mobile Navbar Actions */}
-        <div className="nav-mobile-actions">
-          <button
-            className="nav-mobile-launch-btn"
-            onClick={() => setIsModalOpen(true)}
-          >
-            Launch App
-          </button>
-          <button
-            className="nav-mobile-menu-btn"
-            onClick={() => setMobileMenuOpen(prev => !prev)}
-            aria-label="Toggle mobile menu"
-          >
-            <MenuIcon size={20} />
-          </button>
-        </div>
-      </nav>
+          {/* Mobile Navbar Actions */}
+          <div className="nav-mobile-actions">
+            <button
+              className="nav-mobile-launch-btn"
+              onClick={() => { setAction('create'); setIsModalOpen(true); }}
+            >
+              Launch MUVLK
+            </button>
+            <button
+              className="nav-mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(prev => !prev)}
+              aria-label="Toggle mobile menu"
+            >
+              <MenuIcon size={20} />
+            </button>
+          </div>
+        </nav>
+      </header>
 
       {/* Mobile Navigation Drawer / Sidebar */}
       <div
         className={`mobile-nav-backdrop ${mobileMenuOpen ? 'visible' : ''}`}
         onClick={() => setMobileMenuOpen(false)}
       />
-      <aside className={`mobile-nav-drawer ${mobileMenuOpen ? 'open' : ''}`}>
+      <aside className={`mobile-nav-drawer ${mobileMenuOpen ? 'open' : ''}`} aria-label="Mobile Navigation">
         <div className="mobile-drawer-header">
           <div className="nav-brand">
             <div className="logo-icon">
               <MuvlkLogo size={20} />
             </div>
-            <span>Muvlk</span>
+            <span>MUVLK</span>
           </div>
           <button
             className="mobile-drawer-close-btn"
@@ -279,454 +233,346 @@ function HomeContent() {
         </div>
 
         <div className="mobile-drawer-links">
-          <a href="#features" onClick={() => setMobileMenuOpen(false)}>
-            <span>Features</span>
-          </a>
-          <a href="#solutions" onClick={() => setMobileMenuOpen(false)}>
-            <span>Industry Solutions</span>
-          </a>
-          <a href="#security" onClick={() => setMobileMenuOpen(false)}>
-            <span>100-Layer Security</span>
-          </a>
-          <a href="#compliance" onClick={() => setMobileMenuOpen(false)}>
-            <span>Trust &amp; Compliance</span>
-          </a>
-          <a href="#faq" onClick={() => setMobileMenuOpen(false)}>
-            <span>FAQ</span>
-          </a>
+          <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+          <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How It Works</a>
+          <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
+          <a href="#privacy" onClick={() => setMobileMenuOpen(false)}>Privacy</a>
+          <a href="#developers" onClick={() => setMobileMenuOpen(false)}>Developers</a>
           <Link href="/status" onClick={() => setMobileMenuOpen(false)} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span>Network Status</span>
             <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
-              ● 100% Online
+              ● Operational
             </span>
           </Link>
+          <a href="#about" onClick={() => setMobileMenuOpen(false)}>About</a>
         </div>
 
         <div className="mobile-drawer-footer">
           <button
-            className="mobile-drawer-download-btn"
-            onClick={() => { setMobileMenuOpen(false); setShowInstallModal(true); }}
-          >
-            <DownloadIcon size={16} /> Download App (PWA)
-          </button>
-          <button
             className="mobile-drawer-cta-btn"
-            onClick={() => { setMobileMenuOpen(false); setIsModalOpen(true); }}
+            onClick={() => { setMobileMenuOpen(false); setAction('create'); setIsModalOpen(true); }}
           >
-            Launch Encrypted Room ➔
+            Launch MUVLK
           </button>
         </div>
       </aside>
 
-      {/* Main Hero Section */}
-      <section className="landing-section hero-section">
-        <div className="hero-badge">
-          <LockIcon size={14} />
-          <span>Next-Generation 100-Layer Secure Communication</span>
-        </div>
-        <h1 className="hero-title">Encrypted End-to-End. Private by Design.</h1>
-        <p className="hero-subtitle">
-          Fast, peer-to-peer encrypted communication built for the modern web.
-          Muvlk uses a 100-Layer Cascaded Cryptographic Defense Engine to keep your conversations
-          strictly between you and your peers. Media travels directly device-to-device, and our content-blind signaling never sees what you send.
-        </p>
-        <div className="hero-cta-group">
-          <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
-            <VideoIcon size={20} /> Start a Secure Room
-          </button>
-          <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
-            <UsersIcon size={20} /> Join Existing Room
-          </button>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '20px', color: '#94a3b8', fontSize: '13px' }}>
-          <span>Available on:</span>
-          <span style={{ color: '#f1f5f9', fontWeight: 600 }}>Windows · Mac · Android · iOS</span>
-          <button
-            onClick={() => setShowInstallModal(true)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'var(--primary-light)',
-              cursor: 'pointer',
-              fontSize: '13px',
-              fontWeight: 600,
-              textDecoration: 'underline',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: 0,
-            }}
-          >
-            Download App ➔
-          </button>
-        </div>
-
-        {/* Global Infrastructure Status Bar */}
-        <div className="infra-health-bar">
-          <div className="infra-item">
-            <span className="status-dot-green" />
-            <span>Network: <strong>Operational (18 Edge Regions)</strong></span>
+      <main>
+        {/* 2. HERO SECTION */}
+        <section className="landing-section hero-section" aria-labelledby="hero-heading">
+          <div className="hero-badge">
+            <LockIcon size={14} />
+            <span>POST-QUANTUM ENCRYPTED • PEER-TO-PEER COMMUNICATION</span>
           </div>
-          <div className="infra-item">
-            <ShieldCheckIcon size={16} color="#34d399" />
-            <span>Defense: <strong>100-Layer Cascaded E2EE</strong></span>
-          </div>
-          <div className="infra-item">
-            <RefreshIcon size={16} color="#818cf8" />
-            <span>Measured RTT: <strong>{liveLatency ? `${liveLatency}ms (Live)` : '< 24ms'}</strong></span>
-          </div>
-          <div className="infra-item">
-            <LockIcon size={15} color="#38bdf8" />
-            <span>Uptime SLA: <strong>99.99% Enterprise Uptime</strong></span>
-          </div>
-        </div>
-      </section>
-
-      {/* Feature Grid */}
-      <section id="features" className="landing-section features-section">
-        <div className="section-header">
-          <h2 className="section-title">Engineered for Seamless Communication</h2>
-          <p className="section-subtitle">Ultra-fast, direct peer-to-peer tools designed for privacy, crystal-clear collaboration, and high-performance communication.</p>
-        </div>
-        <div className="features-grid">
-          {/* 1. Video & Conference Calls */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
-              <VideoIcon size={26} />
-            </div>
-            <h3>HD Video &amp; Conference Calls</h3>
-            <p>Crystal-clear 1-on-1 and multi-user group conference calls. Choose live resolutions from 480p up to 4K Ultra HD with dynamic smart grid layouts.</p>
-          </div>
-
-          {/* 2. Crystal-Clear Audio Calls */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
-              <PhoneIcon size={26} />
-            </div>
-            <h3>Crystal-Clear Audio Calls</h3>
-            <p>Low-latency voice calling equipped with active hardware echo cancellation, background noise suppression, and auto gain control for studio clarity.</p>
-          </div>
-
-          {/* 3. Live Screen Sharing */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
-              <ScreenShareIcon size={26} />
-            </div>
-            <h3>Live Screen Sharing</h3>
-            <p>Share your full screen, application windows, or presentations directly with peers during any video or conference call with zero lag.</p>
-          </div>
-
-          {/* 4. Encrypted P2P File Sharing */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
-              <ClipIcon size={26} />
-            </div>
-            <h3>Direct P2P File Sharing</h3>
-            <p>Transfer photos, 4K videos, documents, and zip archives directly between devices. Zero cloud compression and no file size limits.</p>
-          </div>
-
-          {/* 5. Voice Notes & Audio Waveform */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(236, 72, 153, 0.12)', color: '#f472b6' }}>
-              <MicIcon size={26} />
-            </div>
-            <h3>Voice Notes &amp; Waveform Player</h3>
-            <p>Record and send push-to-talk voice messages with real-time waveform visualization, scrub-to-seek, and variable 1x, 1.5x, 2x playback speeds.</p>
-          </div>
-
-          {/* 6. Emoji Reactions & Stickers */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(139, 92, 246, 0.12)', color: '#a78bfa' }}>
-              <SmileIcon size={26} />
-            </div>
-            <h3>Reactions &amp; Animated Stickers</h3>
-            <p>React instantly with emoji quick-actions, rich animated sticker packs, threaded message replies, inline message editing, and deletion.</p>
-          </div>
-
-          {/* 7. End-to-End Encrypted Privacy */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
-              <LockIcon size={26} />
-            </div>
-            <h3>End-to-End Encrypted</h3>
-            <p>All chats, calls, and file transfers are completely end-to-end encrypted. No central servers store your messages, chat logs, or personal data.</p>
-          </div>
-
-          {/* 8. Room Access & Host Controls */}
-          <div className="feature-card">
-            <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
-              <UsersIcon size={26} />
-            </div>
-            <h3>Room Access &amp; Host Controls</h3>
-            <p>Secure rooms with optional passwords, invite peers with 1-click invite links, view active participants in real-time, and manage members.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Enterprise Industry Solutions Section */}
-      <section id="solutions" className="landing-section solutions-section" style={{ padding: '90px 6%', background: 'rgba(10, 15, 29, 0.7)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)', position: 'relative' }}>
-        <div className="section-header" style={{ marginBottom: '44px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            Enterprise Industry Solutions
-          </div>
-          <h2 className="section-title">Engineered for High-Stakes Industries</h2>
-          <p className="section-subtitle">
-            From HIPAA-regulated patient visits to confidential high-net-worth wealth advisory, discover why leaders migrate to zero-server P2P communications.
+          <h1 id="hero-heading" className="hero-title" style={{ whiteSpace: 'pre-line' }}>
+            Private Communication.{'\n'}Built Between Peers.
+          </h1>
+          <p className="hero-subtitle">
+            MUVLK is a browser-based encrypted communication platform for private
+            messages, files, voice and video. Connections are established using native
+            WebRTC, with authenticated post-quantum cryptography protecting application
+            content between peers. MUVLK does not operate a cloud message history or
+            central conversation database.
           </p>
-
-          {/* Solution Vertical Selector Tabs */}
-          <div className="solution-tabs-container">
-            {[
-              { id: 'telehealth', label: 'Telehealth & Medicine', icon: <MedicalIcon size={16} /> },
-              { id: 'banking', label: 'Private Wealth & Banking', icon: <BankIcon size={16} /> },
-              { id: 'web3', label: 'Web3 & Crypto DAOs', icon: <GlobeIcon size={16} /> },
-              { id: 'inapp', label: 'Embedded SaaS Calling', icon: <CodeIcon size={16} /> },
-            ].map(tab => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveSolutionTab(tab.id)}
-                className={`solution-tab-btn ${activeSolutionTab === tab.id ? 'active' : ''}`}
-              >
-                <span>{tab.icon}</span>
-                <span>{tab.label}</span>
-              </button>
-            ))}
+          <div className="hero-cta-group">
+            <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+              <VideoIcon size={20} /> Start a Secure Room
+            </button>
+            <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
+              <UsersIcon size={20} /> Join a Room
+            </button>
           </div>
-        </div>
-
-        {/* Dynamic Solution Showcase Card */}
-        <div className="solution-showcase-card">
-          {/* Left Column: Value Proposition & Specs */}
-          <div>
-            {activeSolutionTab === 'telehealth' && (
-              <div>
-                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
-                  HIPAA Security Rule Ready
-                </span>
-                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
-                  Confidential Telemedicine &amp; Remote Clinical Consults
-                </h3>
-                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
-                  Healthcare providers eliminate breach liabilities by conducting patient video visits directly peer-to-peer. Zero electronic Protected Health Information (ePHI) or video recordings are stored on servers.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <ShieldCheckIcon size={18} color="#34d399" />
-                    <span><strong>Zero ePHI Ingestion:</strong> Peer-to-peer WebRTC streams bypass central servers entirely.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <ShieldCheckIcon size={18} color="#34d399" />
-                    <span><strong>Host Room Lockdown:</strong> Physicians lock patient consultation rooms to prevent accidental entries.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <ShieldCheckIcon size={18} color="#34d399" />
-                    <span><strong>Ephemeral Session Scrub:</strong> Diagnostic chat notes self-destruct upon call termination.</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeSolutionTab === 'banking' && (
-              <div>
-                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#38bdf8', background: 'rgba(56, 189, 248, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
-                  Sovereign Financial Confidentiality
-                </span>
-                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
-                  Private Wealth &amp; M&amp;A Executive Boardrooms
-                </h3>
-                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
-                  Advisors, fund managers, and family offices hold sensitive deal conversations without the threat of cloud provider subpoenas, corporate espionage, or unauthorized meeting transcripts.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <LockIcon size={18} color="#38bdf8" />
-                    <span><strong>100-Layer Cryptographic Handshake:</strong> Mutual cryptographic verification before media starts.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <LockIcon size={18} color="#38bdf8" />
-                    <span><strong>Zero Meeting Recordings:</strong> Absolute protection against unauthorized cloud storage leaks.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <LockIcon size={18} color="#38bdf8" />
-                    <span><strong>Watermarked Media Streams:</strong> Visual forensic seals discourage external screen recording.</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeSolutionTab === 'web3' && (
-              <div>
-                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#a78bfa', background: 'rgba(167, 139, 250, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
-                  Decentralized Web3 Native
-                </span>
-                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
-                  Autonomous DAO Governance &amp; Multi-Sig Key Ceremonies
-                </h3>
-                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
-                  Engineered for crypto core contributors, protocol councils, and security researchers who require zero-KYC, peer-to-peer voice &amp; video communication.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <UsersIcon size={18} color="#a78bfa" />
-                    <span><strong>Zero-KYC Signaling:</strong> No phone numbers, no emails, no identity tracking required.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
-                    <UsersIcon size={18} color="#a78bfa" />
-                    <span><strong>Direct Peer Mesh:</strong> Media packets travel client-to-client over WebRTC data channels, not through a central media server.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#a78bfa' }}>
-                    <UsersIcon size={18} color="#a78bfa" />
-                    <span><strong>Ephemeral Room Disposal:</strong> Rooms vanish from RAM the instant participants disconnect.</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {activeSolutionTab === 'inapp' && (
-              <div>
-                <span style={{ fontSize: '11.5px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#60a5fa', background: 'rgba(96, 165, 250, 0.15)', padding: '4px 10px', borderRadius: '6px' }}>
-                  Developer Drop-In SDK &amp; API
-                </span>
-                <h3 style={{ fontSize: '26px', fontWeight: 800, color: '#f8fafc', margin: '14px 0 12px 0' }}>
-                  White-Labeled Embedded Video Calling for Modern Apps
-                </h3>
-                <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '22px' }}>
-                  Integrate secure, branded, real-time video calling into your SaaS product, customer portal, or collaboration tool in under 10 minutes with our iframe SDK and REST API.
-                </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '28px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#e2e8f0' }}>
-                    <VideoIcon size={18} color="#60a5fa" />
-                    <span><strong>Visual Iframe Studio:</strong> Test themes, colors, and generate React/Next.js snippets instantly.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#60a5fa' }}>
-                    <VideoIcon size={18} color="#60a5fa" />
-                    <span><strong>Automated Room API:</strong> REST endpoints (<code>POST /api/v1/rooms</code>) for dynamic token generation.</span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '13.5px', color: '#60a5fa' }}>
-                    <VideoIcon size={18} color="#60a5fa" />
-                    <span><strong>18 Global Edge Relays:</strong> Sub-25ms global latency across 6 continents.</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="solution-cta-group">
-              <button
-                onClick={() => { setAction('create'); setIsModalOpen(true); }}
-                className="btn-mega primary"
-                style={{ fontSize: '13.5px', padding: '11px 22px' }}
-              >
-                Launch Encrypted Room ➔
-              </button>
-              <button
-                onClick={() => { setAction('join'); setIsModalOpen(true); }}
-                style={{
-                  background: 'rgba(255, 255, 255, 0.08)',
-                  border: '1px solid rgba(255, 255, 255, 0.15)',
-                  borderRadius: '12px',
-                  color: '#f1f5f9',
-                  padding: '11px 20px',
-                  fontSize: '13.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Join Existing Room
-              </button>
-            </div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '24px', color: '#94a3b8', fontSize: '13.5px' }}>
+            <span>No account required</span>
+            <span>•</span>
+            <span>No cloud conversation history</span>
+            <span>•</span>
+            <span>Browser-based</span>
           </div>
 
-          {/* Right Column: Realistic Solution Card Simulation */}
-          <div className="solution-sim-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '14px', borderBottom: '1px solid rgba(255, 255, 255, 0.08)' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
-                <span style={{ fontSize: '13px', fontWeight: 700, color: '#f8fafc' }}>
-                  {activeSolutionTab === 'telehealth' && 'Clinic Session · Room #MED920'}
-                  {activeSolutionTab === 'banking' && 'Private Wealth · Deal #WLT482'}
-                  {activeSolutionTab === 'web3' && 'Council Quorum · MultiSig #DAO01'}
-                  {activeSolutionTab === 'inapp' && 'SaaS Video Frame · App Integration'}
-                </span>
-              </div>
-              <span style={{ fontSize: '11px', color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px', fontWeight: 700 }}>
-                100-LAYER E2EE
-              </span>
+          {/* 3. HERO ARCHITECTURE STRIP */}
+          <div className="infra-health-bar" aria-label="Architecture Overview">
+            <div className="infra-item">
+              <GlobeIcon size={16} color="#34d399" />
+              <span>Transport: <strong>Native WebRTC</strong></span>
             </div>
-
-            <div style={{ margin: '20px 0', background: 'rgba(255, 255, 255, 0.02)', borderRadius: '12px', padding: '16px', border: '1px solid rgba(255, 255, 255, 0.05)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
-                <span>Host Status:</span>
-                <span style={{ color: '#f1f5f9', fontWeight: 600 }}>Active (Verified)</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
-                <span>Network Protocol:</span>
-                <span style={{ color: '#818cf8', fontWeight: 600 }}>Direct WebRTC Mesh</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8', marginBottom: '8px' }}>
-                <span>Server Log Persistence:</span>
-                <span style={{ color: '#34d399', fontWeight: 700 }}>0 Bytes (Content-Blind Signaling)</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', color: '#94a3b8' }}>
-                <span>Signaling Region:</span>
-                <span style={{ color: '#38bdf8', fontWeight: 600 }}>us-east (16ms RTT)</span>
-              </div>
+            <div className="infra-item">
+              <ShieldCheckIcon size={16} color="#818cf8" />
+              <span>Encryption: <strong>Hybrid Post-Quantum</strong></span>
             </div>
-
-            <div style={{ padding: '12px 16px', background: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.25)', borderRadius: '10px', fontSize: '12px', color: '#c7d2fe', lineHeight: '1.5', display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
-              <LockIcon size={16} color="#818cf8" style={{ flexShrink: 0, marginTop: 2 }} />
-              <div><strong>Cryptographic Guarantee:</strong> Every bit transmitted in this session is diffused through 100 mathematical transform layers. Not even Muvlk network operators can intercept or decrypt this session.</div>
+            <div className="infra-item">
+              <LockIcon size={15} color="#38bdf8" />
+              <span>Messaging: <strong>End-to-End Encrypted</strong></span>
+            </div>
+            <div className="infra-item">
+              <span className="status-dot-green" />
+              <span>Signaling: <strong>Content-Blind</strong></span>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Security Section */}
-      {/* Security Section — 100-Layer Enterprise Architecture */}
-      <section id="security" className="security-section">
-        <div className="security-container">
-          <div className="security-visual">
-            <div className="shield-blob"></div>
-            <div className="shield-icon-container">
-              <ShieldCheckIcon size={64} style={{ color: '#34d399' }} />
-            </div>
-          </div>
-          <div className="security-content">
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', padding: '4px 12px', color: '#34d399', fontSize: '12px', fontWeight: 700, marginBottom: '16px' }}>
-              <ShieldCheckIcon size={14} /> 100-Layer Cryptographic Engine
-            </div>
-            <h2 className="section-title" style={{ fontSize: '2.1rem', marginBottom: '20px', textAlign: 'left' }}>
-              100-Layer Cascaded Defense
-            </h2>
-            <p className="section-subtitle" style={{ margin: '0', textAlign: 'left', marginBottom: '28px', lineHeight: '1.7' }}>
-              We believe privacy is an absolute human right. Muvlk connects peers directly through a 100-layer cascaded cryptographic defense pipeline. Packets undergo multi-stage diffusion rounds and authenticated integrity seals—with zero server persistence.
+        {/* 4. CORE FEATURES */}
+        <section id="features" className="landing-section features-section" aria-labelledby="features-heading">
+          <div className="section-header">
+            <h2 id="features-heading" className="section-title">Everything You Need to Communicate Securely</h2>
+            <p className="section-subtitle">
+              Private real-time communication without routing your conversation history through a traditional messaging cloud.
             </p>
-            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '14px', color: 'var(--text-primary)' }}>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px' }}>
-                <ShieldCheckIcon size={18} color="#34d399" />
-                <span><strong>100-Layer Cascaded Defense:</strong> Multi-stage cryptographic diffusion &amp; session key derivation.</span>
-              </li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px' }}>
-                <LockIcon size={18} color="#34d399" />
-                <span><strong>Host Room Lockdown:</strong> Instant one-click lockdown seals rooms against unauthorized entries.</span>
-              </li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px' }}>
-                <FlameIcon size={18} color="#f59e0b" />
-                <span><strong>Ephemeral Burn Timers:</strong> Self-destructing messages (30s, 1m, 5m, 1h) auto-scrub from memory.</span>
-              </li>
-              <li style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '14px' }}>
-                <LockIcon size={18} color="#34d399" />
-                <span><strong>Ephemeral Memory Sanitizer:</strong> No database storage, no message logs, auto-sanitized client memory.</span>
-              </li>
-            </ul>
+          </div>
+          <div className="features-grid">
+            {/* 1. Secure Messaging */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
+                <LockIcon size={26} />
+              </div>
+              <h3>End-to-End Encrypted Messaging</h3>
+              <p>Exchange real-time text and application data through authenticated encrypted peer sessions.</p>
+            </div>
+
+            {/* 2. Audio Calls */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
+                <PhoneIcon size={26} />
+              </div>
+              <h3>Encrypted Audio Calls</h3>
+              <p>Make private browser-to-browser voice calls using WebRTC with encrypted media transport and fail-closed application security controls.</p>
+            </div>
+
+            {/* 3. Video Calls */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
+                <VideoIcon size={26} />
+              </div>
+              <h3>Encrypted Video Calls</h3>
+              <p>Start browser-based video conversations without uploading recordings or conversation history to MUVLK.</p>
+            </div>
+
+            {/* 4. Screen Sharing */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
+                <ScreenShareIcon size={26} />
+              </div>
+              <h3>Screen Sharing</h3>
+              <p>Share your screen, application window or browser tab during supported calls, subject to browser permissions and platform capabilities.</p>
+            </div>
+
+            {/* 5. Peer-to-Peer File Transfer */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
+                <ClipIcon size={26} />
+              </div>
+              <h3>Peer-to-Peer File Transfer</h3>
+              <p>Send documents, images and other files over encrypted WebRTC DataChannels. Large transfers are chunked and remain subject to browser, device and network limits.</p>
+            </div>
+
+            {/* 6. Secure Rooms */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
+                <UsersIcon size={26} />
+              </div>
+              <h3>Secure Rooms</h3>
+              <p>Create temporary room codes, distribute secure invitation links and manage room participation from the browser.</p>
+            </div>
+
+            {/* 7. Resilient Connections */}
+            <div className="feature-card">
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399' }}>
+                <CheckCircleIcon size={26} />
+              </div>
+              <h3>Resilient Connections</h3>
+              <p>MUVLK separates signaling state from established peer communication so supported sessions can continue even when rendezvous infrastructure is no longer required.</p>
+            </div>
+          </div>
+        </section>
+
+        {/* 5. HOW MUVLK WORKS */}
+        <section id="how-it-works" className="landing-section" style={{ padding: '80px 6%', background: 'rgba(10, 14, 26, 0.6)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">How MUVLK Connects Two People</h2>
+            <p className="section-subtitle" style={{ maxWidth: '720px' }}>
+              MUVLK uses signaling infrastructure to help two browsers discover each other and negotiate a WebRTC connection.
+              Once connected, application content is protected end-to-end between the participating peers.
+            </p>
+          </div>
+
+          <div className="flow-diagram-container" aria-label="Connection Flow Diagram">
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 1</span>
+              <div className="flow-step-title">You</div>
+              <div className="flow-step-sub">Browser Client</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 2</span>
+              <div className="flow-step-title">Signaling</div>
+              <div className="flow-step-sub">Encrypted rendezvous</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 3</span>
+              <div className="flow-step-title">Peer Discovery</div>
+              <div className="flow-step-sub">ICE negotiation</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 4</span>
+              <div className="flow-step-title">WebRTC Connection</div>
+              <div className="flow-step-sub">Direct or relayed</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 5</span>
+              <div className="flow-step-title">Encrypted Session</div>
+              <div className="flow-step-sub">Post-quantum keys</div>
+            </div>
+            <div className="flow-arrow">→</div>
+            <div className="flow-step-card">
+              <span className="flow-step-num">Step 6</span>
+              <div className="flow-step-title">Participant</div>
+              <div className="flow-step-sub">Connected peer</div>
+            </div>
+          </div>
+        </section>
+
+        {/* 6. CONNECTION MODES */}
+        <section id="connection-modes" className="landing-section">
+          <div className="section-header">
+            <h2 className="section-title">Choose How You Connect</h2>
+            <p className="section-subtitle">
+              Select the network routing profile that matches your privacy requirements and environmental conditions.
+            </p>
+          </div>
+
+          <div className="conn-modes-grid">
+            <div className="conn-mode-card">
+              <span className="conn-mode-badge">STANDARD</span>
+              <div className="conn-mode-title">DIRECT</div>
+              <div className="conn-mode-desc">
+                Attempts a direct WebRTC connection between peers. Direct connectivity can expose each participant&apos;s network address to the other participant as part of normal WebRTC networking.
+              </div>
+              <div className="conn-mode-note">
+                Optimized for low-latency media when network address disclosure between peers is acceptable.
+              </div>
+            </div>
+
+            <div className="conn-mode-card">
+              <span className="conn-mode-badge fail-closed">FAILS CLOSED</span>
+              <div className="conn-mode-title">RELAY_ONLY</div>
+              <div className="conn-mode-desc">
+                Forces compatible WebRTC traffic through an authorized TURN relay. This can prevent peers from learning each other&apos;s direct network address, although the TURN operator still observes network metadata required to relay the connection.
+              </div>
+              <div className="conn-mode-note" style={{ borderLeftColor: '#ef4444' }}>
+                RELAY_ONLY fails closed. It must never silently downgrade to DIRECT.
+              </div>
+            </div>
+
+            <div className="conn-mode-card">
+              <span className="conn-mode-badge">OUT-OF-BAND</span>
+              <div className="conn-mode-title">MANUAL</div>
+              <div className="conn-mode-desc">
+                Supports compatible out-of-band connection establishment without the normal signaling workflow.
+              </div>
+              <div className="conn-mode-note">
+                Enables manual exchange of connection parameters when external signaling services are unavailable or bypassed.
+              </div>
+            </div>
+
+            <div className="conn-mode-card">
+              <span className="conn-mode-badge">LOCAL NETWORK</span>
+              <div className="conn-mode-title">LAN_ONLY</div>
+              <div className="conn-mode-desc">
+                Designed for compatible local-network peer connectivity without routing media over public networks.
+              </div>
+              <div className="conn-mode-note">
+                Requires compatible local network topology; does not promise universal network compatibility.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 7. SECURITY ARCHITECTURE */}
+        <section id="security" className="landing-section" style={{ background: 'rgba(6, 8, 18, 0.7)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">Security Built Into the Protocol</h2>
+            <p className="section-subtitle" style={{ maxWidth: '780px' }}>
+              MUVLK combines modern classical cryptography with post-quantum key establishment and authenticated session protocols. Security mechanisms run client-side and are designed so conversation content does not need to be decrypted by MUVLK infrastructure.
+            </p>
+          </div>
+
+          <div className="sec-cards-grid">
+            <div className="sec-card">
+              <div className="sec-card-icon"><ShieldCheckIcon size={24} /></div>
+              <div className="sec-card-title">Hybrid Post-Quantum Key Establishment</div>
+              <div className="sec-card-desc">
+                MUVLK combines established elliptic-curve cryptography with ML-KEM-based post-quantum key establishment (supporting ML-KEM-768 and ML-KEM-1024 parameters).
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon"><RefreshIcon size={24} /></div>
+              <div className="sec-card-title">Continuous Session Ratcheting</div>
+              <div className="sec-card-desc">
+                Session keys evolve throughout a conversation instead of relying indefinitely on one static message key.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon"><LockIcon size={24} /></div>
+              <div className="sec-card-title">Authenticated Encryption</div>
+              <div className="sec-card-desc">
+                Protected application objects use authenticated encryption so unauthorized modification is detected instead of silently accepted.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon"><UsersIcon size={24} /></div>
+              <div className="sec-card-title">Cryptographic Identity</div>
+              <div className="sec-card-desc">
+                MUVLK supports persistent client-side identity and authenticated first-contact verification mechanisms.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon"><CheckCircleIcon size={24} /></div>
+              <div className="sec-card-title">Replay Protection</div>
+              <div className="sec-card-desc">
+                Protocol counters, session binding and state validation are used to reject duplicate or invalid protocol traffic.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 8. EXTREME100 OPTIONAL MODE */}
+        <section className="landing-section">
+          <div className="extreme100-container">
+            <span className="extreme100-badge">OPTIONAL</span>
+            <h2 className="extreme100-title">Optional Extreme100 Defense-in-Depth</h2>
+            <p className="extreme100-body">
+              For users who explicitly enable it, MUVLK includes a defense-in-depth mode that applies 100 authenticated-encryption passes using domain-separated per-layer keys.
+            </p>
+
+            <div className="extreme100-formula">
+              <div className="formula-pill" style={{ color: '#c084fc', borderColor: 'rgba(168, 85, 247, 0.4)' }}>
+                50 × XChaCha20-Poly1305
+              </div>
+              <span style={{ color: '#94a3b8', fontWeight: 800 }}>+</span>
+              <div className="formula-pill" style={{ color: '#38bdf8', borderColor: 'rgba(56, 189, 248, 0.4)' }}>
+                50 × AES-256-GCM
+              </div>
+            </div>
+
+            <div className="extreme100-disclaimer">
+              <strong>Important Scope &amp; Boundaries:</strong> Extreme100 is an additional defense-in-depth mechanism. It is NOT claimed to provide &ldquo;100× security&rdquo; and does not replace the security properties of the underlying authenticated protocol.
+            </div>
 
             <button
               onClick={() => setShowAll100Layers(prev => !prev)}
               style={{
-                marginTop: '24px',
-                background: 'rgba(99, 102, 241, 0.15)',
-                border: '1px solid rgba(99, 102, 241, 0.35)',
-                color: '#a5b4fc',
-                padding: '10px 20px',
+                marginTop: '22px',
+                background: 'rgba(168, 85, 247, 0.15)',
+                border: '1px solid rgba(168, 85, 247, 0.35)',
+                color: '#d8b4fe',
+                padding: '9px 18px',
                 borderRadius: '10px',
                 fontSize: '13px',
                 fontWeight: 700,
@@ -734,11 +580,10 @@ function HomeContent() {
                 display: 'inline-flex',
                 alignItems: 'center',
                 gap: '8px',
-                transition: 'all 150ms ease',
               }}
             >
               <ShieldCheckIcon size={16} />
-              <span>{showAll100Layers ? 'Hide 100-Layer Architecture ▲' : 'Inspect All 100 Cryptographic Layers ▼'}</span>
+              <span>{showAll100Layers ? 'Hide Layer Inspection ▲' : 'Inspect 100 Cryptographic Layers ▼'}</span>
             </button>
 
             {showAll100Layers && (
@@ -746,14 +591,13 @@ function HomeContent() {
                 marginTop: '20px',
                 background: '#070712',
                 border: '1px solid rgba(255, 255, 255, 0.1)',
-                borderRadius: '16px',
+                borderRadius: '14px',
                 padding: '16px',
-                maxHeight: '340px',
+                maxHeight: '320px',
                 overflowY: 'auto',
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
                 gap: '8px',
-                animation: 'fadeIn 200ms ease',
               }}>
                 {SECURITY_LAYERS_100.map((layer) => (
                   <div
@@ -771,7 +615,7 @@ function HomeContent() {
                   >
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '11px', fontWeight: 800, color: '#818cf8' }}>
-                        Layer #{layer.id} · <span style={{ color: '#94a3b8', fontWeight: 500 }}>{layer.type}</span>
+                        Pass #{layer.id} · <span style={{ color: '#94a3b8', fontWeight: 500 }}>{layer.type}</span>
                       </div>
                       <div style={{ fontSize: '12px', fontWeight: 600, color: '#f1f5f9' }} className="truncate">
                         {layer.name}
@@ -785,601 +629,500 @@ function HomeContent() {
               </div>
             )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Universal Drop-in SDK & Custom Web Component */}
-      <section id="sdk" className="sdk-section">
-        <div className="section-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            <CodeIcon size={14} /> Universal Web Component SDK
-          </div>
-          <h2 className="section-title">Embed Post-Quantum Video Rooms in 2 Lines of Code</h2>
-          <p className="section-subtitle">
-            No complex NPM dependencies, no Webpack bundler polyfills. Drop our standard HTML5 custom element <code>&lt;muvlk-room&gt;</code> into any React, Next.js, Vue, or static web app.
-          </p>
-        </div>
-
-        <div className="sdk-grid">
-          <div>
-            <h3 style={{ fontSize: '22px', fontWeight: 800, color: '#f8fafc', marginBottom: '16px' }}>
-              Why Developers &amp; Platforms Choose Muvlk SDK
-            </h3>
-            <p style={{ color: '#cbd5e1', fontSize: '14.5px', lineHeight: '1.7', marginBottom: '24px' }}>
-              Unlike Daily.co, Twilio, or Agora which require gigabytes of client libraries and expensive per-minute pricing, Muvlk runs peer-to-peer over direct WebRTC with minimal operational overhead.
+        {/* 9. PRIVACY & METADATA */}
+        <section id="privacy" className="landing-section" style={{ background: 'rgba(10, 14, 26, 0.6)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">Privacy Without Pretending Metadata Does Not Exist</h2>
+            <p className="section-subtitle" style={{ maxWidth: '800px' }}>
+              MUVLK does not claim that network communication creates zero metadata. Signaling infrastructure, TURN relays, internet providers and network observers may see connection metadata such as IP addresses, timing and traffic volume. What MUVLK is designed not to provide them is your plaintext conversation content or session keys.
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                <CheckCircleIcon size={18} color="#34d399" style={{ flexShrink: 0, marginTop: 3 }} />
-                <div style={{ fontSize: '13.5px', color: '#e2e8f0' }}>
-                  <strong>Native Web Component Standard:</strong> Supported in 100% of modern evergreen browsers via <code>customElements.define</code>.
-                </div>
+          </div>
+
+          <div className="sec-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+            <div className="sec-card">
+              <div className="sec-card-icon" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8', borderColor: 'rgba(99, 102, 241, 0.25)' }}>
+                <LockIcon size={24} />
               </div>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                <CheckCircleIcon size={18} color="#34d399" style={{ flexShrink: 0, marginTop: 3 }} />
-                <div style={{ fontSize: '13.5px', color: '#e2e8f0' }}>
-                  <strong>Bi-Directional postMessage Bridge:</strong> Listen to <code>muvlk:peer-joined</code>, <code>muvlk:call-ended</code>, or programmatic mute/hangup from your parent app.
-                </div>
+              <div className="sec-card-title">No Cloud Conversation History</div>
+              <div className="sec-card-desc">
+                MUVLK does not maintain a centralized message-history service for normal peer conversations.
               </div>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                <CheckCircleIcon size={18} color="#34d399" style={{ flexShrink: 0, marginTop: 3 }} />
-                <div style={{ fontSize: '13.5px', color: '#e2e8f0' }}>
-                  <strong>Zero Server Relays or Egress Fees:</strong> Pure P2P transport means you never pay per-gigabyte bandwidth penalties.
-                </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8', borderColor: 'rgba(99, 102, 241, 0.25)' }}>
+                <UsersIcon size={24} />
+              </div>
+              <div className="sec-card-title">No Account Required for Core Rooms</div>
+              <div className="sec-card-desc">
+                Core room communication does not require a traditional messaging account or identity tracking.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8', borderColor: 'rgba(99, 102, 241, 0.25)' }}>
+                <GlobeIcon size={24} />
+              </div>
+              <div className="sec-card-title">Content-Blind Signaling</div>
+              <div className="sec-card-desc">
+                Signaling infrastructure handles connection establishment without needing the plaintext contents of the conversation.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-icon" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8', borderColor: 'rgba(99, 102, 241, 0.25)' }}>
+                <CheckCircleIcon size={24} />
+              </div>
+              <div className="sec-card-title">Temporary Peer Sessions</div>
+              <div className="sec-card-desc">
+                Rooms and peer state are designed around active communication rather than a permanent cloud conversation archive.
               </div>
             </div>
           </div>
+        </section>
 
-          <div className="code-terminal-box">
-            <div className="code-terminal-header">
-              <div className="code-terminal-dots">
-                <span style={{ background: '#ef4444' }} />
-                <span style={{ background: '#f59e0b' }} />
-                <span style={{ background: '#10b981' }} />
-              </div>
-              <span style={{ fontSize: '12px', color: '#94a3b8', fontFamily: 'monospace' }}>index.html / App.jsx</span>
-              <span style={{ fontSize: '11px', color: '#34d399', fontWeight: 700, background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '4px' }}>
-                SDK v2.4 (FIPS-203)
-              </span>
+        {/* 10. INFRASTRUCTURE / TURN */}
+        <section id="infrastructure" className="landing-section">
+          <div className="section-header">
+            <h2 className="section-title">Direct When Possible. Relayed When Necessary.</h2>
+            <p className="section-subtitle" style={{ maxWidth: '780px' }}>
+              WebRTC can connect peers directly when network conditions permit. When NAT or firewall conditions require a relay, MUVLK can use self-hosted TURN infrastructure.
+            </p>
+          </div>
+
+          <div style={{ maxWidth: '900px', margin: '0 auto', background: 'rgba(18, 18, 30, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '18px', padding: '28px 24px', lineHeight: '1.7', color: '#cbd5e1', fontSize: '14.5px' }}>
+            <p style={{ margin: '0 0 16px 0' }}>
+              RELAY_ONLY mode can deliberately require the relay path when hiding the peer&apos;s direct network address from the counterparty is more important than direct routing.
+            </p>
+            <div style={{ padding: '12px 16px', background: 'rgba(255, 255, 255, 0.03)', borderLeft: '3px solid #818cf8', borderRadius: '0 8px 8px 0', fontSize: '13px', color: '#94a3b8' }}>
+              <strong>Notice:</strong> TURN relays process encrypted network traffic and necessarily observe network connection metadata required to route packets.
             </div>
-            <pre className="code-terminal-pre">
-              <code style={{ color: '#94a3b8' }}>{`<!-- 1. Load Universal Drop-in SDK -->`}</code>{'\n'}
-              <code style={{ color: '#f472b6' }}>&lt;script </code>
-              <code style={{ color: '#38bdf8' }}>src</code>
-              <code style={{ color: '#fff' }}>=</code>
-              <code style={{ color: '#34d399' }}>&quot;https://muvlk.vercel.app/sdk.js&quot;</code>
-              <code style={{ color: '#f472b6' }}> async&gt;&lt;/script&gt;</code>{'\n\n'}
-              <code style={{ color: '#94a3b8' }}>{`<!-- 2. Embed Enterprise Video Room Anywhere -->`}</code>{'\n'}
-              <code style={{ color: '#f472b6' }}>&lt;muvlk-room</code>{'\n'}
-              <code style={{ color: '#38bdf8' }}>  room</code>
-              <code style={{ color: '#fff' }}>=</code>
-              <code style={{ color: '#34d399' }}>&quot;enterprise-boardroom-402&quot;</code>{'\n'}
-              <code style={{ color: '#38bdf8' }}>  theme</code>
-              <code style={{ color: '#fff' }}>=</code>
-              <code style={{ color: '#34d399' }}>&quot;dark&quot;</code>{'\n'}
-              <code style={{ color: '#38bdf8' }}>  width</code>
-              <code style={{ color: '#fff' }}>=</code>
-              <code style={{ color: '#34d399' }}>&quot;100%&quot;</code>{'\n'}
-              <code style={{ color: '#38bdf8' }}>  height</code>
-              <code style={{ color: '#fff' }}>=</code>
-              <code style={{ color: '#34d399' }}>&quot;640px&quot;</code>{'\n'}
-              <code style={{ color: '#f472b6' }}>&gt;&lt;/muvlk-room&gt;</code>
-            </pre>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Architectural Superiority Matrix (Real Technical Benchmarks) */}
-      <section id="comparison" className="comparison-section">
-        <div className="section-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            <BuildingIcon size={14} /> Competitive Architectural Analysis
+        {/* 11. WHAT MUVLK DOES NOT STORE */}
+        <section className="landing-section" style={{ background: 'rgba(8, 10, 20, 0.65)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">What MUVLK Is Designed Not to Store</h2>
+            <p className="section-subtitle">
+              Architectural minimization prevents the accumulation of persistent centralized sensitive assets.
+            </p>
           </div>
-          <h2 className="section-title">Why Muvlk Outperforms Legacy Giants</h2>
-          <p className="section-subtitle">
-            An uncompromising, side-by-side technical comparison between Muvlk and mainstream platforms. See why government agencies, health networks, and crypto treasuries migrate to Muvlk.
-          </p>
-        </div>
 
-        <div className="table-responsive-wrapper">
-          <table className="comparison-table">
-            <thead>
-              <tr>
-                <th style={{ width: '24%' }}>Architectural Benchmark</th>
-                <th className="highlight-col" style={{ width: '22%', color: '#818cf8', fontWeight: 800 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <MuvlkLogo size={16} />
-                    <span>Muvlk (Post-Quantum)</span>
-                  </div>
-                </th>
-                <th style={{ width: '13%' }}>WhatsApp (Meta)</th>
-                <th style={{ width: '13%' }}>Signal</th>
-                <th style={{ width: '14%' }}>Telegram</th>
-                <th style={{ width: '14%' }}>Zoom / LiveKit</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td><strong>Cryptographic Paradigm</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ ML-KEM-768 + 100-Layer Lattice</span>
-                </td>
-                <td><span className="comp-badge-warn">Curve25519 (Classical)</span></td>
-                <td><span className="comp-badge-warn">PQXDH (Experimental)</span></td>
-                <td><span className="comp-badge-lose">✗ MTProto (Proprietary)</span></td>
-                <td><span className="comp-badge-warn">Standard TLS / SRTP</span></td>
-              </tr>
-              <tr>
-                <td><strong>Metadata &amp; IP Logging</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ No Stored Logs · Content-Blind</span>
-                </td>
-                <td><span className="comp-badge-lose">✗ Logs IPs, Timestamps, Contacts</span></td>
-                <td><span className="comp-badge-win">✓ Sealed Sender</span></td>
-                <td><span className="comp-badge-lose">✗ Central Cloud Server Logs</span></td>
-                <td><span className="comp-badge-lose">✗ Logs Telemetry &amp; Participants</span></td>
-              </tr>
-              <tr>
-                <td><strong>Media Storage on Server</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ 0 Bytes (Pure Direct P2P)</span>
-                </td>
-                <td><span className="comp-badge-win">✓ Ephemeral Relay Only</span></td>
-                <td><span className="comp-badge-win">✓ Ephemeral Relay Only</span></td>
-                <td><span className="comp-badge-lose">✗ Permanent Central Cloud</span></td>
-                <td><span className="comp-badge-lose">✗ Cloud Recordings Stored</span></td>
-              </tr>
-              <tr>
-                <td><strong>Anti-Cold-Boot RAM Wipe</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ 3-Pass DoD Memory Sanitizer</span>
-                </td>
-                <td><span className="comp-badge-lose">✗ OS Heap Cache</span></td>
-                <td><span className="comp-badge-warn">Partial Native Wiping</span></td>
-                <td><span className="comp-badge-lose">✗ OS Heap Cache</span></td>
-                <td><span className="comp-badge-lose">✗ OS Heap Cache</span></td>
-              </tr>
-              <tr>
-                <td><strong>Identity / KYC Obligation</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ No Phone or Email Required</span>
-                </td>
-                <td><span className="comp-badge-lose">✗ Mandatory Phone Number</span></td>
-                <td><span className="comp-badge-lose">✗ Mandatory Phone Number</span></td>
-                <td><span className="comp-badge-lose">✗ Mandatory Phone Number</span></td>
-                <td><span className="comp-badge-lose">✗ Mandatory Corporate Email</span></td>
-              </tr>
-              <tr>
-                <td><strong>Developer Drop-In SDK</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ 2-Line HTML &lt;muvlk-room&gt;</span>
-                </td>
-                <td><span className="comp-badge-lose">✗ Proprietary Closed App</span></td>
-                <td><span className="comp-badge-lose">✗ Proprietary Closed App</span></td>
-                <td><span className="comp-badge-warn">Bot API (Text Only)</span></td>
-                <td><span className="comp-badge-warn">Heavy SDK ($$$/min)</span></td>
-              </tr>
-              <tr>
-                <td><strong>Quantum Computer Immunity</strong></td>
-                <td className="highlight-col">
-                  <span className="comp-badge-win">✓ NIST FIPS 203 Certified</span>
-                </td>
-                <td><span className="comp-badge-lose">✗ Vulnerable to Shor&apos;s Algorithm</span></td>
-                <td><span className="comp-badge-warn">Hybrid In-Progress</span></td>
-                <td><span className="comp-badge-lose">✗ Vulnerable</span></td>
-                <td><span className="comp-badge-lose">✗ Vulnerable</span></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div className="nostore-grid">
+            <div className="nostore-card">
+              <div className="nostore-icon">✕</div>
+              <h4>Cloud Message History</h4>
+              <p>No message-retention database for normal peer conversations.</p>
+            </div>
 
-      {/* Enterprise Trust & Compliance Matrix */}
-      <section id="compliance" className="landing-section" style={{ padding: '70px 6%', background: 'rgba(15, 23, 42, 0.4)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
-        <div className="section-header" style={{ marginBottom: '40px' }}>
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#34d399', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            <ShieldCheckIcon size={14} /> Trust &amp; Compliance (Self-Assessed)
+            <div className="nostore-card">
+              <div className="nostore-icon">✕</div>
+              <h4>Call Recordings</h4>
+              <p>No media server recordings or audio/video session captures.</p>
+            </div>
+
+            <div className="nostore-card">
+              <div className="nostore-icon">✕</div>
+              <h4>Conversation Archives</h4>
+              <p>No uploaded conversation transcripts or server-side logs.</p>
+            </div>
+
+            <div className="nostore-card">
+              <div className="nostore-icon">✕</div>
+              <h4>Private Identity Keys</h4>
+              <p>Identity keys remain client-side and are never held by signaling.</p>
+            </div>
+
+            <div className="nostore-card">
+              <div className="nostore-icon">✕</div>
+              <h4>Session Encryption Keys</h4>
+              <p>Session encryption keys are negotiated peer-to-peer and never sent to servers.</p>
+            </div>
           </div>
-          <h2 className="section-title">Engineered for Rigorous Security &amp; Compliance Review</h2>
-          <p className="section-subtitle">
-            Muvlk is built for enterprise legal, compliance, and information-security review: content is end-to-end encrypted, no messages are stored, and each item below is a self-assessment pending independent audit.
-          </p>
-        </div>
 
-        <div className="compliance-grid">
-          {[
-            {
-              title: 'SOC 2 Type II Readiness',
-              category: 'Trust Services Criteria',
-              desc: 'Architecture aligned to the Trust Services Criteria with no centralized customer-data retention. Not yet independently audited.',
-              color: '#34d399',
-              badge: 'SELF-ASSESSED',
-            },
-            {
-              title: 'HIPAA Security Rule',
-              category: '45 CFR § 164.312',
-              desc: 'Supports HIPAA technical safeguards for telemedicine: no ePHI is transmitted through or stored on servers. Compliance remains the responsibility of the deploying covered entity.',
-              color: '#38bdf8',
-              badge: 'SELF-ASSESSED',
-            },
-            {
-              title: 'GDPR Articles 25 & 32',
-              category: 'Data Protection by Design',
-              desc: 'Strong data minimization by design and instant client-memory disposal. Data Processing Agreement available on request.',
-              color: '#a78bfa',
-              badge: 'SELF-ASSESSED',
-            },
-            {
-              title: 'Post-Quantum Hybrid Core',
-              category: '100-Layer Cryptography',
-              desc: 'Hybrid post-quantum lattice resistance cascaded with AES-256-GCM and RAM memory sanitization.',
-              color: '#f59e0b',
-              badge: 'ENFORCED',
-            },
-          ].map((item, idx) => (
-            <div
-              key={idx}
-              style={{
-                background: 'rgba(15, 23, 42, 0.7)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                borderRadius: '16px',
-                padding: '24px 20px',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-              }}
-            >
+          <div style={{ maxWidth: '800px', margin: '24px auto 0', textAlign: 'center', fontSize: '12.5px', color: '#94a3b8' }}>
+            Encrypted backups, if created by the user, are a separate client-controlled feature.
+          </div>
+        </section>
+
+        {/* 12. DEVELOPER PLATFORM PREVIEW */}
+        <section id="developers" className="landing-section">
+          <div className="section-header">
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12px', fontWeight: 700, marginBottom: '14px' }}>
+              Developer Platform — In Development
+            </div>
+            <h2 className="section-title">Built for Developers, Too</h2>
+            <p className="section-subtitle" style={{ maxWidth: '780px' }}>
+              MUVLK&apos;s networking architecture is being designed so the same WebRTC, signaling and secure-session components used by the first-party application can later be exposed through developer APIs and SDKs. Developer platform access is currently under development.
+            </p>
+          </div>
+
+          <div className="dev-preview-grid">
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Managed Signaling</div>
+              <div className="dev-preview-desc">Content-blind rendezvous infrastructure for browser peer discovery.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Temporary TURN Credentials</div>
+              <div className="dev-preview-desc">On-demand ephemeral relay authorization for NAT/firewall traversal.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">WebRTC Connection SDK</div>
+              <div className="dev-preview-desc">Client state machine managing peer connections and reconnection lifecycle.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Secure Peer Sessions</div>
+              <div className="dev-preview-desc">Client-side hybrid post-quantum key negotiation and session ratcheting.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Messaging</div>
+              <div className="dev-preview-desc">Authenticated peer-to-peer data transport over WebRTC DataChannels.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Files</div>
+              <div className="dev-preview-desc">Chunked, verified binary transfer routines for peer-to-peer workflows.</div>
+            </div>
+
+            <div className="dev-preview-card">
+              <span className="dev-preview-tag">Preview</span>
+              <div className="dev-preview-title">Audio / Video Calls</div>
+              <div className="dev-preview-desc">Browser media stream orchestration with fail-closed security controls.</div>
+            </div>
+          </div>
+        </section>
+
+        {/* 13. USE CASES */}
+        <section id="use-cases" className="landing-section" style={{ background: 'rgba(10, 14, 26, 0.6)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">Designed for Privacy-Sensitive Communication</h2>
+            <p className="section-subtitle">
+              Tailored for environments where minimizing centralized conversation storage is essential.
+            </p>
+          </div>
+
+          <div className="sec-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+            <div className="sec-card">
+              <div className="sec-card-title">Security Teams</div>
+              <div className="sec-card-desc">
+                Private collaboration where minimizing centralized conversation storage is important.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">Technical Teams</div>
+              <div className="sec-card-desc">
+                Peer-to-peer messaging, file exchange and calls for developers and security researchers.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">Private Consultations</div>
+              <div className="sec-card-desc">
+                Browser-based encrypted sessions where users prefer not to maintain a cloud conversation history.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">Research &amp; Education</div>
+              <div className="sec-card-desc">
+                Explore modern WebRTC, post-quantum cryptography and secure-session architecture through a working platform.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 14. DIFFERENT BY ARCHITECTURE */}
+        <section className="landing-section">
+          <div className="section-header">
+            <h2 className="section-title">Different by Architecture</h2>
+            <p className="section-subtitle">
+              MUVLK is distinguished by fundamental technical decisions rather than marketing claims.
+            </p>
+          </div>
+
+          <div className="sec-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))' }}>
+            <div className="sec-card">
+              <div className="sec-card-title">Browser-First</div>
+              <div className="sec-card-desc">
+                No mandatory native application for core web communication.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">Peer-Oriented</div>
+              <div className="sec-card-desc">
+                WebRTC connects participants directly when network conditions permit.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">No Cloud Conversation History</div>
+              <div className="sec-card-desc">
+                MUVLK does not provide permanent server-side chat history for normal peer sessions.
+              </div>
+            </div>
+
+            <div className="sec-card">
+              <div className="sec-card-title">Hybrid Post-Quantum Security</div>
+              <div className="sec-card-desc">
+                The protocol combines classical and post-quantum cryptographic mechanisms.
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 15. SECURITY REVIEW STATUS */}
+        <section id="status" className="landing-section" style={{ background: 'rgba(8, 10, 20, 0.65)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">Security Review Status</h2>
+            <p className="section-subtitle" style={{ maxWidth: '800px' }}>
+              MUVLK has undergone extensive internal automated testing covering cryptographic protocol behavior, transport handling, malformed-input rejection, browser execution and security configuration. Internal testing is not the same as an independent security audit. An independent third-party security review remains pending.
+            </p>
+          </div>
+
+          <div className="review-status-grid">
+            <div className="review-status-card">
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-                  <span style={{ fontSize: '11px', fontWeight: 800, color: item.color, background: `${item.color}1a`, padding: '2px 8px', borderRadius: '4px' }}>
-                    {item.badge}
-                  </span>
-                  <ShieldCheckIcon size={18} color={item.color} />
-                </div>
-                <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: '0 0 6px 0' }}>{item.title}</h3>
-                <div style={{ fontSize: '12px', color: '#94a3b8', marginBottom: '10px' }}>{item.category}</div>
-                <p style={{ fontSize: '12.5px', color: '#cbd5e1', lineHeight: '1.6', margin: 0 }}>
-                  {item.desc}
+                <span className="review-badge completed">Completed</span>
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '12px 0 6px 0' }}>
+                  Internal Security Testing
+                </h4>
+                <p style={{ fontSize: '12.5px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
+                  Automated test suites covering cryptographic vectors and error boundaries.
                 </p>
               </div>
+              <div style={{ fontSize: '11px', color: '#34d399', fontWeight: 600 }}>✓ Verified internally</div>
+            </div>
 
-              <div style={{ marginTop: '16px', paddingTop: '12px', borderTop: '1px solid rgba(255, 255, 255, 0.05)', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: item.color, fontWeight: 600 }}>
-                <span>✓ Verified Architecture</span>
+            <div className="review-status-card">
+              <div>
+                <span className="review-badge completed">Completed</span>
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '12px 0 6px 0' }}>
+                  Browser &amp; WebRTC Testing
+                </h4>
+                <p style={{ fontSize: '12.5px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
+                  Client session handling, DataChannel transfer, and media lifecycle verification.
+                </p>
               </div>
+              <div style={{ fontSize: '11px', color: '#34d399', fontWeight: 600 }}>✓ Verified internally</div>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* Interactive FAQ Section */}
-      <section id="faq" className="faq-section">
-        <div className="section-header">
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12.5px', fontWeight: 700, marginBottom: '14px' }}>
-            Got Questions?
+            <div className="review-status-card">
+              <div>
+                <span className="review-badge completed">Completed</span>
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '12px 0 6px 0' }}>
+                  Supply-Chain Review
+                </h4>
+                <p style={{ fontSize: '12.5px', color: '#94a3b8', lineHeight: '1.5', margin: 0 }}>
+                  Verified local baseline has no known Critical or High npm-audit findings.
+                </p>
+              </div>
+              <div style={{ fontSize: '11px', color: '#34d399', fontWeight: 600 }}>✓ Clean baseline</div>
+            </div>
+
+            <div className="review-status-card pending">
+              <div>
+                <span className="review-badge pending">Pending</span>
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc', margin: '12px 0 6px 0' }}>
+                  Independent Security Audit
+                </h4>
+                <p style={{ fontSize: '12.5px', color: '#cbd5e1', lineHeight: '1.5', margin: 0 }}>
+                  State: <code>AUDIT_READY_EXTERNAL_AUDIT_PENDING</code>. External third-party engagement pending.
+                </p>
+              </div>
+              <div style={{ fontSize: '11px', color: '#fbbf24', fontWeight: 600 }}>External audit pending</div>
+            </div>
           </div>
-          <h2 className="section-title">Frequently Asked Questions</h2>
-          <p className="section-subtitle">Everything you need to know about our architecture, privacy, and API integration.</p>
-        </div>
+        </section>
 
-        <div className="faq-list">
-          {[
-            {
-              q: "How does the 100-Layer Cryptographic Defense Engine work?",
-              a: "When two peers connect, they perform a direct cryptographic handshake. Packets then cascade through 100 client-side layers: primary session keys, secondary key encapsulations, authenticated stream ciphers, 94 reversible Feistel diffusion rounds, and dynamic session-unique envelopes. All computation happens in microseconds in the browser via TypedArrays."
-            },
-            {
-              q: "Are video calls or chat messages stored on your servers?",
-              a: "No. Audio, video, files, and text streams travel directly from device to device over WebRTC data channels, and we operate no databases that store messages or call recordings. A signaling server brokers the initial connection but is content-blind — it never sees your media, messages, or keys."
-            },
-            {
-              q: "How can I embed Muvlk into my own SaaS, React, or mobile app?",
-              a: "You can generate rooms instantly with our REST API (`POST /api/v1/rooms`) and embed them in 1 line of HTML: `<iframe src='https://muvlk.vercel.app/chat/ROOM_ID?embed=true' allow='camera; microphone; display-capture'></iframe>`. You can also listen to parent `postMessage` events for room lifecycle controls."
-            },
-            {
-              q: "Does Muvlk work behind strict corporate firewalls and symmetric NATs?",
-              a: "Yes. Our enterprise network automatically routes traffic across 18 low-latency global TURN/STUN relay regions (with TLS fallback on port 443), achieving a 99.99% connection success rate even in restricted corporate or hospital networks."
-            },
-            {
-              q: "Does WhatsApp store my audio and video calls, and how does Muvlk differ?",
-              a: "WhatsApp encrypts call payloads but its central servers retain rich metadata: timestamps, call durations, caller and receiver phone numbers, and IP addresses. Muvlk requires no phone number, stores no messages, and keeps no persistent logs; it uses content-blind signaling that routes encrypted envelopes without reading their contents. We do not claim to hide all metadata — like any WebRTC system, TURN relays and ISPs can observe IP addresses and connection timing. What Muvlk guarantees is that your content stays end-to-end encrypted and is never stored."
-            },
-            {
-              q: "If an ISP or hacker intercepts all data packets and knows our 100 layers, can they decrypt the call?",
-              a: "No. Under Kerckhoffs's Principle (the foundation of modern cryptography), system security depends entirely on the secrecy of the ephemeral session key, not the obscurity of the algorithm. Every session negotiates a unique hybrid Post-Quantum ML-KEM-768 lattice key directly in volatile device RAM. Even if an attacker records every raw byte and reads our open-source math transforms, solving the underlying Module Learning with Errors (MLWE) problem without the private key is mathematically intractable even for quantum computers."
-            },
-            {
-              q: "Is Muvlk suitable for HIPAA-compliant telemedicine and legal meetings?",
-              a: "Yes. Because Muvlk operates on an end-to-end encrypted, content-blind signaling architecture with zero data retention, ephemeral burn timers, and room lockdown controls, patient and client confidentiality is protected at the client hardware level."
-            }
-          ].map((item, idx) => (
-            <div key={idx} className={`faq-item ${openFaqIndex === idx ? 'open' : ''}`}>
-              <button
-                className="faq-question"
-                onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}
-              >
-                <span>{item.q}</span>
-                <span style={{ color: openFaqIndex === idx ? '#818cf8' : '#64748b', fontSize: '20px', transition: 'transform 150ms ease', transform: openFaqIndex === idx ? 'rotate(45deg)' : 'none' }}>+</span>
+        {/* 16. STANDARDS & COMPLIANCE CONTEXT */}
+        <section className="landing-section">
+          <div className="section-header">
+            <h2 className="section-title">Designed for Security Review</h2>
+            <p className="section-subtitle" style={{ maxWidth: '780px' }}>
+              MUVLK is designed with data minimization, encryption, access controls and privacy-conscious architecture in mind. Organizations remain responsible for determining whether their deployment satisfies applicable legal, regulatory and compliance obligations.
+            </p>
+          </div>
+
+          <div className="standards-card">
+            <h3 style={{ fontSize: '17px', fontWeight: 700, color: '#f8fafc', marginBottom: '10px' }}>
+              Standards-Based Cryptography
+            </h3>
+            <p style={{ fontSize: '13.5px', color: '#cbd5e1', lineHeight: '1.65', margin: 0 }}>
+              MUVLK uses cryptographic primitives that include NIST-standardized post-quantum algorithms such as ML-KEM. Use of standardized algorithms does not mean the MUVLK JavaScript implementation is itself a FIPS 140-3 validated cryptographic module.
+            </p>
+          </div>
+        </section>
+
+        {/* 17. FAQ */}
+        <section id="faq" className="faq-section landing-section" style={{ background: 'rgba(10, 14, 26, 0.6)', borderTop: '1px solid rgba(255, 255, 255, 0.05)', borderBottom: '1px solid rgba(255, 255, 255, 0.05)' }}>
+          <div className="section-header">
+            <h2 className="section-title">Frequently Asked Questions</h2>
+            <p className="section-subtitle">Factual answers regarding MUVLK architecture, cryptography, and networking.</p>
+          </div>
+
+          <div className="faq-list">
+            {[
+              {
+                q: "Is MUVLK end-to-end encrypted?",
+                a: "Yes. MUVLK is designed so protected conversation content is encrypted between participating clients rather than decrypted by the signaling service."
+              },
+              {
+                q: "Does MUVLK store my messages?",
+                a: "MUVLK does not operate a centralized cloud message-history service for normal peer conversations."
+              },
+              {
+                q: "Does MUVLK hide all metadata?",
+                a: "No. Network communication necessarily exposes some metadata. Signaling servers, TURN relays, internet providers and network observers may observe connection metadata even when the conversation content itself remains encrypted."
+              },
+              {
+                q: "What is post-quantum protection?",
+                a: "MUVLK combines classical cryptographic mechanisms with ML-KEM-based post-quantum key establishment so session security does not rely exclusively on traditional public-key cryptography."
+              },
+              {
+                q: "What is Extreme100?",
+                a: "Extreme100 is an optional defense-in-depth mode that applies additional authenticated-encryption layers with independently derived per-layer key material. It is not claimed to provide \"100× security.\""
+              },
+              {
+                q: "Does MUVLK require servers?",
+                a: "Normal hosted operation uses signaling infrastructure to help peers establish connections, and TURN may be required for NAT traversal. These services do not need to operate as a permanent cloud conversation history."
+              },
+              {
+                q: "Does MUVLK work behind NATs and firewalls?",
+                a: "MUVLK supports ICE and TURN-based WebRTC connectivity. Actual connectivity depends on the user's browser, network configuration and firewall policy."
+              },
+              {
+                q: "Can peers see each other's IP address?",
+                a: "In DIRECT mode, peer network information may be exposed to the other participant as part of normal WebRTC connectivity. RELAY_ONLY forces compatible traffic through TURN so the counterparty does not receive the direct peer path, although the relay operator still observes required network metadata."
+              },
+              {
+                q: "Has MUVLK been independently audited?",
+                a: "Not yet. Internal security testing has been completed, while independent third-party security review remains pending."
+              }
+            ].map((item, idx) => (
+              <div key={idx} className={`faq-item ${openFaqIndex === idx ? 'open' : ''}`}>
+                <button
+                  className="faq-question"
+                  onClick={() => setOpenFaqIndex(openFaqIndex === idx ? null : idx)}
+                >
+                  <span>{item.q}</span>
+                  <span style={{ color: openFaqIndex === idx ? '#818cf8' : '#64748b', fontSize: '20px', transition: 'transform 150ms ease', transform: openFaqIndex === idx ? 'rotate(45deg)' : 'none' }}>+</span>
+                </button>
+                {openFaqIndex === idx && (
+                  <div className="faq-answer">
+                    {item.a}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* 18. ABOUT */}
+        <section id="about" className="landing-section" style={{ padding: '80px 6%' }}>
+          <div className="section-header">
+            <h2 className="section-title">About MUVLK</h2>
+          </div>
+          <div style={{ maxWidth: '800px', margin: '0 auto', color: 'var(--text-secondary)', fontSize: '15px', lineHeight: '1.8', textAlign: 'center' }}>
+            <p style={{ marginBottom: '20px' }}>
+              MUVLK is an experimental secure-communications platform built around a simple idea: private conversations should not require permanent centralized conversation storage.
+            </p>
+            <p style={{ marginBottom: '20px' }}>
+              The project combines browser-native WebRTC with authenticated hybrid post-quantum cryptography, content-blind signaling and client-side session management.
+            </p>
+            <p>
+              MUVLK is being developed as both a secure communication application and a foundation for future developer connectivity APIs.
+            </p>
+          </div>
+        </section>
+
+        {/* 19. FINAL CTA */}
+        <section className="landing-section" style={{ paddingBottom: '100px' }}>
+          <div className="final-cta-card">
+            <h2 style={{ fontSize: '2.2rem', fontWeight: 800, color: '#f8fafc', marginBottom: '16px' }}>
+              Private Communication Starts With the Participants
+            </h2>
+            <p style={{ fontSize: '1.1rem', color: '#94a3b8', maxWidth: '600px', margin: '0 auto 32px' }}>
+              Create a secure room directly from your browser.
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap' }}>
+              <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+                <VideoIcon size={20} /> Start a Secure Room
               </button>
-              {openFaqIndex === idx && (
-                <div className="faq-answer">
-                  {item.a}
-                </div>
-              )}
+              <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
+                <UsersIcon size={20} /> Join Existing Room
+              </button>
             </div>
-          ))}
-        </div>
-      </section>
+            <div style={{ marginTop: '20px', fontSize: '13px', color: '#64748b' }}>
+              No account required for core room communication.
+            </div>
+          </div>
+        </section>
+      </main>
 
-      {/* About Section */}
-      <section id="about" className="landing-section" style={{ padding: '80px 6%', background: 'var(--bg-deep)', position: 'relative', zIndex: 1 }}>
-        <div className="section-header">
-          <h2 className="section-title">About Muvlk</h2>
-          <p className="section-subtitle" style={{ maxWidth: '800px' }}>
-            Muvlk was born out of a critical need for truly private, untraceable communication in an era of mass surveillance and corporate data harvesting.
-          </p>
-        </div>
-        <div style={{ maxWidth: '800px', margin: '0 auto', color: 'var(--text-secondary)', fontSize: '1.1rem', lineHeight: '1.8', textAlign: 'center' }}>
-          <p style={{ marginBottom: '24px' }}>
-            Traditional chat applications rely on central servers that process, route, and store your messages. This creates a honeypot for attackers and single points of failure. We decided to build a platform that literally cannot read your messages—because we don&apos;t have servers to store them, and we don&apos;t hold your keys.
-          </p>
-          <p>
-            By leveraging advanced WebRTC direct peer-to-peer networking combined with a 100-layer cryptographic defense engine, Muvlk connects your device directly to your peers. Welcome to the enterprise standard of secure, private communication.
-          </p>
-        </div>
-      </section>
-
-      {/* Mega Footer */}
+      {/* 20. FOOTER */}
       <footer className="mega-footer">
         <div className="footer-grid">
           <div className="footer-brand">
             <div className="logo-icon" style={{ width: '40px', height: '40px', background: 'linear-gradient(135deg, var(--primary-glow), rgba(124,58,237,0.15))', border: '1px solid rgba(99,102,241,0.35)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary-light)', marginBottom: '16px' }}>
               <MuvlkLogo size={24} />
             </div>
+            <h3 style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc', marginBottom: '8px' }}>MUVLK</h3>
             <p style={{ fontSize: '13.5px', lineHeight: '1.6', color: '#94a3b8' }}>
-              Muvlk is an enterprise-grade, peer-to-peer encrypted communication platform engineered for high-security teams, telemedicine consultations, and developer API integrations.
+              Private, browser-based peer communication with authenticated post-quantum security.
             </p>
           </div>
           <div className="footer-col">
-            <h4>Product</h4>
+            <h4>PRODUCT</h4>
             <ul>
               <li><a href="#features">Features</a></li>
-              <li><a href="#solutions">Industry Solutions</a></li>
-              <li><a href="#security">100-Layer Security</a></li>
-              <li><a href="#compliance">Trust &amp; Compliance</a></li>
-              <li><button onClick={() => setShowInstallModal(true)} style={{ background: 'transparent', border: 'none', color: 'inherit', padding: 0, cursor: 'pointer', font: 'inherit' }}>Download Native App</button></li>
+              <li><a href="#how-it-works">How It Works</a></li>
+              <li><a href="#security">Security</a></li>
+              <li><a href="#privacy">Privacy</a></li>
+              <li><Link href="/status">Status</Link></li>
             </ul>
           </div>
           <div className="footer-col">
-            <h4>Network &amp; Security</h4>
+            <h4>DEVELOPERS</h4>
             <ul>
-              <li><Link href="/status">Global Network Status (18 Regions)</Link></li>
-              <li><a href="#security">Security Whitepaper</a></li>
-              <li><a href="#security">100-Layer Cryptographic Spec</a></li>
-              <li><a href="#features">WebRTC Direct P2P Mesh</a></li>
-              <li><a href="#about">About Muvlk</a></li>
+              <li><a href="#developers">Architecture</a></li>
+              <li><Link href="/docs">Documentation</Link></li>
+              <li><a href="#security">Security Policy</a></li>
+              <li><a href="https://github.com" target="_blank" rel="noopener noreferrer">GitHub</a></li>
             </ul>
           </div>
           <div className="footer-col">
-            <h4>Enterprise &amp; Trust</h4>
+            <h4>PROJECT</h4>
             <ul>
-              <li><a href="#compliance">SOC 2 Type II Ready</a></li>
-              <li><a href="#compliance">HIPAA Compliance (ePHI)</a></li>
-              <li><a href="#compliance">GDPR Data Processing</a></li>
-              <li><Link href="/status">99.99% Uptime SLA</Link></li>
-              <li><a href="#features" onClick={() => { setAction('create'); setIsModalOpen(true); }}>Launch Secure Room</a></li>
+              <li><a href="#about">About</a></li>
+              <li><a href="#status">Security Review</a></li>
+              <li><a href="mailto:security@muvlk.local">Report a Vulnerability</a></li>
             </ul>
           </div>
         </div>
         <div className="footer-bottom">
-          <div>&copy; {new Date().getFullYear()} Muvlk SaaS Inc. All rights reserved. Content-Blind Cryptography.</div>
-          <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><ShieldCheckIcon size={14} color="#34d399" /> 100-Layer E2EE</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><LockIcon size={14} color="#38bdf8" /> Zero Server Storage</span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><UsersIcon size={14} color="#a5b4fc" /> Decentralized Mesh</span>
+          <div>&copy; 2026 MUVLK.</div>
+          <div style={{ maxWidth: '650px', fontSize: '12px', color: '#64748b', textAlign: 'right', lineHeight: '1.5' }}>
+            MUVLK is under active development. Security architecture and internal testing should not be interpreted as independent certification or an absolute guarantee of security.
           </div>
         </div>
       </footer>
 
-      {/* Enterprise Pro Trial & Contact Modal */}
-      {showEnterpriseModal && (
-        <div className="modal-overlay" onClick={() => setShowEnterpriseModal(false)}>
-          <div className="modal-content enterprise-modal-content" onClick={e => e.stopPropagation()}>
-            <button className="modal-close-btn" onClick={() => setShowEnterpriseModal(false)}>×</button>
-
-            {enterpriseModalType === 'trial' ? (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#818cf8' }}>
-                    <ZapIcon size={22} />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: 20, fontWeight: 800, color: '#f1f5f9', margin: 0 }}>
-                      Start 14-Day Pro Developer Trial
-                    </h3>
-                    <div style={{ fontSize: 12.5, color: '#94a3b8', marginTop: 2 }}>
-                      Instant sandbox access · No credit card required
-                    </div>
-                  </div>
-                </div>
-
-                {trialSuccess ? (
-                  <div style={{ padding: '20px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: 14, marginTop: 16 }}>
-                    <div style={{ color: '#34d399', fontWeight: 700, fontSize: 15, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <CheckCircleIcon size={18} /> Pro Trial Activated Successfully!
-                    </div>
-                    <p style={{ color: '#cbd5e1', fontSize: 13, lineHeight: 1.5, margin: '0 0 12px 0' }}>
-                      Your 14-day full developer tier is active. Use this API Key to create unlimited rooms via <code>POST /api/v1/rooms</code>:
-                    </p>
-                    <div className="trial-key-display">
-                      <span>{trialApiKey}</span>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(trialApiKey);
-                          setCopiedTrialKey(true);
-                          setTimeout(() => setCopiedTrialKey(false), 2500);
-                        }}
-                        style={{ background: copiedTrialKey ? 'rgba(16, 185, 129, 0.3)' : 'rgba(99, 102, 241, 0.3)', border: 'none', color: copiedTrialKey ? '#34d399' : '#fff', borderRadius: 6, padding: '4px 10px', fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 150ms ease' }}
-                      >
-                        {copiedTrialKey ? '✓ Copied!' : 'Copy'}
-                      </button>
-                    </div>
-                    <Link
-                      href="/docs"
-                      style={{ display: 'inline-block', marginTop: 16, color: '#a5b4fc', textDecoration: 'underline', fontSize: 13, fontWeight: 600 }}
-                    >
-                      Open API Documentation &amp; Live Tester ➔
-                    </Link>
-                  </div>
-                ) : (
-                  <form onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!trialEmail.trim()) return;
-                    // MZ-P3-005: this self-hosted build has no SaaS key-issuance backend, so we must
-                    // not fabricate a realistic `mvlk_live_...` secret (it misleads users and trips
-                    // secret scanners). Issue an unmistakable, clearly non-secret demo placeholder.
-                    setTrialApiKey('demo_key_self_hosted_build_no_live_saas_backend');
-                    setTrialSuccess(true);
-                  }}>
-                    <p style={{ fontSize: 13.5, color: '#94a3b8', lineHeight: 1.6, marginBottom: 20 }}>
-                      Unlock unlimited API room creations, embeddable iframe controls, custom branding, and priority global TURN relays.
-                    </p>
-                    <div className="input-group">
-                      <label htmlFor="trial-email">Work or Developer Email</label>
-                      <input
-                        id="trial-email"
-                        type="email"
-                        required
-                        className="input-field"
-                        placeholder="you@company.com"
-                        value={trialEmail}
-                        onChange={(e) => setTrialEmail(e.target.value)}
-                        style={{ width: '100%' }}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="btn-primary"
-                      style={{ width: '100%', padding: '14px', borderRadius: 12, fontWeight: 700, fontSize: 14, marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
-                    >
-                      <ZapIcon size={16} /> Generate Instant API Key
-                    </button>
-                  </form>
-                )}
-              </div>
-            ) : (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(168, 85, 247, 0.15)', border: '1px solid rgba(168, 85, 247, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#c084fc' }}>
-                    <BuildingIcon size={22} />
-                  </div>
-                  <div>
-                    <h3 style={{ fontSize: 20, fontWeight: 800, color: '#f1f5f9', margin: 0 }}>
-                      Contact Enterprise Sales
-                    </h3>
-                    <div style={{ fontSize: 12.5, color: '#94a3b8', marginTop: 2 }}>
-                      Bespoke VPC relays · HIPAA BAA · Custom domain
-                    </div>
-                  </div>
-                </div>
-
-                {salesSubmitted ? (
-                  <div style={{ padding: '24px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: 14, textAlign: 'center' }}>
-                    <div style={{ color: '#34d399', fontWeight: 800, fontSize: 16, marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                      <CheckCircleIcon size={20} /> Inquiry Submitted Successfully!
-                    </div>
-                    <p style={{ color: '#cbd5e1', fontSize: 13.5, lineHeight: 1.6 }}>
-                      Thank you for contacting Muvlk Enterprise. Our solutions architecture team will get back to your organization within 2 business hours.
-                    </p>
-                    <button
-                      className="btn-primary"
-                      style={{ marginTop: 16, padding: '10px 20px', borderRadius: 10 }}
-                      onClick={() => setShowEnterpriseModal(false)}
-                    >
-                      Close Window
-                    </button>
-                  </div>
-                ) : (
-                  <form onSubmit={(e) => {
-                    e.preventDefault();
-                    setSalesSubmitted(true);
-                  }}>
-                    <div className="form-row-2col">
-                      <div className="input-group">
-                        <label>Your Name</label>
-                        <input
-                          type="text"
-                          required
-                          className="input-field"
-                          placeholder="Salman Sheikh"
-                          value={salesForm.name}
-                          onChange={(e) => setSalesForm({ ...salesForm, name: e.target.value })}
-                        />
-                      </div>
-                      <div className="input-group">
-                        <label>Work Email</label>
-                        <input
-                          type="email"
-                          required
-                          className="input-field"
-                          placeholder="salman@company.com"
-                          value={salesForm.email}
-                          onChange={(e) => setSalesForm({ ...salesForm, email: e.target.value })}
-                        />
-                      </div>
-                    </div>
-                    <div className="form-row-2col" style={{ marginTop: 8 }}>
-                      <div className="input-group">
-                        <label>Organization Name</label>
-                        <input
-                          type="text"
-                          required
-                          className="input-field"
-                          placeholder="Acme Health Inc."
-                          value={salesForm.company}
-                          onChange={(e) => setSalesForm({ ...salesForm, company: e.target.value })}
-                        />
-                      </div>
-                      <div className="input-group">
-                        <label>Team Size</label>
-                        <select
-                          className="input-field"
-                          value={salesForm.teamSize}
-                          onChange={(e) => setSalesForm({ ...salesForm, teamSize: e.target.value })}
-                          style={{ background: '#12121e', color: '#fff' }}
-                        >
-                          <option value="10-50">10–50 seats</option>
-                          <option value="50-250">50–250 seats</option>
-                          <option value="250+">250+ Enterprise</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="input-group" style={{ marginTop: 8 }}>
-                      <label>Deployment / Use Case Details</label>
-                      <textarea
-                        rows={3}
-                        className="input-field"
-                        placeholder="Telehealth app, white-label video rooms, on-prem VPC relay requirement..."
-                        value={salesForm.message}
-                        onChange={(e) => setSalesForm({ ...salesForm, message: e.target.value })}
-                        style={{ width: '100%', resize: 'none' }}
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="btn-primary"
-                      style={{ width: '100%', padding: '14px', borderRadius: 12, fontWeight: 700, fontSize: 14, marginTop: 12 }}
-                    >
-                      Request Enterprise Consultation ➔
-                    </button>
-                  </form>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Auth Modal overlay */}
+      {/* AUTH MODAL (Create/Join Form) */}
       {isModalOpen && (
         <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setIsModalOpen(false); }}>
           <div className="modal-content">
@@ -1559,12 +1302,6 @@ function HomeContent() {
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         roomId={generatedCode}
-      />
-
-      {/* Install App Modal */}
-      <InstallModal
-        isOpen={showInstallModal}
-        onClose={() => setShowInstallModal(false)}
       />
     </div>
   );

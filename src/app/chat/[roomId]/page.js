@@ -76,6 +76,13 @@ function ChatRoomContent() {
   }, [roomId, username, isHost, router]);
 
   const [roomPassword, setRoomPassword] = useState('');
+  // Whether we've had a chance to read the invite secret from the URL fragment.
+  // ChatRoom must NOT mount before this is true: the invite secret (#s=) is the
+  // room's canonical auth material, and mounting with an empty secret makes
+  // peer.init() throw MissingRoomSecretError -> "CONNECTION FAILED", then race a
+  // re-init once the secret finally arrives. Gating the mount removes that race,
+  // so peer.init() runs exactly once with the correct secret.
+  const [secretResolved, setSecretResolved] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -87,9 +94,10 @@ function ChatRoomContent() {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
+    setSecretResolved(true);
   }, []);
 
-  if (!roomId || !username) {
+  if (!roomId || !username || !secretResolved) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
         <div className="spinner" />

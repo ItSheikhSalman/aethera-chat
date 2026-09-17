@@ -4,14 +4,19 @@ import { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
 import { CloseIcon, CopyIcon, QrCodeIcon, ShieldCheckIcon } from './Icons';
 
-export default function QRCodeModal({ isOpen, onClose, roomId }) {
+export default function QRCodeModal({ isOpen, onClose, roomId, secret = '' }) {
   const [qrDataUrl, setQrDataUrl] = useState('');
   const [copied, setCopied] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  const inviteUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/chat/${roomId}`
-    : `https://muvlk.vercel.app/chat/${roomId}`;
+  // Route through the homepage join flow (so the scanner can enter a name) and carry
+  // the invite secret in the #s= fragment. The secret is the room's canonical auth
+  // material — without it a scanned link cannot authenticate and the guest is stopped
+  // at the "invite link required" screen. A code-only /chat/ link never connects.
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://muvlk.vercel.app';
+  const inviteUrl = secret
+    ? `${origin}/?action=join&room=${roomId}#s=${encodeURIComponent(secret)}`
+    : `${origin}/?action=join&room=${roomId}`;
 
   useEffect(() => {
     if (!roomId) return;

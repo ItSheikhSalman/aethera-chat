@@ -312,6 +312,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [currentDisplayName, setCurrentDisplayName] = useState(username || 'User');
   const [menuDirection, setMenuDirection] = useState('up');
   const [invalidRoomError, setInvalidRoomError] = useState(false);
+  // Set when peer.init() fails closed because the room has no invite secret
+  // (e.g. a guest tried to join with only the 6-char code). Not a bug: the
+  // secure invite link carries the room key; the bare code cannot authenticate.
+  const [missingSecretError, setMissingSecretError] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
   const [showQuantumProof, setShowQuantumProof] = useState(false);
@@ -573,6 +577,17 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const optPrivate = options.isPrivate || false;
   const optPassword = options.password || '';
   const optApproval = options.requiresApproval || false;
+
+  // Build the shareable invite link. The room's invite secret (optPassword) is the
+  // canonical auth material: two peers derive the same rendezvous/signaling keys ONLY
+  // if they share the same secret, so it MUST travel in the link as the #s= fragment.
+  // A link with the bare 6-char code alone cannot authenticate a guest (fail-closed),
+  // so every share surface (buttons + QR) uses this. Links route through the homepage
+  // join route so the guest can enter a name before landing in /chat.
+  const buildInviteLink = () => {
+    const base = `${window.location.origin}/?action=join&room=${roomId}`;
+    return optPassword ? `${base}#s=${encodeURIComponent(optPassword)}` : base;
+  };
 
   // Initialize peer connection
   useEffect(() => {
@@ -879,6 +894,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
     peer.init(roomId, username, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
       console.error('Failed to init peer:', err);
+      // Fail-closed room-auth error (no invite secret / password): surface an
+      // actionable message instead of a bare "connection failed" banner.
+      if (err && (err.code === 'MISSING_ROOM_SECRET' || err.name === 'MissingRoomSecretError')) {
+        setMissingSecretError(true);
+      }
       setConnectionStatus('error');
     });
 
@@ -1753,7 +1773,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <button
                   className="btn-invite-glow"
                   onClick={() => {
-                    const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                    const link = buildInviteLink();
                     navigator.clipboard.writeText(link);
                     addToast('Invite link copied to clipboard!', 'success');
                   }}
@@ -2022,7 +2042,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <button
                       className="btn-invite-pill"
                       onClick={() => {
-                        const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                        const link = buildInviteLink();
                         navigator.clipboard.writeText(link);
                         addToast('Invite link copied!', 'success');
                         setShowMembersPopover(false);
@@ -2063,7 +2083,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     className="action-btn"
                     style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
                     onClick={() => {
-                      const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                      const link = buildInviteLink();
                       navigator.clipboard.writeText(link);
                       addToast('Invite link copied!', 'success');
                     }}
@@ -2130,6 +2150,35 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   </button>
                 </div>
               </div>
+            ) : missingSecretError ? (
+              <div className="radar-hero-wrap">
+                <div className="radar-stage">
+                  <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(245, 158, 11, 0.4)' }} />
+                  <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.42))', borderColor: 'rgba(245, 158, 11, 0.7)' }}>
+                    <span style={{ fontSize: 26 }}>🔑</span>
+                  </div>
+                </div>
+                <h3 className="radar-title" style={{ color: '#fbbf24' }}>Secure invite link required</h3>
+                <p className="radar-sub" style={{ maxWidth: 460, margin: '0 auto 18px' }}>
+                  This room is end-to-end encrypted. Joining needs the full <strong style={{ color: '#fff' }}>invite link</strong>, which carries the room&apos;s secure key — the 6-character code alone can&apos;t authenticate the connection. Ask the host to send you their invite link.
+                </p>
+                <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => router.push(`/?action=join&room=${roomId}`)}
+                    style={{ padding: '10px 20px', borderRadius: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    ← Back to Join Room
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={() => router.push('/')}
+                    style={{ padding: '10px 20px', borderRadius: 12, background: 'rgba(255,255,255,0.08)', color: '#fff' }}
+                  >
+                    Create a New Room
+                  </button>
+                </div>
+              </div>
             ) : messages.length === 0 ? (
               <div className="radar-hero-wrap">
                 <div className="radar-stage">
@@ -2165,7 +2214,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   <div
                     className="radar-feature-card"
                     onClick={() => {
-                      const link = `${window.location.origin}/?action=join&room=${roomId}`;
+                      const link = buildInviteLink();
                       navigator.clipboard.writeText(link);
                       addToast('Invite link copied!', 'success');
                     }}
@@ -3131,6 +3180,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         roomId={roomId}
+        secret={optPassword}
       />
 
       {/* 100-Layer Cryptographic Safety Inspection Modal */}
@@ -3307,8 +3357,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         ))}
       </div>
 
-      {/* Connection Status: Error banner displayed at top, never overlaps bottom input */}
-      {connectionStatus === 'error' && (
+      {/* Connection Status: Error banner displayed at top, never overlaps bottom input.
+          Suppressed when a dedicated full-screen error (invalid room / missing secret)
+          already explains the problem, to avoid a redundant generic banner. */}
+      {connectionStatus === 'error' && !invalidRoomError && !missingSecretError && (
         <div className="connection-status error" style={{ top: 72, bottom: 'auto' }}>
           <CloseIcon size={12} style={{ color: 'var(--danger)' }} /> Connection failed
         </div>

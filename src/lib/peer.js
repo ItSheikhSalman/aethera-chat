@@ -344,13 +344,7 @@ export class PeerManager {
       console.log('[NativeWebRTC] Peer connected:', remotePeerId);
       let conn = this.connections.get(remotePeerId);
       if (!conn) {
-        conn = {
-          peer: remotePeerId,
-          open: true,
-          send: (data) => this.transport.send(remotePeerId, data),
-          close: () => this.transport.disconnectPeer(remotePeerId),
-          peerConnection: this.transport.peers.get(remotePeerId)?.pc,
-        };
+        conn = this._makeConnShim(remotePeerId, true);
         this.connections.set(remotePeerId, conn);
       }
       this._setupConnection(conn);
@@ -379,13 +373,7 @@ export class PeerManager {
     this.transport.onMessage = (fromPeerId, data) => {
       let conn = this.connections.get(fromPeerId);
       if (!conn) {
-        conn = {
-          peer: fromPeerId,
-          open: true,
-          send: (d) => this.transport.send(fromPeerId, d),
-          close: () => this.transport.disconnectPeer(fromPeerId),
-          peerConnection: this.transport.peers.get(fromPeerId)?.pc,
-        };
+        conn = this._makeConnShim(fromPeerId, true);
         this.connections.set(fromPeerId, conn);
       }
       this._handleData(fromPeerId, data, conn);
@@ -566,6 +554,39 @@ export class PeerManager {
   /**
    * Set up a data connection with event handlers
    */
+  /**
+   * Build a connection object with the PeerJS-style .on()/_emit() event surface
+   * that _setupConnection() expects.
+   *
+   * The native WebRTC transport delivers events DIRECTLY, not through this shim:
+   * incoming data goes transport.onMessage -> _handleData(), and disconnects go
+   * transport.onPeerDisconnected -> inline cleanup. So these handler slots exist
+   * mainly so _setupConnection() can register 'open'/'data'/'close'/'error'
+   * without throwing "conn.on is not a function". We deliberately do NOT route
+   * transport.onMessage / onPeerDisconnected through _emit() — doing so would
+   * fire the registered 'data'/'close' handlers a second time (double-processing
+   * every message through the ratchet, double-running close cleanup).
+   */
+  _makeConnShim(peerId, isOpen) {
+    const handlers = new Map();
+    const conn = {
+      peer: peerId,
+      open: isOpen,
+      send: (data) => this.transport.send(peerId, data),
+      close: () => this.transport.disconnectPeer(peerId),
+      peerConnection: this.transport.peers.get(peerId)?.pc,
+      on: (ev, fn) => {
+        if (!handlers.has(ev)) handlers.set(ev, []);
+        handlers.get(ev).push(fn);
+        return conn;
+      },
+      _emit: (ev, ...args) => {
+        for (const fn of handlers.get(ev) || []) fn(...args);
+      },
+    };
+    return conn;
+  }
+
   _setupConnection(conn) {
     // Connection timeout for guests — if not opened in 15s, trigger error
     let connectionTimeout = null;
@@ -913,6 +934,12 @@ export class PeerManager {
         // is a valid first-contact trust anchor for identity exchange.
         await this._exchangeIdentity(peerId, hsm, getConn());
 
+        // Register the peer in the roster now that the session is fully
+        // established. getConnectedPeers() — and therefore the UI peer list and
+        // ONLINE count — keys off peerPublicKeys; without this entry the roster
+        // stays empty and the UI never advances past "Connecting to host…".
+        this.peerPublicKeys.set(peerId, { username: data.username || 'User' });
+
         if (this.onPeerConnected) this.onPeerConnected(peerId);
         if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');
 
@@ -949,6 +976,11 @@ export class PeerManager {
         await this._deriveSessionKeys(peerId, hsm);
 
         await this._exchangeIdentity(peerId, hsm, getConn());
+
+        // Register the peer in the roster now that the session is fully
+        // established (initiator side). See the matching note in the
+        // handshake-confirm handler: the UI peer list keys off peerPublicKeys.
+        this.peerPublicKeys.set(peerId, { username: data.username || 'User' });
 
         if (this.onPeerConnected) this.onPeerConnected(peerId);
         if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');

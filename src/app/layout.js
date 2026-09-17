@@ -16,19 +16,19 @@ export const dynamic = 'force-dynamic';
 
 export const metadata = {
   metadataBase: new URL('https://muvlk.vercel.app'),
-  title: 'Muvlk | Encrypted P2P Communication',
-  description: 'Fully encrypted peer-to-peer chat with video calls, audio calls, and file sharing. No database, no 3rd party — your conversations stay private.',
-  keywords: 'encrypted chat, P2P, video call, secure messaging, WebRTC, private chat, muvlk',
+  title: 'MUVLK — Private Peer-to-Peer Encrypted Communication',
+  description: 'Browser-based encrypted messaging, files, voice and video using native WebRTC and authenticated hybrid post-quantum security.',
+  keywords: 'encrypted communication, P2P, WebRTC, post-quantum, ML-KEM, private chat, secure video, MUVLK',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Muvlk',
+    title: 'MUVLK',
   },
-  authors: [{ name: 'Muvlk' }],
+  authors: [{ name: 'MUVLK' }],
   openGraph: {
-    title: 'Muvlk | Encrypted P2P Communication',
-    description: 'Private, encrypted peer-to-peer chat with video/audio calls and file sharing.',
+    title: 'MUVLK — Private Peer-to-Peer Encrypted Communication',
+    description: 'Browser-based encrypted messaging, files, voice and video using native WebRTC and authenticated hybrid post-quantum security.',
     url: 'https://muvlk.vercel.app',
     type: 'website',
   },
