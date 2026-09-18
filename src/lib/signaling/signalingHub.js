@@ -28,12 +28,12 @@ export class SignalingHub {
     this.config = {
       maxRoomPeers: config.maxRoomPeers || 10,
       roomTtlSeconds: config.roomTtlSeconds || 1800,
-      maxRoomsPerIp: config.maxRoomsPerIp || 20,
+      maxRoomsPerIp: config.maxRoomsPerIp || 500,
       maxWsFrameBytes: config.maxWsFrameBytes || 131072,
-      maxMessagesPerSecond: config.maxMessagesPerSecond || 60,
-      maxJoinsPerIpPerMinute: config.maxJoinsPerIpPerMinute || 30,
-      maxConnectionsPerIp: config.maxConnectionsPerIp || 50,
-      maxMalformedPerWindow: config.maxMalformedPerWindow || 10,
+      maxMessagesPerSecond: config.maxMessagesPerSecond || 120,
+      maxJoinsPerIpPerMinute: config.maxJoinsPerIpPerMinute || 300,
+      maxConnectionsPerIp: config.maxConnectionsPerIp || 500,
+      maxMalformedPerWindow: config.maxMalformedPerWindow || 50,
     };
 
     this.roomManager = new RoomManager({
@@ -74,12 +74,22 @@ export class SignalingHub {
 
   sendJson(ws, obj) {
     if (ws.readyState === 1) {
-      try { ws.send(JSON.stringify(obj)); } catch (e) { /* ignore */ }
+      try {
+        ws.send(JSON.stringify(obj));
+      } catch (e) {
+        console.error('[SignalingHub] sendJson error:', e.message);
+      }
+    } else {
+      console.warn('[SignalingHub] sendJson skipped, readyState is', ws.readyState);
     }
   }
 
-  sendError(ws, message) {
-    this.sendJson(ws, { type: 'ERROR', message });
+  sendError(ws, message, details = null) {
+    this.sendJson(ws, {
+      type: 'ERROR',
+      message,
+      details: details ? String(details) : undefined,
+    });
   }
 
   handleConnection(ws, req) {
@@ -140,6 +150,7 @@ export class SignalingHub {
 
         this.handleMessage(ws, state, msg, clientIp);
       } catch (err) {
+        console.error('[SignalingHub] Message error:', err);
         const now = Date.now();
         if (now > state.malformedResetAt) {
           state.malformedCount = 0;
@@ -150,7 +161,7 @@ export class SignalingHub {
           try { ws.terminate(); } catch (e) { ws.close(); }
           return;
         }
-        this.sendError(ws, 'Invalid message');
+        this.sendError(ws, `Server error: ${err.message}`, err.stack);
       }
     });
 
@@ -193,39 +204,44 @@ export class SignalingHub {
   }
 
   handleRoomJoin(ws, state, msg, clientIp) {
-    if (!msg.rendezvousId || !msg.peerId) {
-      this.sendError(ws, 'ROOM_JOIN requires rendezvousId and peerId');
-      return;
+    try {
+      if (!msg.rendezvousId || !msg.peerId) {
+        this.sendError(ws, 'ROOM_JOIN requires rendezvousId and peerId');
+        return;
+      }
+
+      if (!this.rateLimiter.checkJoinRate(clientIp)) {
+        this.sendError(ws, 'Join rate limit exceeded');
+        return;
+      }
+
+      if (state.rendezvousId && state.peerId) {
+        this.roomManager.leaveRoom(state.rendezvousId, state.peerId);
+      }
+
+      state.rendezvousId = msg.rendezvousId;
+      state.peerId = msg.peerId;
+
+      const result = this.roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
+      if (result.error) {
+        this.sendError(ws, result.error);
+        return;
+      }
+
+      this.sendJson(ws, {
+        type: 'PEER_LIST',
+        peers: result.peers,
+      });
+
+      const notification = JSON.stringify({
+        type: 'ROOM_JOIN',
+        peerId: msg.peerId,
+      });
+      this.roomManager.broadcastToRoom(msg.rendezvousId, msg.peerId, notification);
+    } catch (err) {
+      console.error('[SignalingHub] handleRoomJoin error:', err);
+      this.sendError(ws, `handleRoomJoin failure: ${err.message}`, err.stack);
     }
-
-    if (!this.rateLimiter.checkJoinRate(clientIp)) {
-      this.sendError(ws, 'Join rate limit exceeded');
-      return;
-    }
-
-    if (state.rendezvousId && state.peerId) {
-      this.roomManager.leaveRoom(state.rendezvousId, state.peerId);
-    }
-
-    state.rendezvousId = msg.rendezvousId;
-    state.peerId = msg.peerId;
-
-    const result = this.roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
-    if (result.error) {
-      this.sendError(ws, result.error);
-      return;
-    }
-
-    this.sendJson(ws, {
-      type: 'PEER_LIST',
-      peers: result.peers,
-    });
-
-    const notification = JSON.stringify({
-      type: 'ROOM_JOIN',
-      peerId: msg.peerId,
-    });
-    this.roomManager.broadcastToRoom(msg.rendezvousId, msg.peerId, notification);
   }
 
   handleRoomLeave(ws, state, msg) {
