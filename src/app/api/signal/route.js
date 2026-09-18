@@ -8,13 +8,15 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 300;
 
-import { experimental_upgradeWebSocket } from '@vercel/functions';
+import { experimental_upgradeWebSocket, waitUntil } from '@vercel/functions';
+import { connection } from 'next/server';
 import { getSignalingHub } from '@/lib/signaling/signalingHub';
 
 export async function GET(request) {
   try {
+    await connection();
     const hub = getSignalingHub();
-    return await experimental_upgradeWebSocket(async (ws) => {
+    return await experimental_upgradeWebSocket((ws) => {
       const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
       hub.handleConnection(ws, {
@@ -22,10 +24,16 @@ export async function GET(request) {
         socket: { remoteAddress: clientIp },
       });
 
-      await new Promise((resolve) => {
+      const socketDone = new Promise((resolve) => {
         ws.once('close', resolve);
         ws.once('error', resolve);
       });
+
+      try {
+        waitUntil(socketDone);
+      } catch (e) {
+        // Fallback if waitUntil is not active in current context
+      }
     });
   } catch (err) {
     console.warn('[API /api/signal] WebSocket upgrade notice:', err.message);
