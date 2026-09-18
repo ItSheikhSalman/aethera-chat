@@ -349,8 +349,20 @@ export class PeerManager {
     let signalingUrl = process.env.NEXT_PUBLIC_SIGNALING_URL;
     if (!signalingUrl) {
       if (typeof window !== 'undefined') {
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
+        const isSecure = window.location.protocol === 'https:';
+        const proto = isSecure ? 'wss:' : 'ws:';
+        const isLocalhost =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1' ||
+          window.location.hostname.endsWith('.local');
+
+        if (isLocalhost) {
+          // Local development: Node signaling server on :8080
+          signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
+        } else {
+          // Production on Vercel: same-origin WebSocket route (/api/signal)
+          signalingUrl = `${proto}//${window.location.host}/api/signal`;
+        }
       } else {
         signalingUrl = 'ws://localhost:8080/v1';
       }

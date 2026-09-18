@@ -20,10 +20,10 @@ import { NextResponse } from 'next/server';
 export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
 
-  const signalingOrigin =
-    process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://signaling.muvlk.internal:8443';
+  const host = request.headers.get('host') || '';
+  const sameOriginWss = host ? `wss://${host}` : '';
   const connectSrc = isProd
-    ? `'self' ${signalingOrigin} blob: data:`
+    ? `'self' ${sameOriginWss} blob: data:`
     : `'self' ws: wss: http: https: blob: data:`;
 
   // Per-request nonce (base64). Uses Web Crypto, available in the Edge runtime.

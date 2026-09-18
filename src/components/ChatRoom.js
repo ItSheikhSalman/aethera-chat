@@ -678,8 +678,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         addSystemMessage('Could not connect: Invalid room code or host is offline.');
       } else if (err.type === 'signaling-failed') {
         setConnectionStatus((prev) => (prev === 'connected' ? prev : 'error'));
-        addToast('Connection Failed: Cannot reach the signaling server. Please check your network connection.', 'error');
-        addSystemMessage('Connection failed: Signaling server is unreachable. Make sure the signaling server is running.');
+        addToast('Connection Failed: Unable to reach signaling. Please check your network connection.', 'error');
+        addSystemMessage('Connection failed: Unable to establish the connection right now. Please check your network connection.');
       }
     };
 

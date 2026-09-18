@@ -70,7 +70,15 @@ Compose v2, a domain with DNS control, and TLS certificates (Let's Encrypt).
 
 ---
 
-## Local development
+## Deployment & Local Development
+
+### Vercel Deployment (GitHub + Vercel Only)
+MUVLK deploys entirely to Vercel with **zero third-party signaling services**:
+- **Next.js frontend** and **Vercel native WebSocket signaling** (`/api/signal`) run on Vercel Fluid Compute.
+- WebRTC connects directly peer-to-peer between browsers with hybrid post-quantum encryption.
+- Pushing to GitHub `main` branch automatically deploys the complete stack.
+
+### Local development
 
 ```bash
 # Single command starts the complete local stack (Next.js + local signaling server):
