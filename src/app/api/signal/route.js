@@ -13,17 +13,11 @@ import { getSignalingHub } from '@/lib/signaling/signalingHub';
 export async function GET(request) {
   try {
     const hub = getSignalingHub();
-    return await experimental_upgradeWebSocket(async (ws) => {
+    return experimental_upgradeWebSocket((ws) => {
       const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
       hub.handleConnection(ws, {
         headers: Object.fromEntries(request.headers.entries()),
         socket: { remoteAddress: clientIp },
-      });
-
-      // Keep the Fluid Compute invocation active for the lifetime of the WebSocket connection
-      await new Promise((resolve) => {
-        ws.once('close', resolve);
-        ws.once('error', resolve);
       });
     });
   } catch (err) {
