@@ -1808,7 +1808,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             <span className="message-time">{formatTime(msg.timestamp)}</span>
             {isSent && (
               (msg.seen || msg.status === 'seen') ? (
-                <DoubleCheckIcon size={14} className="message-status-svg seen" title="Seen" />
+                <DoubleCheckIcon size={14} className="message-status-svg seen" title="Delivered" />
               ) : (
                 <SingleCheckIcon size={14} className="message-status-svg" title="Sent" />
               )
@@ -3524,7 +3524,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'rgba(255,255,255,0.03)', borderRadius: 8, fontSize: 12 }}>
                 <span style={{ color: '#94a3b8' }}>Man-in-the-Middle Protection:</span>
-                <span style={{ color: '#34d399', fontWeight: 700 }}>Direct Hardware-Accelerated P2P</span>
+                <span style={{ color: '#34d399', fontWeight: 700 }}>Direct Authenticated P2P</span>
               </div>
             </div>
 

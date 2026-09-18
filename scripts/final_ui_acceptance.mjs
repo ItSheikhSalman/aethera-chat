@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 
 (async () => {
-  console.log('--- Starting Two-Browser Real Product UI Acceptance ---');
+  console.log('--- Starting Two Isolated Chromium Contexts UI Acceptance ---');
 
   const browser = await chromium.launch({
     channel: 'chrome',
@@ -42,11 +42,11 @@ import fs from 'fs';
     await hostPage.goto('http://localhost:3000', { waitUntil: 'domcontentloaded' });
 
     console.log('2. Host clicks Start a Secure Room...');
-    const startBtn = await hostPage.waitForSelector('button:has-text("Start a Secure Room")');
+    const startBtn = await hostPage.waitForSelector('button:has-text("Start a Secure Room")', { timeout: 30000 });
     await startBtn.click();
 
     console.log('3. Host enters display name HostSalman and initializes room...');
-    await hostPage.waitForSelector('#name-input');
+    await hostPage.waitForSelector('#name-input', { timeout: 15000 });
     await hostPage.fill('#name-input', 'HostSalman');
     await hostPage.click('button:has-text("Initialize Room")', { noWaitAfter: true });
 
@@ -73,7 +73,7 @@ import fs from 'fs';
       throw new Error(`Invalid invite link copied: ${inviteUrl}`);
     }
 
-    console.log('5. Guest opens invite URL...');
+    console.log('5. Guest opens invite URL in isolated context...');
     await guestPage.goto(inviteUrl, { waitUntil: 'domcontentloaded' });
 
     console.log('6. Guest is prompted for display name...');
@@ -92,24 +92,45 @@ import fs from 'fs';
     await guestPage.waitForSelector('input.floating-input-field:not([disabled])', { timeout: 45000 });
     console.log('SUCCESS: Both peers connected with active DataChannel and unlocked input!');
 
-    console.log('10. Bidirectional text messaging...');
-    await hostPage.fill('input.floating-input-field', 'Hello from HostSalman — E2E test message 1');
+    console.log('10. Host sends MUVLK-FINAL-HOST-001...');
+    await hostPage.fill('input.floating-input-field', 'MUVLK-FINAL-HOST-001');
     await hostPage.click('.floating-send-btn');
-    await guestPage.waitForSelector('text=Hello from HostSalman — E2E test message 1', { timeout: 10000 });
+    await guestPage.waitForSelector('text=MUVLK-FINAL-HOST-001', { timeout: 10000 });
+    // Verify status indicator renders on host side
+    await hostPage.waitForSelector('.message-status-svg', { timeout: 10000 });
+    console.log('SUCCESS: Host text received by guest, status indicator confirmed on host!');
 
-    await guestPage.fill('input.floating-input-field', 'Hello back from GuestAli — E2E reply message 2');
+    console.log('11. Guest sends MUVLK-FINAL-GUEST-001...');
+    await guestPage.fill('input.floating-input-field', 'MUVLK-FINAL-GUEST-001');
     await guestPage.click('.floating-send-btn');
-    await hostPage.waitForSelector('text=Hello back from GuestAli — E2E reply message 2', { timeout: 10000 });
-    console.log('SUCCESS: Bidirectional text exchange verified!');
+    await hostPage.waitForSelector('text=MUVLK-FINAL-GUEST-001', { timeout: 10000 });
+    console.log('SUCCESS: Guest text received by host!');
 
-    console.log('11. Unicode and Multiline messaging...');
-    const unicodeText = '🔐 MUVLK Unicode: سلام • 你好 • مرحبا • 🚀 • 12345';
+    console.log('12. Host sends Unicode: 🔐 سلام — مرحبا — 你好 ...');
+    const unicodeText = '🔐 سلام — مرحبا — 你好';
     await hostPage.fill('input.floating-input-field', unicodeText);
     await hostPage.click('.floating-send-btn');
     await guestPage.waitForSelector(`text=${unicodeText}`, { timeout: 10000 });
     console.log('SUCCESS: Unicode messaging verified!');
 
-    console.log('12. Testing Message Reactions...');
+    console.log('13. Multiline messaging...');
+    await hostPage.focus('input.floating-input-field');
+    await hostPage.keyboard.type('MUVLK LINE 1');
+    await hostPage.keyboard.down('Shift');
+    await hostPage.keyboard.press('Enter');
+    await hostPage.keyboard.up('Shift');
+    await hostPage.keyboard.type('MUVLK LINE 2');
+    await hostPage.keyboard.down('Shift');
+    await hostPage.keyboard.press('Enter');
+    await hostPage.keyboard.up('Shift');
+    await hostPage.keyboard.type('MUVLK LINE 3');
+    await hostPage.click('.floating-send-btn');
+    await guestPage.waitForSelector('text=MUVLK LINE 1', { timeout: 10000 });
+    await guestPage.waitForSelector('text=MUVLK LINE 2', { timeout: 10000 });
+    await guestPage.waitForSelector('text=MUVLK LINE 3', { timeout: 10000 });
+    console.log('SUCCESS: Multiline messaging verified!');
+
+    console.log('14. Testing Message Reactions...');
     const msgBubbles = await guestPage.$$('.message-bubble');
     if (msgBubbles.length > 0) {
       const targetBubble = msgBubbles[msgBubbles.length - 1];
@@ -125,44 +146,39 @@ import fs from 'fs';
       }
     }
 
-    console.log('13. Testing File Sharing (E2E encrypted chunked file)...');
+    console.log('15. Testing File Sharing (E2E encrypted chunked file)...');
     const testFilePath = path.resolve('test_muvlk_upload.txt');
     fs.writeFileSync(testFilePath, 'MUVLK-TEST-ENCRYPTED-FILE-CONTENT-XYZ-1234567890');
     
-    // Set file on host file input
     const fileInput = await hostPage.$('input[type="file"]');
     if (fileInput) {
       await fileInput.setInputFiles(testFilePath);
       console.log('Uploaded test file on host, sending...');
-      // Click send if file is queued
       const sendBtn = await hostPage.$('.floating-send-btn');
       if (sendBtn) await sendBtn.click();
-      // Verify guest receives file
       await guestPage.waitForSelector('text=test_muvlk_upload.txt', { timeout: 15000 });
       console.log('SUCCESS: File transfer received by counterparty!');
     }
     try { fs.unlinkSync(testFilePath); } catch (e) {}
 
-    console.log('14. Testing Audio Call signaling & pipeline...');
+    console.log('16. Testing Audio Call signaling & pipeline (fake audio device)...');
     const audioCallBtn = await hostPage.$('button[title="Audio Call"]');
     if (audioCallBtn) {
       await audioCallBtn.click();
       console.log('Host initiated audio call');
-      // Guest should see incoming call modal or auto-connect
       await guestPage.waitForSelector('text=Incoming, button:has-text("Accept"), .call-status', { timeout: 10000 }).catch(() => {});
       const acceptBtn = await guestPage.$('button:has-text("Accept")');
       if (acceptBtn) {
         await acceptBtn.click();
         console.log('Guest accepted audio call');
       }
-      // End call
       await hostPage.waitForTimeout(2000);
-      const endCallBtn = await hostPage.$('button[title="End Call"], button.call-control-btn.end, button:has-text("End Call")');
+      const endCallBtn = await hostPage.$('button[title="End Call"], button.end-call');
       if (endCallBtn) await endCallBtn.click();
       console.log('SUCCESS: Audio call handshake and termination completed!');
     }
 
-    console.log('15. Testing Invite Rotation...');
+    console.log('17. Testing Invite Rotation (In-flight)...');
     const rotateBtn = await hostPage.$('button:has-text("Rotate Invite")');
     if (rotateBtn) {
       hostPage.on('dialog', async dialog => {
@@ -173,7 +189,7 @@ import fs from 'fs';
       console.log('SUCCESS: Invite rotated to Gen 2 on live session!');
     }
 
-    console.log('16. Host leaves room...');
+    console.log('18. Host leaves room...');
     const leaveBtn = await hostPage.$('button:has-text("Leave")');
     if (leaveBtn) {
       await leaveBtn.click();
