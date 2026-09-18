@@ -119,12 +119,36 @@ export class SignalingHub {
           return;
         }
 
-        if (isBinary) {
+        // Determine if message is JSON control frame or binary envelope.
+        // Reverse proxies (Vercel Edge, Cloudflare, etc.) may forward WebSocket frames with binary opcode.
+        // A binary signaling envelope starts with 2-byte header length (0x00, 0x7A = 122).
+        // A JSON control message starts with '{' (0x7B).
+        let isJson = false;
+        let dataStr = null;
+
+        if (typeof rawData === 'string') {
+          isJson = true;
+          dataStr = rawData;
+        } else {
+          const firstByte = (Buffer.isBuffer(rawData) || rawData instanceof Uint8Array)
+            ? rawData[0]
+            : (rawData && rawData[0]);
+
+          if (firstByte === 0x7b || firstByte === 0x22) { // '{' or '"'
+            isJson = true;
+            dataStr = rawData.toString('utf8');
+          }
+        }
+
+        if (!isJson && isBinary) {
           this.handleBinaryMessage(ws, state, rawData);
           return;
         }
 
-        const dataStr = rawData.toString();
+        if (!dataStr) {
+          dataStr = rawData.toString('utf8');
+        }
+
         if (dataStr.length > SIZE_LIMITS.ABSOLUTE) {
           this.sendError(ws, 'Message exceeds absolute size limit');
           return;
