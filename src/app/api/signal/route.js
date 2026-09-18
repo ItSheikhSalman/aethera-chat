@@ -15,6 +15,13 @@ export async function GET(request) {
     const hub = getSignalingHub();
     return await experimental_upgradeWebSocket(async (ws) => {
       const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+
+      ws.on('message', (data) => {
+        try {
+          ws.send(JSON.stringify({ type: 'ECHO_BACK', got: data.toString() }));
+        } catch (e) {}
+      });
+
       hub.handleConnection(ws, {
         headers: Object.fromEntries(request.headers.entries()),
         socket: { remoteAddress: clientIp },
