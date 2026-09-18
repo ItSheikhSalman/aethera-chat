@@ -74,9 +74,9 @@ const PROD_URL = 'https://muvlk.vercel.app';
 
     console.log('2. Host opens Create Room modal...');
     let modalOpen = false;
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      await hostPage.click('.hero-cta-group button.btn-mega.primary').catch(() => {});
-      const input = await hostPage.waitForSelector('#name-input', { timeout: 3000 }).catch(() => null);
+    for (let attempt = 1; attempt <= 15; attempt++) {
+      await hostPage.click('.hero-cta-group button.btn-mega.primary, .nav-cta').catch(() => {});
+      const input = await hostPage.waitForSelector('#name-input', { timeout: 2000 }).catch(() => null);
       if (input) {
         modalOpen = true;
         break;
