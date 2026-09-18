@@ -461,7 +461,10 @@ export class PeerManager {
       await this.signalingClient.connect();
       await this.transport.joinRoom(this.roomId, this.username);
     } catch (err) {
-      console.warn('[Peer] Signaling connection warning (may be offline/test environment):', err.message);
+      console.error('[Peer] Signaling connection failed:', err.message);
+      if (this.onPeerError) {
+        this.onPeerError({ type: 'signaling-failed', message: `Cannot connect to signaling server. Make sure the signaling server is running. (${err.message})` });
+      }
     }
 
     if (this.onPeerOpen) this.onPeerOpen(openId);

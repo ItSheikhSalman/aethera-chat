@@ -676,6 +676,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         setInvalidRoomError(true);
         addToast('Invalid Room Code: Host is offline or room does not exist.', 'error');
         addSystemMessage('Could not connect: Invalid room code or host is offline.');
+      } else if (err.type === 'signaling-failed') {
+        setConnectionStatus('error');
+        addToast('Connection Failed: Cannot reach the signaling server. Please check your network connection.', 'error');
+        addSystemMessage('Connection failed: Signaling server is unreachable. Make sure the signaling server is running.');
       }
     };
 
@@ -997,7 +1001,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setTimeout(() => router.push('/'), 2000);
     };
 
-    peer.init(roomId, confirmedUsername, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
+    peer.init(roomId, confirmedUsername, isHost, {
+      isPrivate: optPrivate,
+      password: optPassword,
+      requiresApproval: optApproval,
+      hostAuthorityPrivKeyJwk: options.hostAuthorityPrivKeyJwk || null,
+      hostAuthorityPubHex: options.hostAuthorityPubHex || null,
+      roomTtlMinutes: isHost ? roomTtlMinutes : undefined,
+    }).catch(err => {
       console.error('Failed to init peer:', err);
       // Fail-closed room-auth error (no invite secret / password): surface an
       // actionable message instead of a bare "connection failed" banner.
