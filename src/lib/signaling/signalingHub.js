@@ -50,6 +50,7 @@ export class SignalingHub {
 
     this.socketState = new WeakMap();
     this.ipConnectionCounts = new Map();
+    this.instanceId = 'inst_' + Math.random().toString(36).slice(2, 8);
   }
 
   getStats() {
@@ -261,11 +262,13 @@ export class SignalingHub {
       this.sendJson(ws, {
         type: 'PEER_LIST',
         peers: result.peers,
+        instanceId: this.instanceId,
       });
 
       const notification = JSON.stringify({
         type: 'ROOM_JOIN',
         peerId: msg.peerId,
+        instanceId: this.instanceId,
       });
       this.roomManager.broadcastToRoom(msg.rendezvousId, msg.peerId, notification);
     } catch (err) {

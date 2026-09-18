@@ -11,15 +11,20 @@ export const maxDuration = 300;
 import { experimental_upgradeWebSocket } from '@vercel/functions';
 import { getSignalingHub } from '@/lib/signaling/signalingHub';
 
-export function GET(request) {
+export async function GET(request) {
   try {
     const hub = getSignalingHub();
-    return experimental_upgradeWebSocket((ws) => {
+    return await experimental_upgradeWebSocket(async (ws) => {
       const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
       hub.handleConnection(ws, {
         headers: Object.fromEntries(request.headers.entries()),
         socket: { remoteAddress: clientIp },
+      });
+
+      await new Promise((resolve) => {
+        ws.once('close', resolve);
+        ws.once('error', resolve);
       });
     });
   } catch (err) {
