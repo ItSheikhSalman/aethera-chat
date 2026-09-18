@@ -677,10 +677,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         addToast('Invalid Room Code: Host is offline or room does not exist.', 'error');
         addSystemMessage('Could not connect: Invalid room code or host is offline.');
       } else if (err.type === 'signaling-failed') {
-        setConnectionStatus('error');
+        setConnectionStatus((prev) => (prev === 'connected' ? prev : 'error'));
         addToast('Connection Failed: Cannot reach the signaling server. Please check your network connection.', 'error');
         addSystemMessage('Connection failed: Signaling server is unreachable. Make sure the signaling server is running.');
       }
+    };
+
+    peer.onSignalingConnected = () => {
+      setConnectionStatus((prev) => (prev === 'connected' ? 'connected' : 'waiting'));
     };
 
     peer.onPeerConnected = () => {

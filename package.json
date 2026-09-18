@@ -4,8 +4,9 @@
   "private": true,
   "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party",
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/dev-full.mjs",
     "dev:full": "node scripts/dev-full.mjs",
+    "dev:next": "next dev",
     "signaling": "node services/signaling-server/server.js",
     "build": "next build",
     "start": "next start",

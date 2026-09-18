@@ -73,19 +73,16 @@ Compose v2, a domain with DNS control, and TLS certificates (Let's Encrypt).
 ## Local development
 
 ```bash
-# 1. Frontend
-npm install
-cp .env.example .env.local          # then edit values for your local signaling/TURN
-npm run dev                         # http://localhost:3000
+# Single command starts the complete local stack (Next.js + local signaling server):
+npm run dev                         # or: npm run dev:full
 
-# 2. Signaling server (separate terminal)
-cd services/signaling-server
-npm install
-cp .env.example .env                # set ALLOWED_ORIGINS=http://localhost:3000
-npm start                           # ws://localhost:8080
+# Frontend:  http://localhost:3000
+# Signaling: ws://localhost:8080/v1
+```
 
-# 3. TURN (optional locally; REQUIRED in production for RELAY_ONLY)
-#    See infra/coturn/DEPLOYMENT.md
+For Next.js frontend only (without signaling):
+```bash
+npm run dev:next
 ```
 
 The frontend reads exactly the variables documented in [`.env.example`](.env.example).

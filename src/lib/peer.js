@@ -457,9 +457,22 @@ export class PeerManager {
       }
     };
 
+    this.signalingClient.onConnected = () => {
+      console.log('[Peer] Signaling connected');
+      if (this.onSignalingConnected) this.onSignalingConnected();
+      if (this.onPeerOpen) this.onPeerOpen(openId);
+    };
+
+    this.signalingClient.onDisconnected = () => {
+      console.warn('[Peer] Signaling disconnected');
+      if (this.onSignalingDisconnected) this.onSignalingDisconnected();
+    };
+
+    let signalingConnected = false;
     try {
       await this.signalingClient.connect();
       await this.transport.joinRoom(this.roomId, this.username);
+      signalingConnected = true;
     } catch (err) {
       console.error('[Peer] Signaling connection failed:', err.message);
       if (this.onPeerError) {
@@ -467,7 +480,7 @@ export class PeerManager {
       }
     }
 
-    if (this.onPeerOpen) this.onPeerOpen(openId);
+    if (signalingConnected && this.onPeerOpen) this.onPeerOpen(openId);
     this._startHealthCheck();
 
     return openId;

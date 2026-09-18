@@ -87,4 +87,4 @@ console.log('Starting MUVLK local stack: signaling (:8080) + Next.js (:3000). Ct
 run('signaling', process.execPath, ['services/signaling-server/server.js'], '\x1b[36m', false);
 
 // 2) Next.js dev — via npm. On Windows the npm shim needs a shell to resolve.
-run('next', isWin ? 'npm.cmd' : 'npm', ['run', 'dev'], '\x1b[35m', isWin);
+run('next', isWin ? 'npm.cmd' : 'npm', ['run', 'dev:next'], '\x1b[35m', isWin);
