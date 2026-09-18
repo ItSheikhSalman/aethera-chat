@@ -40,6 +40,7 @@ function ChatRoomContent() {
   const [failedClosed, setFailedClosed] = useState(false);
   const [hostAuthorityPrivKeyJwk, setHostAuthorityPrivKeyJwk] = useState(null);
   const [hostAuthorityPubHex, setHostAuthorityPubHex] = useState(null);
+  const [guestNameInput, setGuestNameInput] = useState('');
 
   useEffect(() => {
     if (!roomId) {
@@ -110,13 +111,70 @@ function ChatRoomContent() {
     );
   }
 
-  if (!roomId || !username || !secretResolved) {
+  if (!roomId || !secretResolved) {
     return (
       <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex' }}>
         <div className="spinner" />
         <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
           Loading secure room...
         </p>
+      </div>
+    );
+  }
+
+  if (!username) {
+    const handleGuestSubmit = (e) => {
+      e?.preventDefault();
+      const clean = guestNameInput.trim();
+      if (!clean) return;
+      sessionStorage.setItem(`muvlk:room:${roomId}:username`, clean);
+      setUsername(clean);
+    };
+
+    return (
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex' }}>
+        <div className="modal-content" style={{ maxWidth: '420px', width: '90%', padding: '32px' }}>
+          <div style={{ textAlign: 'center', marginBottom: '24px' }}>
+            <div style={{ display: 'inline-flex', padding: '12px', background: 'rgba(99, 102, 241, 0.1)', borderRadius: '12px', color: '#818cf8', marginBottom: '16px' }}>
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </div>
+            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
+              Join Secure Room
+            </h2>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
+              Enter your display name to request admission to room <span style={{ color: '#818cf8', fontWeight: 600 }}>{roomId}</span>.
+            </p>
+          </div>
+
+          <form onSubmit={handleGuestSubmit}>
+            <div className="input-group" style={{ marginBottom: '20px' }}>
+              <label htmlFor="guest-name-input">Your Display Name</label>
+              <input
+                id="guest-name-input"
+                type="text"
+                className="input-field"
+                placeholder="Enter your display name"
+                value={guestNameInput}
+                onChange={(e) => setGuestNameInput(e.target.value)}
+                autoFocus
+                maxLength={24}
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary btn-lg"
+              style={{ width: '100%' }}
+              disabled={!guestNameInput.trim()}
+            >
+              Request Admission
+            </button>
+          </form>
+        </div>
       </div>
     );
   }

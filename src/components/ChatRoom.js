@@ -1914,9 +1914,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <div className="room-code-digits">{roomId}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 4 }}>
+{/*
                     <button className="room-code-copy-btn" onClick={() => setShowQRModal(true)} title="Show Room QR Code">
                       <QrCodeIcon size={16} />
                     </button>
+*/}
                     <button className="room-code-copy-btn" onClick={copyRoomCode} title="Copy room code">
                       {copied ? <span style={{ fontSize: 13, color: '#10b981', fontWeight: 'bold' }}>✓</span> : <CopyIcon size={16} />}
                     </button>
@@ -2110,9 +2112,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 </button>
               )}
 
+{/*
               <button className="btn-icon" onClick={() => setShowQRModal(true)} title="Show Room QR Code">
                 <QrCodeIcon size={18} />
               </button>
+*/}
               <button className="btn-icon" onClick={() => startCall('audio')} title="Audio Call">
                 <PhoneIcon size={18} />
               </button>
@@ -2516,78 +2520,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <MicIcon size={18} />
                   </button>
 
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className={`floating-action-icon-btn ${burnTimer > 0 ? 'active' : ''}`}
-                      onClick={() => setShowBurnTimerPicker(prev => !prev)}
-                      title={burnTimer > 0 ? `Self-Destruct Active: ${burnTimer >= 3600 ? '1h' : burnTimer >= 60 ? `${burnTimer / 60}m` : `${burnTimer}s`}` : "Set Ephemeral Self-Destruct Timer"}
-                      style={{
-                        color: burnTimer > 0 ? '#f97316' : undefined,
-                        background: burnTimer > 0 ? 'rgba(249, 115, 22, 0.15)' : 'transparent',
-                        borderRadius: 8,
-                      }}
-                    >
-                      <span style={{ fontSize: 15 }}>🔥</span>
-                    </button>
-                    {showBurnTimerPicker && (
-                      <div
-                        className="burn-timer-dropdown"
-                        onClick={e => e.stopPropagation()}
-                        style={{
-                          position: 'absolute',
-                          bottom: '100%',
-                          left: 0,
-                          marginBottom: 8,
-                          background: '#12121e',
-                          border: '1px solid rgba(255, 255, 255, 0.12)',
-                          borderRadius: 12,
-                          boxShadow: '0 12px 36px rgba(0, 0, 0, 0.7)',
-                          padding: 6,
-                          minWidth: 160,
-                          zIndex: 200,
-                        }}
-                      >
-                        <div style={{ padding: '6px 10px', fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          Burn-After-Reading
-                        </div>
-                        {[
-                          { label: 'Off', val: 0 },
-                          { label: '30 seconds', val: 30 },
-                          { label: '1 minute', val: 60 },
-                          { label: '5 minutes', val: 300 },
-                          { label: '1 hour', val: 3600 },
-                        ].map(opt => (
-                          <button
-                            key={opt.val}
-                            onClick={() => {
-                              setBurnTimer(opt.val);
-                              setShowBurnTimerPicker(false);
-                              addToast(opt.val > 0 ? `Messages will self-destruct after ${opt.label}` : 'Self-destruct timer turned off', 'info');
-                            }}
-                            style={{
-                              width: '100%',
-                              textAlign: 'left',
-                              padding: '7px 12px',
-                              background: burnTimer === opt.val ? 'rgba(249, 115, 22, 0.15)' : 'transparent',
-                              border: 'none',
-                              borderRadius: 8,
-                              color: burnTimer === opt.val ? '#f97316' : '#e2e8f0',
-                              fontSize: 12,
-                              fontWeight: burnTimer === opt.val ? 700 : 500,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'space-between',
-                            }}
-                          >
-                            <span>{opt.label}</span>
-                            {burnTimer === opt.val && <span>✓</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
+{/* Burn Timer Hidden */}
 
                   <input
                     type="text"

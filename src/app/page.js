@@ -1190,9 +1190,11 @@ function HomeContent() {
                 <div className="room-code-box">
                   <span className="code">{generatedCode}</span>
                   <div className="code-actions">
+{/*
                     <button className="code-action-btn" onClick={() => setShowQRModal(true)} title="Show QR Code">
                       <QrCodeIcon size={16} />
                     </button>
+*/}
                     <button className="code-action-btn" onClick={copyCode} title="Copy code">
                       <CopyIcon size={16} />
                     </button>
@@ -1202,6 +1204,7 @@ function HomeContent() {
                   </div>
                 </div>
 
+{/*
                 <div className="input-group" style={{ marginBottom: '24px' }}>
                   <label htmlFor="create-password-input">Room Password (Optional)</label>
                   <input
@@ -1214,6 +1217,7 @@ function HomeContent() {
                     onKeyDown={handleKeyDown}
                   />
                 </div>
+*/}
 
                 <button
                   className="btn btn-primary btn-lg"
@@ -1274,6 +1278,7 @@ function HomeContent() {
                   )}
                 </div>
 
+{/*
                 <div className="input-group" style={{ marginBottom: '32px' }}>
                   <label htmlFor="join-password-input">Room Password (if any)</label>
                   <input
@@ -1286,6 +1291,7 @@ function HomeContent() {
                     onKeyDown={handleKeyDown}
                   />
                 </div>
+*/}
 
                 <button
                   className="btn btn-primary btn-lg"
@@ -1311,12 +1317,13 @@ function HomeContent() {
         </div>
       )}
 
-      {/* QR Code Modal */}
+{/*
       <QRCodeModal
         isOpen={showQRModal}
         onClose={() => setShowQRModal(false)}
         roomId={generatedCode}
       />
+*/}
     </div>
   );
 }
