@@ -4,13 +4,13 @@
 // Ephemeral in-memory room management, strictly E2E opaque envelopes only.
 // ============================================================
 
-const { RoomManager } = require('../../../services/signaling-server/room.js');
-const {
+import { RoomManager } from './room.js';
+import {
   validateMessageType,
   getSizeLimit,
   SIZE_LIMITS,
   RateLimiter,
-} = require('../../../services/signaling-server/auth.js');
+} from './auth.js';
 
 // Outer header constants for binary envelope routing
 const BIN_LEN_PREFIX = 2;
