@@ -38,6 +38,8 @@ function ChatRoomContent() {
   const [roomPassword, setRoomPassword] = useState('');
   const [secretResolved, setSecretResolved] = useState(false);
   const [failedClosed, setFailedClosed] = useState(false);
+  const [hostAuthorityPrivKeyJwk, setHostAuthorityPrivKeyJwk] = useState(null);
+  const [hostAuthorityPubHex, setHostAuthorityPubHex] = useState(null);
 
   useEffect(() => {
     if (!roomId) {
@@ -57,9 +59,33 @@ function ChatRoomContent() {
         return;
       }
 
+      // Extract host authority public key from invite secret if present
+      // Format: <secret>_<hostPubKeyHex> or <secret>_<password>_<hostPubKeyHex>
+      let authSecret = storedAuth;
+      const parts = storedAuth.split('_');
+      // Host authority public key is always 130 hex chars (uncompressed P-256)
+      const lastPart = parts[parts.length - 1];
+      if (lastPart && lastPart.length === 130 && /^[0-9a-f]+$/i.test(lastPart)) {
+        setHostAuthorityPubHex(lastPart);
+        // Remove the pubkey from the auth secret for room auth derivation
+        authSecret = parts.slice(0, -1).join('_');
+      }
+
+      // Load host private authority key if we are the host
+      if (storedRole === 'host') {
+        const privKeyStr = sessionStorage.getItem(`muvlk:room:${roomId}:hostPriv`);
+        if (privKeyStr) {
+          try {
+            setHostAuthorityPrivKeyJwk(JSON.parse(privKeyStr));
+          } catch (e) {
+            console.warn('Failed to parse host authority private key');
+          }
+        }
+      }
+
       setIsHost(storedRole === 'host');
-      setUsername(storedUsername || 'Guest');
-      setRoomPassword(storedAuth);
+      setUsername(storedUsername || '');
+      setRoomPassword(authSecret);
       setSecretResolved(true);
     }
   }, [roomId, router]);
@@ -99,6 +125,6 @@ function ChatRoomContent() {
   // invite proves the room capability; it does NOT imply human admission.
   // This must be passed explicitly — PeerManager defaults requiresApproval to
   // false, so omitting it silently auto-admits every guest.
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, requiresApproval: true }} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, requiresApproval: true, hostAuthorityPrivKeyJwk, hostAuthorityPubHex }} />;
 }
 

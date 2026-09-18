@@ -18,6 +18,18 @@ export default function BootstrapInvitePage() {
       }
 
       if (secret) {
+        // Enforce Invite join TTL (§10)
+        if (secret.includes('_exp')) {
+          const parts = secret.split('_exp');
+          const expiresAt = parseInt(parts[1], 10);
+          if (!isNaN(expiresAt) && Date.now() > expiresAt) {
+            alert('This invite link has expired. Please ask the host for a new one.');
+            window.location.replace('/');
+            return;
+          }
+          secret = parts[0];
+        }
+
         try {
           // 1. Store secret capability
           sessionStorage.setItem(`muvlk:room:${roomId}:auth`, secret);
@@ -25,17 +37,7 @@ export default function BootstrapInvitePage() {
           // 2. Mark user as guest (role)
           sessionStorage.setItem(`muvlk:room:${roomId}:role`, 'guest');
 
-          // 3. Username fallback
-          const existingUsername = localStorage.getItem('sv_username');
-          if (existingUsername) {
-            sessionStorage.setItem(`muvlk:room:${roomId}:username`, existingUsername);
-          } else {
-            // Generate temporary guest name
-            const arr = new Uint32Array(1);
-            crypto.getRandomValues(arr);
-            const guestId = arr[0] % 900 + 100;
-            sessionStorage.setItem(`muvlk:room:${roomId}:username`, `Guest_${guestId}`);
-          }
+          // 3. (Username will be prompted in the chat room component)
 
           // 4. Clean redirect to remove secret from history
           window.location.replace(`/chat/${roomId}`);

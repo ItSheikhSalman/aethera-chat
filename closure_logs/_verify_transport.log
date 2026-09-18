@@ -1,0 +1,370 @@
+
+> securevault-chat@1.0.0 test:transport
+> node src/lib/transport/tests/run_all_transport_tests.mjs
+
+(node:17044) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/Chatting%20Website/src/lib/transport/transportTypes.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to \\?\D:\Chatting Website\package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+============================================================
+MUVLK PHASE 6 — MASTER TRANSPORT & INFRASTRUCTURE SUITES
+============================================================
+
+
+--- Running Transport Source Audit ---
+=== MUVLK Phase 6 Transport Source Audit Suite ===
+
+Scanning 138 source files across src/, services/, and infra/...
+
+  PASS  Zero references to 0.peerjs.com in active source (Clean)
+  PASS  Zero references to Google STUN in active source (Clean)
+  PASS  Zero references to Cloudflare STUN in active source (Clean)
+  PASS  Zero references to OpenRelay TURN or credentials in active source (Clean)
+  PASS  Zero URL query parameter secrets (?s= or ?secret=) — hash #s= enforced (Clean)
+  PASS  iceConfig enforces self-hosted MUVLK STUN/TURN structure
+  PASS  signalingCrypto specifies required HKDF/HMAC derivation labels
+
+Audit Results: 7 passed, 0 failed
+
+--- Running Signaling Protocol ---
+=== MUVLK Phase 6 Signaling Protocol Suite ===
+
+  PASS  Healthz endpoint returns 200 and healthy status
+  PASS  Alice connected via WebSocket to /v1
+  PASS  Signaling server responds to PING with PONG
+  PASS  Alice joined room and received empty PEER_LIST as first peer
+  PASS  Bob received PEER_LIST containing Alice
+  PASS  Alice received PEER_JOIN notification for Bob
+  PASS  Bob received routed OFFER from Alice
+  PASS  Alice received routed ANSWER from Bob
+  PASS  Bob received ICE_CANDIDATE from Alice
+  PASS  Application chat message type strictly rejected by signaling server (Correction #12)
+  PASS  Alice received ROOM_LEAVE when Bob socket closed
+
+Signaling Protocol Results: 11 passed, 0 failed
+
+--- Running Signaling Security (Canonical AAD + Session Keys) ---
+=== MUVLK Phase 6 Signaling Security Suite ===
+
+  PASS  Raw password string rejected by assertHighEntropySecret
+  PASS  Under-entropy secret (<32 bytes) rejected
+  PASS  High-entropy 32-byte secret accepted
+  PASS  RendezvousID derivation is deterministic for identical inputs
+  PASS  Different RoomInstanceIDs produce distinct RendezvousIDs for same secret
+  PASS  SignalingKey is 32 bytes
+  PASS  SignalingKey differs from RendezvousID
+  PASS  SignalingKey differs from RoomSecret
+  PASS  SignalingRoot is 32 bytes
+  PASS  SignalingRoot differs from RoomSecret
+  PASS  SignalingSessionKey is 32 bytes
+  PASS  SignalingSessionKey differs from SignalingRoot
+  PASS  Distinct session IDs produce distinct SignalingSessionKeys
+  PASS  Distinct peer IDs produce distinct SignalingSessionKeys
+  PASS  Outer header AAD is exact fixed 122 bytes
+  PASS  SIGNALING_AAD_SIZE constant equals 122
+  PASS  Signaling envelope decrypts to exact original plaintext
+  PASS  Modified ciphertext fails AEAD authentication
+  PASS  Modified outer header AAD fails AEAD authentication
+  PASS  Every critical field offset in 122-byte binary AAD causes auth rejection on tamper
+  PASS  Transplanted arbitrary nonce strictly rejected before cipher execution
+  PASS  Payload from Room A cannot be decrypted under Room B key
+  PASS  Consecutive nonces are distinct
+  PASS  Nonce sequence increments correctly in big-endian uint64
+  PASS  Seq 0 accepted
+  PASS  Seq 1 accepted
+  PASS  Seq 2 accepted
+  PASS  Duplicate Seq 1 rejected (replay attack)
+  PASS  Expired message rejected
+  PASS  Seq 5 accepted (out-of-order jump)
+  PASS  Seq 4 accepted (late arrival within window)
+  PASS  Duplicate Seq 4 rejected
+  PASS  New session generation accepted
+  PASS  Old superseded session rejected after new generation established
+
+Signaling Security Results: 34 passed, 0 failed
+
+--- Running TURN Ephemeral Credentials (RFC 8656) ---
+=== MUVLK Phase 6 TURN Credential Suite ===
+
+  PASS  Credentials object contains all required properties
+  PASS  Realm matches configuration
+  PASS  Username contains future UNIX timestamp
+  PASS  Username contains peer transport ID
+  PASS  Credential HMAC-SHA1 signature matches coturn specification
+  PASS  URLs include STUN, TURN UDP, TURN TCP, and TURNS TLS
+  PASS  Shared secret is NEVER exposed in the credential payload
+  PASS  Closed WebSocket session is rejected (Correction #8)
+  PASS  Null WebSocket session is rejected
+  PASS  Socket issuance #1 is allowed
+  PASS  Socket issuance #2 is allowed
+  PASS  Socket issuance #3 is allowed
+  PASS  Exceeding per-socket credential limit is blocked
+  PASS  Second socket from same IP allowed before IP limit
+  PASS  Fifth issuance for IP allowed
+  PASS  Exceeding per-IP credential rate limit is blocked
+  PASS  Request from unaffected IP is allowed
+
+TURN Credential Results: 17 passed, 0 failed
+
+--- Running Transport Reconnect & State Decoupling ---
+=== MUVLK Phase 6 Transport Reconnect Suite ===
+
+  PASS  MAX_ICE_RESTARTS bounded to 3 attempts
+  PASS  ICE restart base backoff is 1,000 ms
+  PASS  Transient disconnected recovery window is 5,000 ms
+  PASS  Backoff attempt 0 is 1,000 ms
+  PASS  Backoff attempt 1 is 2,000 ms
+  PASS  Backoff attempt 2 is 4,000 ms
+  PASS  New signal session gets distinct 128-bit session ID
+  PASS  New signal session gets fresh CSPRNG nonce prefix
+  PASS  New signal session resets sequence counter to 0
+  PASS  Transport state transitions to RECONNECTING
+  PASS  Crypto state stays TRIPLE_RATCHET_ACTIVE during soft network disruption
+  PASS  Transport recovers to CONNECTED
+  PASS  Crypto state remains TRIPLE_RATCHET_ACTIVE across successful ICE restart
+  PASS  Hard transport failure resets crypto state to NONE
+
+Transport Reconnect Results: 14 passed, 0 failed
+
+--- Running Transport Stress & Boundary ---
+=== MUVLK Phase 6 Transport Stress Suite ===
+
+  PASS  1,000 sequential frames encoded and decoded with 0 bit corruptions (7 ms)
+  PASS  500 + 500 bidirectional messages verified with 100% data integrity
+  PASS  1-byte payload framed and recovered
+  PASS  Exact 16 KiB boundary payload framed and recovered
+  PASS  64 KiB payload split across 4 chunks reassembles bit-for-bit
+
+Transport Stress Results: 5 passed, 0 failed
+
+--- Running Manual Out-of-Band Signaling ---
+=== MUVLK Phase 6 Manual Signaling Suite ===
+
+  PASS  Bundle contains magic header
+  PASS  Bundle contains version
+  PASS  Bundle contains correct type
+  PASS  Bundle contains transport peer ID
+  PASS  Bundle contains future expiration
+  PASS  Encoded bundle is a non-empty string
+  PASS  Decoded bundle matches original structure
+  PASS  Valid offer bundle passes validation
+  PASS  Offer bundle rejected when expecting answer
+  PASS  Expired bundle strictly rejected
+  PASS  Bundle with corrupt/invalid magic header rejected
+  PASS  LAN_ONLY mode configures empty iceServers list (zero STUN/TURN)
+  PASS  MANUAL mode configures RTCConfiguration with iceServers and max-bundle
+  PASS  QR safety check returns safety status and character count
+
+Manual Signaling Results: 14 passed, 0 failed
+
+--- Running Relay Privacy & IP Protection ---
+=== MUVLK Phase 6 Relay Privacy Suite ===
+
+  PASS  RELAY_ONLY sets iceTransportPolicy to relay
+  PASS  RELAY_ONLY includes TURN server in iceServers
+  PASS  RELAY_ONLY mode fails closed (throws) when TURN credentials missing
+  PASS  DIRECT mode sets iceTransportPolicy to all
+  PASS  DIRECT mode includes STUN and TURN
+  PASS  LAN_ONLY mode has exactly zero iceServers (no STUN, no TURN)
+  PASS  Relayed connection detected as RELAYED
+  PASS  Candidate type is relay
+  PASS  RTT reported from stats (42 ms)
+  PASS  Host/srflx connection detected as DIRECT
+  PASS  Candidate type is host
+  PASS  RTT reported from stats (15 ms)
+
+Relay Privacy Results: 12 passed, 0 failed
+
+--- Running Native WebRTC Framing (V2 34B + V1) ---
+=== MUVLK Phase 6 Native WebRTC Transport Suite ===
+
+  PASS  Encoded frame contains 34-byte binary header + payload (V2)
+  PASS  Decoded frame version matches TRANSPORT_VERSION (2)
+  PASS  Decoded frame type is CHAT_ENVELOPE
+  PASS  Decoded frame ID matches original uint64
+  PASS  Decoded chunk index is 0
+  PASS  Decoded total chunks is 1
+  PASS  Decoded payload length matches original
+  PASS  Decoded transport session ID matches original
+  PASS  Decoded payload bytes match original bit-for-bit
+  PASS  V1 frame length is 14 + payload length
+  PASS  Decoded V1 frame version is 1
+  PASS  Decoded V1 frameId matches uint32 789
+  PASS  Decoded V1 payload matches original
+  PASS  First arrival of frame is recognized as new
+  PASS  Duplicate arrival of same frame ID & chunk is recognized and discarded
+  PASS  High watermark is configured to 1 MiB
+  PASS  Low watermark is configured to 256 KiB
+  PASS  Conservative fallback chunk size is 16 KiB
+  PASS  Initial peer transport state is IDLE
+  PASS  Initial peer crypto state is NONE
+  PASS  Transport state advances to CONNECTED
+  PASS  Crypto state is TRANSPORT_CONNECTED (NOT yet identity verified)
+  PASS  Crypto state advances to CRYPTO_HANDSHAKE_COMPLETE independently
+  PASS  Crypto state advances to TRIPLE_RATCHET_ACTIVE
+  PASS  Transport drops to RECONNECTING while crypto state remains TRIPLE_RATCHET_ACTIVE
+  PASS  After disconnect, transport state is IDLE/closed and crypto is NONE
+  PASS  Lexicographic tie-breaker is asymmetric
+  PASS  Peer with lower ID is IMPOLITE (Alice)
+  PASS  Peer with higher ID is POLITE (Bob)
+
+Native WebRTC Results: 29 passed, 0 failed
+
+--- Running FileDEK Transport Regression ---
+=== MUVLK Phase 6 FileDEK Transport Regression Suite ===
+
+  PASS  All file chunks encrypted with FileDEK
+  PASS  Transport frames generated with V2 header (34 bytes)
+  PASS  Frame 1000 decoded with type FILE_CHUNK
+  PASS  Frame 1000 version is V2
+  PASS  Frame 1001 decoded with type FILE_CHUNK
+  PASS  Frame 1001 version is V2
+  PASS  Frame 1002 decoded with type FILE_CHUNK
+  PASS  Frame 1002 version is V2
+  PASS  Frame 1003 decoded with type FILE_CHUNK
+  PASS  Frame 1003 version is V2
+  PASS  Frame 1004 decoded with type FILE_CHUNK
+  PASS  Frame 1004 version is V2
+  PASS  Recovered file length exactly matches original (65,536 bytes)
+  PASS  Decrypted file matches original bit-for-bit (ZERO corruption)
+  PASS  Tampered file chunk strictly rejected by AES-GCM AEAD authentication
+  PASS  Tampered session AAD (altered recipient) strictly rejected by AEAD authentication
+
+FileDEK Transport Regression Results: 16 passed, 0 failed
+
+--- Running Signaling Outage Transport Resilience ---
+=== MUVLK Phase 6 Signaling Outage Suite ===
+
+  PASS  Pre-outage: Alice transport is CONNECTED
+  PASS  Pre-outage: Bob transport is CONNECTED
+  PASS  Pre-outage: Crypto state is TRIPLE_RATCHET_ACTIVE
+  PASS  Pre-outage message delivered to Bob
+  [Simulated Event] Signaling server crashed/disconnected for both peers.
+  PASS  Signaling server connection lost for Alice
+  PASS  Signaling server connection lost for Bob
+  PASS  DataChannel to Bob remains OPEN during signaling outage
+  PASS  DataChannel to Alice remains OPEN during signaling outage
+  PASS  Alice transport state stays CONNECTED during signaling outage
+  PASS  Bob transport state stays CONNECTED during signaling outage
+  PASS  Alice crypto state remains TRIPLE_RATCHET_ACTIVE during signaling outage
+  PASS  Bob received message sent during signaling outage
+  PASS  Alice received message sent during signaling outage
+  PASS  Alice decoded Bob message with 100% data integrity during outage
+  PASS  Bob decoded Alice message with 100% data integrity during outage
+  [Simulated Event] Signaling server recovered.
+  PASS  Signaling reconnected without resetting established WebRTC DataChannel
+
+Signaling Outage Results: 16 passed, 0 failed
+
+--- Running TURN Outage & Privacy Fail-Closed ---
+=== MUVLK Phase 6 TURN Outage & Privacy Test Suite ===
+
+  PASS  DIRECT mode configures iceTransportPolicy to "all"
+  PASS  DIRECT mode includes STUN in iceServers even if TURN credentials are absent
+  PASS  DIRECT mode establishes direct connection without operational TURN relay
+  PASS  RELAY_ONLY fails closed (throws immediately) when TURN credentials are null/missing
+  PASS  RELAY_ONLY sets iceTransportPolicy to "relay"
+  PASS  RELAY_ONLY filters and selects relay candidate exclusively
+  PASS  RELAY_ONLY fails closed when TURN is unreachable (no direct fallback permitted)
+  PASS  Remote peer observes ONLY TURN relay IP (zero counterparty IP leak)
+
+TURN Outage Results: 8 passed, 0 failed
+
+--- Running Chromium Browser E2E Suite ---
+=== MUVLK Phase 6 Headless Chromium E2E Suite ===
+
+1. Starting Signaling Server on port 8085 ...
+2. Starting HTTP Static Server on port 8095 ...
+Test HTTP server listening on http://127.0.0.1:8095
+3. Launching Headless Chrome on CDP port 9226 ...
+4. Connected to Chrome: Chrome/152.0.7977.83
+5. Attaching WebSocket debugger to Phase 6 test tab...
+6. Awaiting Phase 6 browser test completion (polling window.__PHASE6_REPORT__)...
+  [Browser Console] [Phase6-E2E] Initializing MUVLK Phase 6 Native WebRTC Browser Conformance Suite...
+  [Browser Console] [Phase6-E2E] Alice PeerID: 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [Phase6-E2E] Bob PeerID:   b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [Phase6-E2E] Connecting Alice and Bob to signaling server...
+  [Browser Console] [Phase6-E2E] PASS: Alice signaling connected to WebSocket
+  [Browser Console] [Phase6-E2E] PASS: Bob signaling connected to WebSocket
+  [Browser Console] [Phase6-E2E] Joining rendezvous room...
+  [Browser Console] [Phase6-E2E] Waiting for peer discovery & DataChannel open...
+  [Browser Console] [NativeWebRTC] Peer joined room: b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] ICE state: checking for 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [NativeWebRTC] Connection state: connecting for 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [NativeWebRTC] ICE state: checking for b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] Connection state: connecting for b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] ICE state: connected for 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [NativeWebRTC] ICE state: connected for b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] Connection state: connected for 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [NativeWebRTC] Connection state: connected for b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] DataChannel open with b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] DataChannel open with 19e55359ed2367d18ae09be926eb4b73
+  [Browser Console] [Phase6-E2E] PASS: Native WebRTC DataChannels OPEN on both Alice and Bob
+  [Browser Console] [Phase6-E2E] PASS: Alice transport state is CONNECTED
+  [Browser Console] [Phase6-E2E] PASS: Bob transport state is CONNECTED
+  [Browser Console] [Phase6-E2E] PASS: Crypto state is TRANSPORT_CONNECTED (unverified transport, crypto not yet active)
+  [Browser Console] [Phase6-E2E] PASS: Bob crypto state is TRANSPORT_CONNECTED
+  [Browser Console] [Phase6-E2E] Performing post-quantum handshake over DataChannel...
+  [Browser Console] [Phase6-E2E] PASS: Bob received PQ_HANDSHAKE_INIT over DataChannel
+  [Browser Console] [Phase6-E2E] PASS: Alice received PQ_HANDSHAKE_REPLY over DataChannel
+  [Browser Console] [Phase6-E2E] PASS: Alice crypto state advanced to TRIPLE_RATCHET_ACTIVE
+  [Browser Console] [Phase6-E2E] PASS: Bob crypto state advanced to TRIPLE_RATCHET_ACTIVE
+  [Browser Console] [Phase6-E2E] Testing bidirectional message exchange...
+  [Browser Console] [Phase6-E2E] PASS: Bob received Alice message with 100% data integrity
+  [Browser Console] [Phase6-E2E] PASS: Alice received Bob message with 100% data integrity
+  [Browser Console] [Phase6-E2E] Testing Extreme100 encrypted message over DataChannel...
+  [Browser Console] [Phase6-E2E] PASS: Bob received binary Extreme100 payload over DataChannel
+  [Browser Console] [Phase6-E2E] PASS: Bob successfully decrypted Extreme100 payload with 100-layer integrity verified
+  [Browser Console] [Phase6-E2E] Testing large chunked payload (>64 KiB)...
+  [Browser Console] [Phase6-E2E] PASS: Bob received reassembled large payload
+  [Browser Console] [Phase6-E2E] PASS: Reassembled payload size matches exactly (80000 == 80000)
+  [Browser Console] [Phase6-E2E] PASS: Reassembled 80 KiB payload matches original bit-for-bit (ZERO corruption)
+  [Browser Console] [Phase6-E2E] Testing transport frame deduplication (ratchet protection)...
+  [Browser Console] [Phase6-E2E] PASS: Initial frame delivered to application
+  [Browser Console] [Phase6-E2E] PASS: Duplicate transport frame strictly discarded by deduplication guard
+  [Browser Console] [Phase6-E2E] Testing ICE restart with persistent crypto state...
+  [Browser Console] [Phase6-E2E] PASS: Crypto state is TRIPLE_RATCHET_ACTIVE before ICE restart
+  [Browser Console] [NativeWebRTC] ICE restart 1/3 for b454586df3e9d2f33fbaea4654502086 (delay 1000ms)
+  [Browser Console] [Phase6-E2E] PASS: Alice transport state recovers to CONNECTED following ICE restart
+  [Browser Console] [Phase6-E2E] PASS: Crypto state preserved as TRIPLE_RATCHET_ACTIVE across ICE restart (Ratchet NEVER downgraded)
+  [Browser Console] [Phase6-E2E] Testing transport survival across signaling outage...
+  [Browser Console] [Signaling] Reconnecting in 1000ms (attempt 1)...
+  [Browser Console] [Signaling] Reconnecting in 1000ms (attempt 1)...
+  [Browser Console] [Phase6-E2E] PASS: Alice signaling socket closed
+  [Browser Console] [Phase6-E2E] PASS: Bob signaling socket closed
+  [Browser Console] [Phase6-E2E] PASS: Bob received message over WebRTC DataChannel during total signaling outage
+  [Browser Console] [Phase6-E2E] PASS: Alice received reply over WebRTC DataChannel during total signaling outage
+  [Browser Console] [Phase6-E2E] ALL PHASE 6 BROWSER E2E TESTS PASSED (100% PASS RATE)
+  [Browser Console] [NativeWebRTC] DataChannel closed with b454586df3e9d2f33fbaea4654502086
+  [Browser Console] [NativeWebRTC] DataChannel closed with 19e55359ed2367d18ae09be926eb4b73
+
+============================================================
+PHASE 6 CHROMIUM BROWSER CONFORMANCE RESULTS:
+STATUS: PASSED
+TOTAL ASSERTIONS: 27
+PASSED: 27
+FAILED: 0
+============================================================
+
+
+============================================================
+PHASE 6 TRANSPORT MASTER VERIFICATION SUMMARY:
+============================================================
+  Transport Source Audit                             : PASS (7 passed, 0 failed)
+  Signaling Protocol                                 : PASS (11 passed, 0 failed)
+  Signaling Security (Canonical AAD + Session Keys)  : PASS (34 passed, 0 failed)
+  TURN Ephemeral Credentials (RFC 8656)              : PASS (17 passed, 0 failed)
+  Transport Reconnect & State Decoupling             : PASS (14 passed, 0 failed)
+  Transport Stress & Boundary                        : PASS (5 passed, 0 failed)
+  Manual Out-of-Band Signaling                       : PASS (14 passed, 0 failed)
+  Relay Privacy & IP Protection                      : PASS (12 passed, 0 failed)
+  Native WebRTC Framing (V2 34B + V1)                : PASS (29 passed, 0 failed)
+  FileDEK Transport Regression                       : PASS (16 passed, 0 failed)
+  Signaling Outage Transport Resilience              : PASS (16 passed, 0 failed)
+  TURN Outage & Privacy Fail-Closed                  : PASS (8 passed, 0 failed)
+  Chromium Browser E2E (Real WebRTC + Signaling)     : PASS (27 passed, 0 failed)
+------------------------------------------------------------
+TOTAL PASSED TRANSPORT ASSERTIONS: 210
+TOTAL FAILED TRANSPORT ASSERTIONS: 0
+============================================================
+

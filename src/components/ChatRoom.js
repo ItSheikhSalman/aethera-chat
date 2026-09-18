@@ -599,9 +599,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Build the shareable invite link using the CURRENT invite secret.
   // After rotation, currentInviteSecret changes so new links use the new capability.
-  const buildInviteLink = () => {
+  const buildInviteLink = (ttlMinutes = 60) => {
     const base = `${window.location.origin}/j/${roomId}`;
-    const secret = currentInviteSecret || optPassword;
+    let secret = currentInviteSecret || optPassword;
+    if (secret && ttlMinutes > 0) {
+      const expiresAt = Date.now() + ttlMinutes * 60_000;
+      secret = `${secret}_exp${expiresAt}`;
+    }
     return secret ? `${base}#${secret}` : base;
   };
 
@@ -646,8 +650,15 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     addToast('Invite rotated — old links revoked', 'success');
   };
 
-  // Initialize peer connection
+  const [confirmedUsername, setConfirmedUsername] = useState(username || '');
+  const [showNamePrompt, setShowNamePrompt] = useState(!username && !isHost);
+
+  // Initialize WebRTC and Peer Connection
   useEffect(() => {
+    if (showNamePrompt) return; // Block initialization until name is confirmed
+    if (!roomId) return;
+    if (peerRef.current) return;
+
     const peer = new PeerManager();
     peerRef.current = peer;
 
@@ -944,6 +955,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
 
     peer.onHandRaise = () => { };
+    peer.onNameChange = (peerId, newName) => {
+      setPeers(current => current.map(p => p.id === peerId ? { ...p, username: newName } : p));
+    };
+
     peer.onReaction = (peerId, emoji, messageId, action) => {
       if (messageId && emoji) {
         setMessageReactions(prev => {
@@ -982,7 +997,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setTimeout(() => router.push('/'), 2000);
     };
 
-    peer.init(roomId, username, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
+    peer.init(roomId, confirmedUsername, isHost, { isPrivate: optPrivate, password: optPassword, requiresApproval: optApproval }).catch(err => {
       console.error('Failed to init peer:', err);
       // Fail-closed room-auth error (no invite secret / password): surface an
       // actionable message instead of a bare "connection failed" banner.
@@ -1820,6 +1835,45 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       </div>
     );
   };
+
+  if (showNamePrompt) {
+    return (
+      <div className="chat-hub" style={{ height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+        <div style={{ background: '#1e293b', padding: '24px', borderRadius: '12px', width: '90%', maxWidth: '400px', border: '1px solid rgba(255,255,255,0.1)' }}>
+          <h2 style={{ margin: '0 0 16px 0', fontSize: '18px', color: '#fff' }}>Join Secure Room</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '16px' }}>Enter your display name to join this encrypted session.</p>
+          <input
+            type="text"
+            className="input-field"
+            placeholder="Your name"
+            value={confirmedUsername}
+            onChange={e => setConfirmedUsername(e.target.value)}
+            style={{ width: '100%', marginBottom: '16px' }}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && confirmedUsername.trim()) {
+                localStorage.setItem('sv_username', confirmedUsername.trim());
+                setShowNamePrompt(false);
+              }
+            }}
+            autoFocus
+          />
+          <button
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            disabled={!confirmedUsername.trim()}
+            onClick={() => {
+              if (confirmedUsername.trim()) {
+                localStorage.setItem('sv_username', confirmedUsername.trim());
+                setShowNamePrompt(false);
+              }
+            }}
+          >
+            Join Room
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <>
@@ -3110,8 +3164,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 value={currentDisplayName}
                 onChange={(e) => setCurrentDisplayName(e.target.value)}
                 onBlur={() => {
-                  if (currentDisplayName.trim()) {
-                    localStorage.setItem('sv_username', currentDisplayName.trim());
+                  const newName = currentDisplayName.trim();
+                  if (newName && newName !== username) {
+                    setUsername(newName);
+                    localStorage.setItem('sv_username', newName);
+                    if (peerManager) {
+                      peerManager.updateDisplayName(newName);
+                    }
                     addToast('Display name updated', 'success');
                   }
                 }}

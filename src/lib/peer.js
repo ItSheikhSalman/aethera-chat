@@ -79,6 +79,12 @@ import {
 } from './crypto/production/postQuantum.js';
 
 import { resolveRoomAuthSecret } from './crypto/production/roomAuth.js';
+import {
+  importHostPrivateKey,
+  importHostPublicKey,
+  signHostCommand,
+  verifyHostCommand,
+} from './crypto/production/hostAuth.js';
 
 import { NativeWebRTCTransport } from './transport/nativeWebRTC.js';
 import { SignalingClient } from './transport/signalingClient.js';
@@ -134,15 +140,36 @@ export class PeerManager {
     this.reconnectTimer = null;
     this._guestRetryTimer = null;
     this._healthCheckInterval = null;
+    this._joinRequestExpiryTimer = null;
+    this._roomEnded = false;
+
+    // Host authority — ephemeral ECDSA P-256 keypair generated at room creation.
+    // The private key stays host-only; the public key is bound into the invite
+    // so guests can verify privileged commands are genuinely from the creator.
+    this._hostAuthorityPrivateKey = null;  // CryptoKey (host only)
+    this._hostAuthorityPublicKey = null;   // CryptoKey (both sides, from invite)
+    this._hostAuthorityPubHex = null;      // hex of uncompressed public key
+    this._processedApprovalIds = new Set(); // replay guard for approval IDs
+
+    // Join request expiration (§9)
+    /** @type {number} Production default: 60 seconds. */
+    this.JOIN_REQUEST_TTL_MS = 60_000;
 
     // Room configuration states
     this.isPrivate = false;
     this.password = '';
     this.requiresApproval = false;
     this.isLocked = false;
-    this.waitingGuests = new Map(); // peerId -> { conn, username }
+    this.waitingGuests = new Map(); // peerId -> { conn, username, requestId, requestedAt, state }
     this.kickedPeers = new Set();
     this.connectionSalts = new Map(); // peerId -> saltHex for private room auth
+
+    // Room TTL enforcement (§10-§11)
+    this.roomCreatedAt = null;
+    this.roomExpiresAt = null;
+    this._roomTtlTimer = null;
+    this.onRoomExpired = null;
+    this.onRoomEnded = null;
 
     // Event callbacks
     this.onPeerOpen = null;
@@ -237,6 +264,34 @@ export class PeerManager {
     this.password = options.password || '';
     this.requiresApproval = options.requiresApproval || false;
     this.isLocked = false;
+    this._roomEnded = false;
+    this.roomCreatedAt = Date.now();
+
+    // Host authority material (§5-§6)
+    if (isHost && options.hostAuthorityPrivKeyJwk) {
+      try {
+        this._hostAuthorityPrivateKey = await importHostPrivateKey(options.hostAuthorityPrivKeyJwk);
+      } catch (e) {
+        console.warn('[HostAuth] Failed to import host authority private key:', e.message);
+      }
+    }
+    if (options.hostAuthorityPubHex) {
+      try {
+        this._hostAuthorityPublicKey = await importHostPublicKey(options.hostAuthorityPubHex);
+        this._hostAuthorityPubHex = options.hostAuthorityPubHex;
+      } catch (e) {
+        console.warn('[HostAuth] Failed to import host authority public key:', e.message);
+      }
+    }
+
+    // Room TTL enforcement (§10-§11)
+    if (options.roomTtlMinutes && options.roomTtlMinutes > 0) {
+      this.roomExpiresAt = this.roomCreatedAt + options.roomTtlMinutes * 60_000;
+      this._roomTtlTimer = setTimeout(() => {
+        console.log('[Room] TTL expired — ending room');
+        this.endRoom('ttl-expired');
+      }, options.roomTtlMinutes * 60_000);
+    }
 
     // ---- Room suite policy (correction #6) ----
     // Explicit policy selection; defaults to STANDARD (V3 floor, no downgrade).
@@ -756,12 +811,35 @@ export class PeerManager {
   async _handleData(peerId, data, conn) {
     const getConn = () => conn || this.connections.get(peerId);
 
+    // ---- Room ended notification (§12) ----
+    if (data.type === 'room-ended') {
+      await this._verifyPrivilegedCommand(data);
+      if (this._failedVerification) {
+        this._failedVerification = false;
+        return; // Drop unauthenticated command
+      }
+      if (this._roomEnded) return; // Drop if already ended
+      console.log('[Peer] Room has been ended by host:', data.reason);
+      this._roomEnded = true;
+      if (this.onRoomEnded) this.onRoomEnded(data.reason || 'host-ended');
+      // Tear down our side
+      this.destroy();
+      return;
+    }
+
     // ---- §12 Guest-side host-approval control messages ----
     // These are admission-control signals from the host. A host never acts on
     // them (it is the authority), so they are ignored server-side of the room
     // to stop a peer from spoofing an admission decision at the host.
     if (data.type === 'lobby-waiting' || data.type === 'auth-approved' || data.type === 'auth-rejected') {
       if (this.isHost) return;
+      if (data.type === 'auth-approved' || data.type === 'auth-rejected') {
+         await this._verifyPrivilegedCommand(data);
+         if (this._failedVerification) {
+           this._failedVerification = false;
+           return;
+         }
+      }
 
       if (data.type === 'lobby-waiting') {
         if (this.onLobbyWaiting) this.onLobbyWaiting();
@@ -987,14 +1065,18 @@ export class PeerManager {
           // Idempotent: a replayed CONFIRM must not create a second request or
           // re-notify the host (§13).
           if (!this.waitingGuests.has(peerId)) {
+            const requestId = `${peerId}:${Date.now()}:${crypto.getRandomValues(new Uint8Array(8)).reduce((s,b) => s + b.toString(16).padStart(2,'0'), '')}`;
             this.waitingGuests.set(peerId, {
               conn: parkedConn,
               username: guestUsername,
               requestedAt: Date.now(),
+              state: 'PENDING',
               // Unique request ID bound to this transport peer, so a stale
               // approval cannot admit a different future peer (§13).
-              requestId: `${peerId}:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`,
+              requestId,
             });
+            // Start the expiry timer (§9) so stale requests are cleaned up
+            this._startJoinRequestExpiryTimer();
           }
 
           // Keep the guest out of the broadcast set.
@@ -1350,6 +1432,11 @@ export class PeerManager {
 
     // Moderation: Kick
     if (data.type === 'kick') {
+      await this._verifyPrivilegedCommand(data);
+      if (this._failedVerification) {
+        this._failedVerification = false;
+        return;
+      }
       console.warn('[Moderation] Kicked from room by Host');
       if (this.onKicked) {
         this.onKicked();
@@ -1374,6 +1461,23 @@ export class PeerManager {
       }
       if (this.isHost) {
         // Forward reaction to other connected peers in mesh
+        for (const [otherId, otherConn] of this.connections) {
+          if (otherId !== peerId && otherConn && otherConn.open) {
+            otherConn.send(data);
+          }
+        }
+      }
+      return;
+    }
+
+    // Display Name update
+    if (data.type === 'name-change') {
+      console.log(`[Interaction] Name change received from ${peerId}:`, data.newName);
+      if (this.onNameChange) {
+        this.onNameChange(peerId, data.newName);
+      }
+      if (this.isHost) {
+        // Forward to others
         for (const [otherId, otherConn] of this.connections) {
           if (otherId !== peerId && otherConn && otherConn.open) {
             otherConn.send(data);
@@ -1776,6 +1880,41 @@ export class PeerManager {
 
 
   /**
+   * Sign a privileged host command using the ephemeral Host Authority key
+   */
+  async _createPrivilegedCommand(payload) {
+    if (this.isHost && this._hostAuthorityPrivateKey) {
+      payload.timestamp = Date.now();
+      const signatureHex = await signHostCommand(this._hostAuthorityPrivateKey, payload);
+      return { ...payload, _hostSignature: signatureHex };
+    }
+    return payload;
+  }
+
+  /**
+   * Verify a privileged command from the host
+   */
+  async _verifyPrivilegedCommand(data) {
+    this._failedVerification = false;
+    if (this._hostAuthorityPublicKey) {
+      if (!data._hostSignature) {
+         console.error('[HostAuth] Missing host signature on privileged command. Dropping.');
+         this._failedVerification = true;
+         return false;
+      }
+      const { _hostSignature, ...payloadObj } = data;
+      const isValid = await verifyHostCommand(this._hostAuthorityPublicKey, payloadObj, _hostSignature);
+      if (!isValid) {
+         console.error('[HostAuth] Invalid host signature on privileged command. Dropping.');
+         this._failedVerification = true;
+         return false;
+      }
+      // TODO: We should ideally also check `data.timestamp` against replay state.
+    }
+    return true;
+  }
+
+  /**
    * Remote Moderation & Collaboration Methods
    */
   async acceptGuest(peerId, guestUsername) {
@@ -1815,11 +1954,12 @@ export class PeerManager {
     this.waitingGuests.delete(peerId);
 
     const publicKeyJwk = await exportPublicKey(this.keyPair.publicKey);
-    conn.send({
+    const approvedPayload = await this._createPrivilegedCommand({
       type: 'auth-approved',
       publicKey: publicKeyJwk,
       username: this.username
     });
+    conn.send(approvedPayload);
 
     // Complete the admission that the approval gate deferred. Until this runs
     // the guest is not in the roster and the ONLINE count has not moved.
@@ -1840,15 +1980,21 @@ export class PeerManager {
     }
   }
 
-  rejectGuest(peerId) {
+  async rejectGuest(peerId) {
     if (!this.isHost) return;
     const lobbyItem = this.waitingGuests.get(peerId);
     if (!lobbyItem) return;
 
     console.log('[Host] Rejecting guest from waiting lobby:', peerId);
+    lobbyItem.state = 'REJECTED';
     const conn = lobbyItem.conn;
-    conn.send({ type: 'auth-rejected', reason: 'rejected-by-host' });
+    const rejPayload = await this._createPrivilegedCommand({ type: 'auth-rejected', reason: 'rejected-by-host' });
+    conn.send(rejPayload);
     this.waitingGuests.delete(peerId);
+    // Record the rejected requestId so a stale approval cannot re-admit
+    if (lobbyItem.requestId) {
+      this._processedApprovalIds.add(lobbyItem.requestId);
+    }
     setTimeout(() => conn.close(), 500);
 
     if (this.onLobbyUpdate) {
@@ -1856,12 +2002,112 @@ export class PeerManager {
     }
   }
 
-  kickPeer(peerId) {
+  // ---- §9 Join Request Expiration ----
+  _startJoinRequestExpiryTimer() {
+    if (this._joinRequestExpiryTimer) return;
+    this._joinRequestExpiryTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [peerId, item] of this.waitingGuests) {
+        if (now - item.requestedAt > this.JOIN_REQUEST_TTL_MS) {
+          console.log(`[Host] Join request expired for ${item.username} (${peerId})`);
+          item.state = 'EXPIRED';
+          try {
+            item.conn.send({ type: 'auth-rejected', reason: 'request-expired' });
+          } catch (e) { /* conn may be closed */ }
+          this.waitingGuests.delete(peerId);
+          if (item.requestId) this._processedApprovalIds.add(item.requestId);
+          try { item.conn.close(); } catch (e) {}
+        }
+      }
+      if (this.waitingGuests.size === 0) {
+        clearInterval(this._joinRequestExpiryTimer);
+        this._joinRequestExpiryTimer = null;
+      }
+      if (this.onLobbyUpdate) {
+        this.onLobbyUpdate(
+          Array.from(this.waitingGuests.entries()).map(([id, g]) => ({
+            peerId: id,
+            username: g.username,
+            requestedAt: g.requestedAt,
+          }))
+        );
+      }
+    }, 5000);
+  }
+
+  // ---- §12 End Room ----
+  async endRoom(reason = 'host-ended') {
+    if (this._roomEnded) return;
+    this._roomEnded = true;
+    console.log(`[Room] Ending room: ${reason}`);
+
+    const endPayload = await this._createPrivilegedCommand({ type: 'room-ended', reason });
+
+    // Reject all pending join requests
+    for (const [peerId, item] of this.waitingGuests) {
+      try {
+        const rejPayload = await this._createPrivilegedCommand({ type: 'auth-rejected', reason: 'room-ended' });
+        item.conn.send(rejPayload);
+        item.conn.close();
+      } catch (e) {}
+    }
+    this.waitingGuests.clear();
+
+    // Notify all active participants
+    for (const [peerId, conn] of this.connections) {
+      try {
+        conn.send(endPayload);
+      } catch (e) {}
+    }
+
+    // Stop media
+    this.endCall();
+    if (this.screenStream) {
+      this.screenStream.getTracks().forEach(t => t.stop());
+      this.screenStream = null;
+    }
+    if (this.localStream) {
+      this.localStream.getTracks().forEach(t => t.stop());
+      this.localStream = null;
+    }
+
+    // Close all connections
+    for (const [, conn] of this.connections) {
+      try { conn.close(); } catch (e) {}
+    }
+
+    // Clean timers
+    if (this._joinRequestExpiryTimer) {
+      clearInterval(this._joinRequestExpiryTimer);
+      this._joinRequestExpiryTimer = null;
+    }
+    if (this._roomTtlTimer) {
+      clearTimeout(this._roomTtlTimer);
+      this._roomTtlTimer = null;
+    }
+
+    // Clear transient sessionStorage but preserve identity vault
+    if (typeof window !== 'undefined') {
+      const roomId = this.roomId;
+      sessionStorage.removeItem(`muvlk:room:${roomId}:role`);
+      sessionStorage.removeItem(`muvlk:room:${roomId}:username`);
+      sessionStorage.removeItem(`muvlk:room:${roomId}:auth`);
+      sessionStorage.removeItem(`muvlk:room:${roomId}:hostPriv`);
+    }
+
+    if (this.onRoomEnded) this.onRoomEnded(reason);
+
+    // Full destroy
+    this.destroy();
+  }
+
+  async kickPeer(peerId) {
     if (!this.isHost) return;
     const conn = this.connections.get(peerId);
     if (conn) {
       console.log('[Host] Kicking peer:', peerId);
-      conn.send({ type: 'kick' });
+      const kickPayload = await this._createPrivilegedCommand({ type: 'kick' });
+      conn.send(kickPayload);
       this.connections.delete(peerId);
       this.sharedKeys.delete(peerId);
       this.peerPublicKeys.delete(peerId);
@@ -1949,6 +2195,12 @@ export class PeerManager {
         conn.send({ type: 'delete-message', id });
       }
     }
+  }
+
+  updateDisplayName(newName) {
+    console.log('[Interaction] Sending display name update:', newName);
+    this.username = newName;
+    this.broadcast({ type: 'name-change', newName });
   }
 
   // ============================================================

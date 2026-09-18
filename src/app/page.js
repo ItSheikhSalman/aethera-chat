@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { generateRoomCode } from '@/lib/utils';
+import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
 import {
   MuvlkLogo,
   LockIcon,
@@ -104,12 +105,16 @@ function HomeContent() {
     const secretBytes = new Uint8Array(32);
     crypto.getRandomValues(secretBytes);
     const secretHex = Array.from(secretBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-    const finalSecret = roomPassword ? `${secretHex}_${btoa(encodeURIComponent(roomPassword))}` : secretHex;
+    
+    // Generate Host Authority
+    const { pubKeyHex, privKeyJwk } = await generateHostAuthority();
+    const finalSecret = roomPassword ? `${secretHex}_${btoa(encodeURIComponent(roomPassword))}_${pubKeyHex}` : `${secretHex}_${pubKeyHex}`;
 
     // Store host configuration in sessionStorage
     sessionStorage.setItem(`muvlk:room:${code}:role`, 'host');
     sessionStorage.setItem(`muvlk:room:${code}:username`, username.trim());
     sessionStorage.setItem(`muvlk:room:${code}:auth`, finalSecret);
+    sessionStorage.setItem(`muvlk:room:${code}:hostPriv`, JSON.stringify(privKeyJwk));
 
     // Clean URL redirect
     window.location.href = `/chat/${code}`;

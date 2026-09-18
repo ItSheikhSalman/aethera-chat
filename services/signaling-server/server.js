@@ -46,6 +46,8 @@ const config = {
   turnCredentialTtl: parseInt(process.env.TURN_CREDENTIAL_TTL_SECONDS || '1800', 10),
   turnRealm: process.env.TURN_REALM || 'muvlk.local',
   rateLimitTurnPerSocket: parseInt(process.env.RATE_LIMIT_TURN_CREDENTIALS_PER_SOCKET || '5', 10),
+  maxConnectionsPerIp: parseInt(process.env.MAX_CONNECTIONS_PER_IP || '50', 10),
+  maxMalformedPerWindow: parseInt(process.env.MAX_MALFORMED_FRAMES_PER_WINDOW || '10', 10),
 };
 
 // Validate TURN secret is not default
@@ -108,15 +110,37 @@ const wss = new WebSocketServer({
 });
 
 // Per-socket state
-const socketState = new WeakMap(); // ws -> { ip, rendezvousId, peerId, lastPing }
+const socketState = new WeakMap(); // ws -> { ip, rendezvousId, peerId, lastPing, malformedCount, malformedResetAt }
+const ipConnectionCounts = new Map(); // ip -> count
 
 function getClientIp(req) {
   return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
 }
 
+function trackIpConnect(ip) {
+  const count = (ipConnectionCounts.get(ip) || 0) + 1;
+  ipConnectionCounts.set(ip, count);
+  return count;
+}
+
+function trackIpDisconnect(ip) {
+  const count = (ipConnectionCounts.get(ip) || 1) - 1;
+  if (count <= 0) ipConnectionCounts.delete(ip);
+  else ipConnectionCounts.set(ip, count);
+}
+
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req);
-  const state = { ip: clientIp, rendezvousId: null, peerId: null, lastPing: Date.now() };
+  
+  // Per-IP connection limit (§14)
+  const ipCount = trackIpConnect(clientIp);
+  if (ipCount > config.maxConnectionsPerIp) {
+    trackIpDisconnect(clientIp);
+    ws.close(4429, 'Too many connections');
+    return;
+  }
+
+  const state = { ip: clientIp, rendezvousId: null, peerId: null, lastPing: Date.now(), malformedCount: 0, malformedResetAt: Date.now() + 60000 };
   socketState.set(ws, state);
 
   console.log(`[WS] Connection from ${clientIp}`);
@@ -167,7 +191,18 @@ wss.on('connection', (ws, req) => {
 
       handleMessage(ws, state, msg, clientIp);
     } catch (err) {
-      console.error('[WS] Message processing error:', err.message);
+      // Track malformed frames (§14)
+      const now = Date.now();
+      if (now > state.malformedResetAt) {
+        state.malformedCount = 0;
+        state.malformedResetAt = now + 60000;
+      }
+      state.malformedCount++;
+      if (state.malformedCount > config.maxMalformedPerWindow) {
+        console.warn(`[WS] Too many malformed frames from ${clientIp}, terminating`);
+        ws.terminate();
+        return;
+      }
       sendError(ws, 'Invalid message');
     }
   });
@@ -177,6 +212,7 @@ wss.on('connection', (ws, req) => {
       roomManager.leaveRoom(state.rendezvousId, state.peerId);
       rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
     }
+    trackIpDisconnect(clientIp);
     console.log(`[WS] Disconnected: ${clientIp}`);
   });
 

@@ -185,7 +185,7 @@ console.log('\n--- §12-§14 Host approval admission gate ---');
     const conn = { peer: 'guest-1', open: true, send: (d) => sent.push(d), close: () => {} };
     pm.waitingGuests.set('guest-1', { conn, username: 'GuestAli', requestedAt: Date.now() });
 
-    pm.rejectGuest('guest-1');
+    await pm.rejectGuest('guest-1');
 
     assert(sent.some(m => m.type === 'auth-rejected'), 'rejected guest is told the request was declined');
     assert(!pm.waitingGuests.has('guest-1'), 'rejected guest is removed from the lobby');
@@ -240,7 +240,7 @@ console.log('\n--- §12-§14 Host approval admission gate ---');
     assert(!pm.peerPublicKeys.has('guest-3'), 'a non-host cannot register a peer into the roster');
 
     pm.isHost = false;
-    pm.rejectGuest('guest-3');
+    await pm.rejectGuest('guest-3');
     assert(pm.waitingGuests.has('guest-3'), 'a non-host cannot act on the host lobby at all');
   }
 }
