@@ -1,19 +1,8 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useState, Suspense } from 'react';
-import { useRouter } from 'next/navigation';
-import dynamic from 'next/dynamic';
-
-const ChatRoom = dynamic(() => import('@/components/ChatRoom'), {
-  ssr: false,
-  loading: () => (
-    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
-      <div className="spinner" />
-      <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading secure room...</p>
-    </div>
-  ),
-});
+import ChatRoom from '@/components/ChatRoom';
 
 export default function ChatRoomPage() {
   return (
@@ -31,7 +20,14 @@ export default function ChatRoomPage() {
 function ChatRoomContent() {
   const params = useParams();
   const router = useRouter();
-  const roomId = params?.roomId;
+
+  // Robust roomId resolution from params or window.location.pathname
+  let rawRoomId = params?.roomId;
+  if (!rawRoomId && typeof window !== 'undefined') {
+    const match = window.location.pathname.match(/\/chat\/([A-Za-z0-9]+)/);
+    if (match) rawRoomId = match[1];
+  }
+  const roomId = rawRoomId ? String(rawRoomId).toUpperCase() : '';
 
   const [username, setUsername] = useState('');
   const [isHost, setIsHost] = useState(false);
@@ -43,10 +39,7 @@ function ChatRoomContent() {
   const [guestNameInput, setGuestNameInput] = useState('');
 
   useEffect(() => {
-    if (!roomId) {
-      router.push('/');
-      return;
-    }
+    if (!roomId) return;
 
     if (typeof window !== 'undefined') {
       const storedRole = sessionStorage.getItem(`muvlk:room:${roomId}:role`);

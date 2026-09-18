@@ -5,7 +5,12 @@ import { useParams } from 'next/navigation';
 
 export default function BootstrapInvitePage() {
   const params = useParams();
-  const roomId = params?.roomId;
+  let rawRoomId = params?.roomId;
+  if (!rawRoomId && typeof window !== 'undefined') {
+    const match = window.location.pathname.match(/\/j\/([A-Za-z0-9]+)/);
+    if (match) rawRoomId = match[1];
+  }
+  const roomId = rawRoomId ? String(rawRoomId).toUpperCase() : '';
 
   useEffect(() => {
     if (!roomId) return;
