@@ -37,7 +37,8 @@ export async function runRendezvousAttempt(runIndex = 1) {
     }
 
     // Connect Host
-    hostWs = new WebSocket(SIGNAL_URL);
+    const wsOpts = { origin: 'http://localhost:3000' };
+    hostWs = new WebSocket(SIGNAL_URL, wsOpts);
 
     hostWs.on('open', () => {
       hostConnectedAt = Date.now();
@@ -89,7 +90,7 @@ export async function runRendezvousAttempt(runIndex = 1) {
     });
 
     function connectGuest() {
-      guestWs = new WebSocket(SIGNAL_URL);
+      guestWs = new WebSocket(SIGNAL_URL, wsOpts);
 
       guestWs.on('open', () => {
         guestConnectedAt = Date.now();
