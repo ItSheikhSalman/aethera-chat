@@ -155,6 +155,7 @@ export class SignalingHub {
         }
 
         const msg = JSON.parse(dataStr);
+        this.sendJson(ws, { type: 'DEBUG_TRACE', step: '0_parsed_message', msgType: msg?.type });
         if (!msg || !msg.type) {
           this.sendError(ws, 'Invalid message format');
           return;
@@ -229,11 +230,14 @@ export class SignalingHub {
 
   handleRoomJoin(ws, state, msg, clientIp) {
     try {
+      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '1_enter_handleRoomJoin', rendezvousId: msg.rendezvousId });
+
       if (!msg.rendezvousId || !msg.peerId) {
         this.sendError(ws, 'ROOM_JOIN requires rendezvousId and peerId');
         return;
       }
 
+      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '2_before_rate_limit' });
       if (!this.rateLimiter.checkJoinRate(clientIp)) {
         this.sendError(ws, 'Join rate limit exceeded');
         return;
@@ -246,7 +250,10 @@ export class SignalingHub {
       state.rendezvousId = msg.rendezvousId;
       state.peerId = msg.peerId;
 
+      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '3_before_roomManager_joinRoom' });
       const result = this.roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
+      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '4_after_roomManager_joinRoom', result });
+
       if (result.error) {
         this.sendError(ws, result.error);
         return;
