@@ -73,14 +73,16 @@ export class SignalingHub {
   }
 
   sendJson(ws, obj) {
-    if (ws.readyState === 1) {
-      try {
+    try {
+      if (ws && (ws.readyState === 1 || ws.readyState === undefined)) {
         ws.send(JSON.stringify(obj));
-      } catch (e) {
-        console.error('[SignalingHub] sendJson error:', e.message);
+      } else if (ws && typeof ws.send === 'function') {
+        ws.send(JSON.stringify(obj));
+      } else {
+        console.warn('[SignalingHub] sendJson skipped, readyState is', ws?.readyState);
       }
-    } else {
-      console.warn('[SignalingHub] sendJson skipped, readyState is', ws.readyState);
+    } catch (e) {
+      console.error('[SignalingHub] sendJson error:', e.message);
     }
   }
 
@@ -307,7 +309,7 @@ export class SignalingHub {
     if (msg.to) {
       const sent = this.roomManager.forwardToPeer(state.rendezvousId, state.peerId, msg.to, forwarded);
       if (!sent) {
-        this.sendError(ws, 'Target peer not found');
+        this.roomManager.broadcastToRoom(state.rendezvousId, state.peerId, forwarded);
       }
     } else {
       this.roomManager.broadcastToRoom(state.rendezvousId, state.peerId, forwarded);
@@ -352,7 +354,7 @@ export class SignalingHub {
 
     const sent = this.roomManager.forwardToPeer(state.rendezvousId, state.peerId, recipientHex, buf);
     if (!sent) {
-      this.sendError(ws, 'Target peer not found');
+      this.roomManager.broadcastToRoom(state.rendezvousId, state.peerId, buf);
     }
   }
 }

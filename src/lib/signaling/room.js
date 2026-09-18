@@ -80,6 +80,9 @@ export class RoomManager {
 
     // Cleanup timer
     this._cleanupInterval = setInterval(() => this._cleanup(), 60000);
+    if (this._cleanupInterval && typeof this._cleanupInterval.unref === 'function') {
+      this._cleanupInterval.unref();
+    }
   }
 
   /**

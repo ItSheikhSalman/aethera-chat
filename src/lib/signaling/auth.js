@@ -81,6 +81,9 @@ export class RateLimiter {
     this.iceCounts = new Map();
 
     this._cleanupInterval = setInterval(() => this._cleanup(), 30000);
+    if (this._cleanupInterval && typeof this._cleanupInterval.unref === 'function') {
+      this._cleanupInterval.unref();
+    }
   }
 
   checkMessageRate(ws) {

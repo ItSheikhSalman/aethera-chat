@@ -327,6 +327,11 @@ export class SignalingClient {
         return;
       }
 
+      const myIdHex = transportPeerIdToHex(this.transportPeerId);
+      if (msg.from && msg.from === myIdHex) return;
+      if (msg.to && msg.to !== myIdHex) return;
+      if (msg.type === SignalingMessageType.ROOM_JOIN && msg.peerId === myIdHex) return;
+
       switch (msg.type) {
         case SignalingMessageType.PEER_LIST:
           if (this.onPeerList && Array.isArray(msg.peers)) {
