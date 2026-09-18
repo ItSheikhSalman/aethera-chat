@@ -119,34 +119,38 @@ export class SignalingHub {
           return;
         }
 
-        // Determine if message is JSON control frame or binary envelope.
-        // Reverse proxies (Vercel Edge, Cloudflare, etc.) may forward WebSocket frames with binary opcode.
-        // A binary signaling envelope starts with 2-byte header length (0x00, 0x7A = 122).
-        // A JSON control message starts with '{' (0x7B).
-        let isJson = false;
+        // Normalize rawData across strings, Buffers, Arrays of Buffers, and ArrayBuffers
         let dataStr = null;
+        let buf = null;
 
         if (typeof rawData === 'string') {
-          isJson = true;
           dataStr = rawData;
+        } else if (Buffer.isBuffer(rawData)) {
+          buf = rawData;
+        } else if (Array.isArray(rawData)) {
+          buf = Buffer.concat(rawData);
+        } else if (rawData instanceof ArrayBuffer) {
+          buf = Buffer.from(rawData);
         } else {
-          const firstByte = (Buffer.isBuffer(rawData) || rawData instanceof Uint8Array)
-            ? rawData[0]
-            : (rawData && rawData[0]);
+          buf = Buffer.from(rawData);
+        }
 
-          if (firstByte === 0x7b || firstByte === 0x22) { // '{' or '"'
-            isJson = true;
-            dataStr = rawData.toString('utf8');
+        // Check if content is a JSON control frame (starts with '{' 0x7b or '"' 0x22)
+        if (!dataStr && buf && buf.length > 0) {
+          const firstByte = buf[0];
+          if (firstByte === 0x7b || firstByte === 0x22) {
+            dataStr = buf.toString('utf8');
           }
         }
 
-        if (!isJson && isBinary) {
-          this.handleBinaryMessage(ws, state, rawData);
+        // If not JSON and marked binary, route to binary signaling envelope handler
+        if (!dataStr && isBinary && buf) {
+          this.handleBinaryMessage(ws, state, buf);
           return;
         }
 
-        if (!dataStr) {
-          dataStr = rawData.toString('utf8');
+        if (!dataStr && buf) {
+          dataStr = buf.toString('utf8');
         }
 
         if (dataStr.length > SIZE_LIMITS.ABSOLUTE) {
@@ -155,7 +159,6 @@ export class SignalingHub {
         }
 
         const msg = JSON.parse(dataStr);
-        this.sendJson(ws, { type: 'DEBUG_TRACE', step: '0_parsed_message', msgType: msg?.type });
         if (!msg || !msg.type) {
           this.sendError(ws, 'Invalid message format');
           return;
@@ -230,14 +233,11 @@ export class SignalingHub {
 
   handleRoomJoin(ws, state, msg, clientIp) {
     try {
-      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '1_enter_handleRoomJoin', rendezvousId: msg.rendezvousId });
-
       if (!msg.rendezvousId || !msg.peerId) {
         this.sendError(ws, 'ROOM_JOIN requires rendezvousId and peerId');
         return;
       }
 
-      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '2_before_rate_limit' });
       if (!this.rateLimiter.checkJoinRate(clientIp)) {
         this.sendError(ws, 'Join rate limit exceeded');
         return;
@@ -250,10 +250,7 @@ export class SignalingHub {
       state.rendezvousId = msg.rendezvousId;
       state.peerId = msg.peerId;
 
-      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '3_before_roomManager_joinRoom' });
       const result = this.roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
-      this.sendJson(ws, { type: 'DEBUG_TRACE', step: '4_after_roomManager_joinRoom', result });
-
       if (result.error) {
         this.sendError(ws, result.error);
         return;
