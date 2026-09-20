@@ -214,10 +214,11 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
         data: chunkPayload,
         encrypted: isEncrypted,
       };
-      try { conn.send(chunkMsg); } catch (e) {}
+      try { conn.send(chunkMsg); } catch (e) { console.error("conn.send error:", e); }
     }
 
     const progress = Math.round(((i + 1) / totalChunks) * 100);
+    console.log(`[FileTransfer Debug] i=${i}, total=${totalChunks}, progress=${progress}%`);
     if (onProgress) onProgress(progress);
 
     if (i % 2 === 1) {
@@ -225,6 +226,7 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
     }
   }
 
+  console.log(`[FileTransfer Debug] loop finished!`);
   await new Promise(resolve => setTimeout(resolve, 60));
 
   const endMsg = { type: 'file-end', fileId, messageId };
@@ -240,9 +242,7 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
 // ============================================================================
 
 export class FileReceiver {
-  constructor(myPeerId, senderPeerId, sessionId) {
-    this.myPeerId = myPeerId;
-    this.senderPeerId = senderPeerId;
+  constructor(sessionId) {
     this.sessionId = sessionId;
     
     this.files = new Map(); // fileId -> { chunks, metadata, total, dek, prefix64 }
@@ -251,7 +251,7 @@ export class FileReceiver {
     this.onError = null;
   }
 
-  async handleData(data, sharedKey) {
+  async handleData(data, sharedKey, senderPeerId, myPeerId) {
     if (data.type === 'file-start') {
       // P0 file security bounds (§34) — sourced from the single central
       // constants module so limits cannot drift between call sites.
@@ -343,9 +343,9 @@ export class FileReceiver {
         try {
           const sessionInfo = {
             protocol: 2,
-            sessionId: this.sessionId || [this.myPeerId, this.senderPeerId].sort().join('_'),
-            senderId: this.senderPeerId,
-            recipientId: this.myPeerId,
+            sessionId: this.sessionId || [myPeerId, senderPeerId].sort().join('_'),
+            senderId: senderPeerId,
+            recipientId: myPeerId,
             totalChunks: fileData.total,
             cryptoVersion: 2
           };
