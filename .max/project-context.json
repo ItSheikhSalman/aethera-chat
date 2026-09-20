@@ -1,5 +1,5 @@
 {
-  "scanned_at": "2026-09-17T17:17:06.020Z",
+  "scanned_at": "2026-09-20T14:49:00.300Z",
   "project_name": "Chatting Website",
   "project_path": "d:\\Chatting Website",
   "type": [
@@ -22,8 +22,9 @@
       "version": "1.0.0",
       "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party",
       "scripts": {
-        "dev": "next dev",
+        "dev": "node scripts/dev-full.mjs",
         "dev:full": "node scripts/dev-full.mjs",
+        "dev:next": "next dev",
         "signaling": "node services/signaling-server/server.js",
         "build": "next build",
         "start": "next start",
@@ -32,7 +33,7 @@
         "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs"
       }
     },
-    "README.md": "# MUVLK Protocol V3\n\nPost-quantum, end-to-end encrypted WebRTC chat. A Next.js (App Router) web client, a\nstandalone Node.js WebSocket **signaling** server, and a **coturn** STUN/TURN relay.\nMedia and messages travel peer-to-peer over encrypted WebRTC data channels; the\nsignaling server only brokers opaque, content-blind rendezvous envelopes and never\nsees plaintext, keys, or media.\n\n> **Release state: `AUDIT_READY_EXTERNAL_AUDIT_PENDING`.**\n> All local engineering gates are green. This build is **not** authorized for\n> production release: it still requires an independent external security audit and\n> verification on live infrastructure. See\n> [`MUVLK_FINAL_RELEASE_GATE.md`](MUVLK_FINAL_RELEASE_GATE.md) and\n> [`FINAL_DELIVERY/`](FINAL_DELIVERY/).\n\n---\n\n## What this is (and is not)\n\n- It **"
+    "README.md": "# MUVLK Protocol V3\r\n\r\nPost-quantum, end-to-end encrypted WebRTC chat. A Next.js (App Router) web client, a\r\nstandalone Node.js WebSocket **signaling** server, and a **coturn** STUN/TURN relay.\r\nMedia and messages travel peer-to-peer over encrypted WebRTC data channels; the\r\nsignaling server only brokers opaque, content-blind rendezvous envelopes and never\r\nsees plaintext, keys, or media.\r\n\r\n> **Release state: `AUDIT_READY_EXTERNAL_AUDIT_PENDING`.**\r\n> All local engineering gates are green. This build is **not** authorized for\r\n> production release: it still requires an independent external security audit and\r\n> verification on live infrastructure. See\r\n> [`MUVLK_FINAL_RELEASE_GATE.md`](MUVLK_FINAL_RELEASE_GATE.md) and\r\n> [`FINAL_DELIVERY/`](FINAL_DELIVERY/).\r\n\r\n---\r\n\r\n## What this is (and"
   },
   "source_structure": [
     "src"
@@ -47,6 +48,7 @@
     "qrcode",
     "react",
     "react-dom",
+    "@playwright/test",
     "shamir-secret-sharing"
   ],
   "description": "Fully encrypted P2P chat with video/audio calls - no database, no 3rd party"
