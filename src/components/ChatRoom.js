@@ -1138,7 +1138,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         if (peerRef.current) {
           sendFileToPeers(
             peerRef.current.connections,
-            username,
+            peerRef.current.peer?.id,
             file,
             (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
             fileMessageId,
@@ -1233,7 +1233,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         if (peerRef.current) {
           sendFileToPeers(
             peerRef.current.connections,
-            username,
+            peerRef.current.peer?.id,
             file,
             (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
             fileMessageId,
