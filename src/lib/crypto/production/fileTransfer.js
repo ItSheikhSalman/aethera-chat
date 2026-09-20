@@ -72,7 +72,7 @@ export async function decryptChunk(encryptedData, dek, fileId, prefix64, index, 
   );
 }
 
-const CHUNK_SIZE = 16000;
+const CHUNK_SIZE = 8000;
 
 function uint8ToBase64(bytes) {
   let binary = '';

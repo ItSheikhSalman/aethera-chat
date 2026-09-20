@@ -286,6 +286,29 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Core State
   const [messages, setMessages] = useState([]);
+  
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId) {
+      const saved = sessionStorage.getItem(`muvlk:chat:${roomId}`);
+      if (saved) {
+        try {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) setMessages(parsed);
+        } catch(e) {}
+      }
+    }
+  }, [roomId]);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && roomId && messages.length > 0) {
+      const saveable = messages.map(m => {
+        if (m.type === 'file' && m.fileUrl) return { ...m, fileUrl: null, fileReady: false };
+        return m;
+      });
+      try { sessionStorage.setItem(`muvlk:chat:${roomId}`, JSON.stringify(saveable)); } catch (e) {}
+    }
+  }, [messages, roomId]);
+
   const [inputText, setInputText] = useState('');
   const [peers, setPeers] = useState([]);
   const [isConnected, setIsConnected] = useState(false);
@@ -2535,7 +2558,46 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     <MicIcon size={18} />
                   </button>
 
-{/* Burn Timer Hidden */}
+                  {/* Burn Timer Button & Menu */}
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      className="floating-action-icon-btn"
+                      onClick={() => setShowBurnTimerPicker(!showBurnTimerPicker)}
+                      title="Disappearing Messages"
+                      style={{ position: 'relative', color: burnTimer > 0 ? '#ef4444' : 'inherit' }}
+                    >
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                      </svg>
+                      {burnTimer > 0 && (
+                        <span style={{ position: 'absolute', top: -4, right: -4, background: '#ef4444', color: '#fff', fontSize: '9px', fontWeight: 'bold', padding: '1px 3px', borderRadius: '4px' }}>
+                          {burnTimer >= 3600 ? `${burnTimer/3600}h` : burnTimer >= 60 ? `${burnTimer/60}m` : `${burnTimer}s`}
+                        </span>
+                      )}
+                    </button>
+                    {showBurnTimerPicker && (
+                      <div className="popup-menu" style={{ bottom: '100%', marginBottom: '8px', left: '50%', transform: 'translateX(-50%)' }}>
+                        {[
+                          { label: 'Off', val: 0 },
+                          { label: '30 Seconds', val: 30 },
+                          { label: '1 Minute', val: 60 },
+                          { label: '5 Minutes', val: 300 },
+                          { label: '1 Hour', val: 3600 }
+                        ].map(opt => (
+                          <div
+                            key={opt.val}
+                            className={`menu-item ${burnTimer === opt.val ? 'active' : ''}`}
+                            onClick={() => { setBurnTimer(opt.val); setShowBurnTimerPicker(false); }}
+                            style={{ display: 'flex', justifyContent: 'space-between' }}
+                          >
+                            <span>{opt.label}</span>
+                            {burnTimer === opt.val && <SingleCheckIcon size={14} className="text-green-400" />}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
                   <input
                     type="text"
