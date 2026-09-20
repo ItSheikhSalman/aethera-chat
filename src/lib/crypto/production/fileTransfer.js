@@ -74,9 +74,10 @@ export async function decryptChunk(encryptedData, dek, fileId, prefix64, index, 
 
 const CHUNK_SIZE = 8000;
 
-function uint8ToBase64(bytes) {
+function uint8ToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
   let binary = '';
-  const len = bytes.byteLength;
+  const len = bytes.length;
   for (let i = 0; i < len; i++) {
     binary += String.fromCharCode(bytes[i]);
   }
