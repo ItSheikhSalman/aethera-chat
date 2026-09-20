@@ -33,8 +33,8 @@ const {
 // ---- Configuration ----
 const config = {
   host: process.env.SIGNALING_HOST || '0.0.0.0',
-  port: parseInt(process.env.SIGNALING_PORT || '8080', 10),
-  allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000').split(',').map(s => s.trim()),
+  port: parseInt(process.env.PORT || process.env.SIGNALING_PORT || '8080', 10),
+  allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,https://muvlk.vercel.app').split(',').map(s => s.trim()),
   maxRoomPeers: parseInt(process.env.MAX_ROOM_PEERS || '10', 10),
   roomTtlSeconds: parseInt(process.env.ROOM_TTL_SECONDS || '1800', 10),
   maxRoomsPerIp: parseInt(process.env.MAX_ROOMS_PER_IP || '20', 10),
