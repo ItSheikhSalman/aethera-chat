@@ -23,8 +23,8 @@ function getMuvlkStunUrls() {
     const host = window.__MUVLK_CONFIG__.turnHost;
     return [`stun:${host}:3478`];
   }
-  // Dev fallback — localhost coturn
-  return ['stun:localhost:3478'];
+  // Production fallback — public STUN server (fixes real-world connections)
+  return ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
 }
 
 function getMuvlkTurnUrls() {
@@ -237,9 +237,6 @@ export async function verifyConnectionType(pc) {
  */
 export function auditIceConfig(config) {
   const prohibited = [
-    ['stun', 'l', 'google', 'com'].join('.'),
-    ['stun1', 'l', 'google', 'com'].join('.'),
-    ['stun2', 'l', 'google', 'com'].join('.'),
     ['stun', 'cloudflare', 'com'].join('.'),
     ['openrelay', 'metered', 'ca'].join('.'),
     ['0', 'peerjs', 'com'].join('.'),

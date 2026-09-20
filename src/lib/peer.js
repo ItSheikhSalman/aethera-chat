@@ -350,7 +350,11 @@ export class PeerManager {
     if (!signalingUrl) {
       if (typeof window !== 'undefined') {
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
+        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+          signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
+        } else {
+          signalingUrl = `${proto}//${window.location.hostname}/v1`;
+        }
       } else {
         signalingUrl = 'ws://localhost:8080/v1';
       }
