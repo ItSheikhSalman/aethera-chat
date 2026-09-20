@@ -1138,12 +1138,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         if (peerRef.current) {
           sendFileToPeers(
             peerRef.current.connections,
-            peerRef.current.peerPublicKeys,
             username,
             file,
             (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
             fileMessageId,
-            peerRef.current.sharedKeys
+            peerRef.current.sharedKeys,
+            peerRef.current.sessionStates || new Map()
           );
         }
       }
@@ -1233,12 +1233,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         if (peerRef.current) {
           sendFileToPeers(
             peerRef.current.connections,
-            peerRef.current.peerPublicKeys,
             username,
             file,
             (progress) => setTransferProgress(prev => ({ ...prev, [fileMessageId]: progress })),
             fileMessageId,
-            peerRef.current.sharedKeys
+            peerRef.current.sharedKeys,
+            peerRef.current.sessionStates || new Map()
           );
         }
       };
