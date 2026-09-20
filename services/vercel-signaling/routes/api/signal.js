@@ -1,4 +1,3 @@
-import { defineWebSocketHandler } from 'nitropack/runtime';
 
 export default defineWebSocketHandler({
   open(peer) {
