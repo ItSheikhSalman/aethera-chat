@@ -825,36 +825,34 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       const result = await fileReceiver.handleData(data, sharedKey, peerId, peer.peer?.id);
       if (result?.type === 'file-progress') {
         setTransferProgress(prev => ({ ...prev, [result.fileId]: result.progress }));
+      } else if (result?.type === 'file-complete') {
+        if (result.messageId && result.url) storeFileBlob(result.messageId, result.url);
+        setTransferProgress(prev => { const next = { ...prev }; delete next[result.fileId]; return next; });
+        setMessages(prev => {
+          const exists = prev.some(msg => msg.id === result.messageId);
+          if (exists) {
+            return prev.map(msg =>
+              msg.id === result.messageId
+                ? { ...msg, fileUrl: result.url, fileName: result.fileName, fileSize: result.fileSize, fileType: result.fileType, fileReady: true }
+                : msg
+            );
+          }
+          return [...prev, {
+            id: result.messageId,
+            type: 'file',
+            text: '',
+            sender: 'Peer',
+            fileName: result.fileName,
+            fileSize: result.fileSize,
+            fileType: result.fileType,
+            fileUrl: result.url,
+            fileReady: true,
+            timestamp: Date.now(),
+            received: true,
+            isMe: false,
+          }];
+        });
       }
-    };
-
-    fileReceiver.onFileComplete = (result) => {
-      if (result.messageId && result.url) storeFileBlob(result.messageId, result.url);
-      setTransferProgress(prev => { const next = { ...prev }; delete next[result.fileId]; return next; });
-      setMessages(prev => {
-        const exists = prev.some(msg => msg.id === result.messageId);
-        if (exists) {
-          return prev.map(msg =>
-            msg.id === result.messageId
-              ? { ...msg, fileUrl: result.url, fileName: result.fileName, fileSize: result.fileSize, fileType: result.fileType, fileReady: true }
-              : msg
-          );
-        }
-        return [...prev, {
-          id: result.messageId,
-          type: 'file',
-          text: '',
-          sender: 'Peer',
-          fileName: result.fileName,
-          fileSize: result.fileSize,
-          fileType: result.fileType,
-          fileUrl: result.url,
-          fileReady: true,
-          timestamp: Date.now(),
-          received: true,
-          isMe: false,
-        }];
-      });
     };
 
     peer.onCallIncoming = async (call) => {

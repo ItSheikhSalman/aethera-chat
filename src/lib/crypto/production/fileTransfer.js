@@ -361,9 +361,11 @@ export class FileReceiver {
       fileData.chunks[data.index] = chunkData;
       fileData.received++;
 
+      const progress = Math.round((fileData.received / fileData.total) * 100);
       if (this.onProgress) {
-        this.onProgress(data.fileId, Math.round((fileData.received / fileData.total) * 100));
+        this.onProgress(data.fileId, progress);
       }
+      return { type: 'file-progress', fileId: data.fileId, progress };
     }
     else if (data.type === 'file-end') {
       const fileData = this.files.get(data.fileId);
@@ -380,8 +382,16 @@ export class FileReceiver {
         this.onComplete(data.fileId, dataUrl, fileData.metadata, fileData.messageId);
       }
       
-      // Clear memory
       this.files.delete(data.fileId);
+      return {
+        type: 'file-complete',
+        fileId: data.fileId,
+        messageId: fileData.messageId,
+        url: dataUrl,
+        fileName: fileData.metadata?.fileName,
+        fileSize: fileData.metadata?.fileSize,
+        fileType: fileData.metadata?.fileType
+      };
     }
   }
 }
