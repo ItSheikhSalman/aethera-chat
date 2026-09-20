@@ -21,7 +21,7 @@ export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
 
   const signalingOrigin =
-    process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk-signaling.vercel.app';
+    process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk.onrender.com';
   const connectSrc = isProd
     ? `'self' ${signalingOrigin} blob: data:`
     : `'self' ws: wss: http: https: blob: data:`;
