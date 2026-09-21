@@ -516,8 +516,8 @@ httpServer.listen(config.port, config.host, () => {
 const selfPingBase = process.env.SELF_PING_URL || process.env.RENDER_EXTERNAL_URL || '';
 if (selfPingBase && typeof fetch === 'function') {
   const healthUrl = `${selfPingBase.replace(/\/+$/, '')}/healthz`;
-  // 10 min < Render's ~15 min idle window, with margin for a missed tick.
-  const SELF_PING_INTERVAL_MS = parseInt(process.env.SELF_PING_INTERVAL_MS || '600000', 10);
+  // 5 min < Render's ~15 min idle window, with margin for a missed tick.
+  const SELF_PING_INTERVAL_MS = parseInt(process.env.SELF_PING_INTERVAL_MS || '300000', 10);
   console.log(`[KeepAlive] Self-ping enabled → ${healthUrl} every ${Math.round(SELF_PING_INTERVAL_MS / 1000)}s`);
   const timer = setInterval(async () => {
     try {

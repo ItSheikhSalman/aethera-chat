@@ -26,11 +26,11 @@ name: keep-signaling-awake
 
 on:
   schedule:
-    # Every 10 minutes, offset off the top of the hour so this repo does
+    # Every 5 minutes, offset off the top of the hour so this repo does
     # not pile onto the :00/:30 spikes every other cron in the world hits.
     # GitHub's free scheduler can drift several minutes under load, so the
     # job itself also pings a few times per run (below) to tighten coverage.
-    - cron: "3,13,23,33,43,53 * * * *"
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
   workflow_dispatch: {}
 
 # Never let two runs overlap; a late run is simply superseded.
