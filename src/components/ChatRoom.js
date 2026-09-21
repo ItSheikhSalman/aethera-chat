@@ -759,8 +759,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             attachPeerConnectionE2EE(call.peerConnection, sharedKey);
           }
           setRemoteStreams(prev => {
-            if (prev.some(s => s.peerId === peerId)) return prev;
-            return [...prev, { peerId, username: peerUsername, stream: remote }];
+            const filtered = prev.filter(s => s.peerId !== peerId);
+            return [...filtered, { peerId, username: peerUsername, stream: remote }];
           });
           peer.mediaConnections.set(peerId, call);
         });
@@ -905,8 +905,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           call.on('stream', (remote) => {
             if (call.peerConnection && sharedKey) attachPeerConnectionE2EE(call.peerConnection, sharedKey);
             setRemoteStreams(prev => {
-              if (prev.some(s => s.peerId === peerId)) return prev;
-              return [...prev, { peerId, username: data.username || 'Guest', stream: remote }];
+              const filtered = prev.filter(s => s.peerId !== peerId);
+              return [...filtered, { peerId, username: data.username || 'Guest', stream: remote }];
             });
             peer.mediaConnections.set(peerId, call);
           });
@@ -927,9 +927,9 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
     peer.onCallStream = (peerId, remote, local) => {
       setRemoteStreams(prev => {
-        if (prev.some(s => s.peerId === peerId)) return prev;
+        const filtered = prev.filter(s => s.peerId !== peerId);
         const peerInfo = peer.peerPublicKeys.get(peerId);
-        return [...prev, { peerId, username: peerInfo?.username || 'Guest', stream: remote }];
+        return [...filtered, { peerId, username: peerInfo?.username || 'Guest', stream: remote }];
       });
       setLocalStream(local);
     };
@@ -1451,8 +1451,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             attachPeerConnectionE2EE(call.peerConnection, sharedKey);
           }
           setRemoteStreams(prev => {
-            if (prev.some(s => s.peerId === peerInfo.peerId)) return prev;
-            return [...prev, { peerId: peerInfo.peerId, username: peerInfo.username, stream: remote }];
+            const filtered = prev.filter(s => s.peerId !== peerInfo.peerId);
+            return [...filtered, { peerId: peerInfo.peerId, username: peerInfo.username, stream: remote }];
           });
           peerRef.current.mediaConnections.set(peerInfo.peerId, call);
         });
@@ -1506,8 +1506,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         }
         setRemoteStreams(prev => {
           const fromPeerId = incomingCall.call.peer;
-          if (prev.some(s => s.peerId === fromPeerId)) return prev;
-          return [...prev, { peerId: fromPeerId, username: incomingCall.from, stream: remote }];
+          const filtered = prev.filter(s => s.peerId !== fromPeerId);
+          return [...filtered, { peerId: fromPeerId, username: incomingCall.from, stream: remote }];
         });
         peerRef.current.mediaConnections.set(incomingCall.call.peer, incomingCall.call);
       });
@@ -1537,8 +1537,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 attachPeerConnectionE2EE(extraCall.peerConnection, extraSharedKey);
               }
               setRemoteStreams(prev => {
-                if (prev.some(s => s.peerId === p.peerId)) return prev;
-                return [...prev, { peerId: p.peerId, username: p.username, stream: remote }];
+                const filtered = prev.filter(s => s.peerId !== p.peerId);
+                return [...filtered, { peerId: p.peerId, username: p.username, stream: remote }];
               });
               peerRef.current.mediaConnections.set(p.peerId, extraCall);
             });
