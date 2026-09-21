@@ -36,19 +36,24 @@ import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 // fair, general guidance — not an exhaustive audit. Product names and
 // trademarks belong to their respective owners.
 // ============================================================
-const COMPARISON_PRODUCTS = ['MUVLK', 'WhatsApp', 'Zoom', 'Messenger', 'Instagram', 'Signal', 'Twilio'];
+const COMPARISON_PRODUCTS = ['MUVLK', 'WhatsApp', 'Zoom', 'Messenger', 'Instagram', 'Signal', 'Discord'];
 const COMPARISON_ROWS = [
   { feature: 'Use instantly — no account or signup', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
-  { feature: 'No phone number or email required', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'No phone number or email required', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'part'] },
   { feature: 'Direct peer-to-peer, not relayed through a company server', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'Direct P2P File Transfer (No server relay)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'End-to-end encrypted by default', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
-  { feature: 'Post-quantum encryption', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'Forward Secrecy (Ratchet-based encryption)', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
+  { feature: 'Post-quantum encryption (Multi-layered)', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'Screensharing with E2EE', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'No messages or media stored on servers', cells: ['yes', 'no', 'no', 'no', 'no', 'part', 'no'] },
-  { feature: 'No ads, no data mining or profiling', cells: ['yes', 'no', 'part', 'no', 'no', 'yes', 'part'] },
+  { feature: 'No IP Address Logging / Tracking', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'No ads, no data mining or profiling', cells: ['yes', 'no', 'part', 'no', 'no', 'yes', 'no'] },
   { feature: 'Disappearing / burn-after-read messages', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
   { feature: 'Built-in host approval lobby', cells: ['yes', 'no', 'yes', 'no', 'no', 'no', 'no'] },
-  { feature: 'Runs in the browser — nothing to install', cells: ['yes', 'part', 'part', 'part', 'part', 'no', 'part'] },
-  { feature: 'Free with no time limits or paid tiers', cells: ['yes', 'yes', 'part', 'yes', 'yes', 'yes', 'no'] },
+  { feature: 'Open Source Client & Server', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'Runs in the browser — nothing to install', cells: ['yes', 'part', 'part', 'part', 'part', 'no', 'yes'] },
+  { feature: 'Free with no time limits or paid tiers', cells: ['yes', 'yes', 'part', 'yes', 'yes', 'yes', 'yes'] },
 ];
 
 function ComparisonMark({ state }) {
@@ -221,7 +226,7 @@ function HomeContent() {
   }, []);
 
   return (
-    <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100vh', scrollBehavior: 'smooth' }}>
+    <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100dvh', scrollBehavior: 'smooth' }}>
       <div className="bg-mesh">
         <div className="mesh-orb" style={{ top: '-10%', left: '-10%', width: '600px', height: '600px', opacity: 0.5 }} />
         <div className="mesh-orb" style={{ bottom: '-10%', right: '-10%', width: '800px', height: '800px', opacity: 0.3, background: 'var(--primary-glow)' }} />
@@ -513,7 +518,7 @@ function HomeContent() {
             <span style={{ color: '#34d399', fontWeight: 700 }}>✓</span> Yes&nbsp;&nbsp;·&nbsp;&nbsp;
             <span style={{ color: '#fbbf24', fontWeight: 700 }}>—</span> Partial / optional&nbsp;&nbsp;·&nbsp;&nbsp;
             <span style={{ color: '#f87171', fontWeight: 700 }}>✕</span> No.&nbsp;
-            Reflects each product&apos;s default consumer configuration as of 2025. Twilio is a developer messaging platform (CPaaS), included for reference. All product names and trademarks belong to their respective owners.
+            Reflects each product&apos;s default consumer configuration as of 2025. All product names and trademarks belong to their respective owners.
           </p>
         </section>
 

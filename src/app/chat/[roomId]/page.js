@@ -93,7 +93,7 @@ function ChatRoomContent() {
 
   if (failedClosed) {
     return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex', flexDirection: 'column' }}>
         <div style={{ color: 'var(--accent-red)', marginBottom: '16px' }}>
           <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
@@ -113,7 +113,7 @@ function ChatRoomContent() {
 
   if (!roomId || !secretResolved) {
     return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex' }}>
         <div className="spinner" />
         <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
           Loading secure room...
@@ -132,7 +132,7 @@ function ChatRoomContent() {
     };
 
     return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex' }}>
         <div className="modal-content" style={{ maxWidth: '420px', width: '90%', padding: '32px' }}>
           <div style={{ textAlign: 'center', marginBottom: '24px' }}>
             <div style={{ display: 'inline-flex', padding: '12px', background: 'rgba(99, 102, 241, 0.1)', borderRadius: '12px', color: '#818cf8', marginBottom: '16px' }}>

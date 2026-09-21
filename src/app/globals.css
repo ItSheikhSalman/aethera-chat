@@ -103,7 +103,7 @@ html {
 }
 
 body {
-  min-height: 100vh;
+  min-height: 100dvh;
   line-height: 1.5;
   overflow-x: hidden;
   background: var(--bg-deep);
@@ -223,7 +223,7 @@ video {
 
 /* Base App Layout */
 .app-container {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }
@@ -637,7 +637,7 @@ video {
 
 /* Hero Section */
 .hero-section {
-  min-height: 100vh;
+  min-height: 100dvh;
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1181,7 +1181,7 @@ video {
    CHAT INTERFACE
    ============================================================ */
 .chat-hub {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1190,7 +1190,7 @@ video {
 }
 
 .chat-container {
-  height: 100vh;
+  height: 100dvh;
   display: flex;
   background: var(--bg-deep);
   overflow: hidden;

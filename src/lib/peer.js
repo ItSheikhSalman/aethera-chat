@@ -1132,8 +1132,13 @@ export class PeerManager {
       console.log('[Peer] Received peer list from host:', data.peers);
       data.peers.forEach(id => {
         if (id !== this.peer?.id && !this.connections.has(id)) {
-          console.log('[Peer] Connecting to mesh peer:', id);
-          this.connectToPeer(id);
+          // Prevent crossover collisions by deterministically deciding who initiates
+          if (this.peer?.id < id) {
+            console.log('[Peer] Connecting to mesh peer:', id);
+            this.connectToPeer(id);
+          } else {
+            console.log('[Peer] Waiting for mesh peer to connect:', id);
+          }
         }
       });
       return;
@@ -1889,7 +1894,7 @@ export class PeerManager {
     //   * do NOT register in peerPublicKeys — the roster and ONLINE count key
     //     off it, so the count must not rise yet.
     //   * do NOT fire onPeerConnected / onEncryptionReady.
-    if (this.isHost && this.requiresApproval) {
+    if (this.isHost && this.requiresApproval && !this.peerPublicKeys.has(peerId)) {
       // Idempotent: a replayed handshake completion must not create a second
       // request or re-notify the host (§13).
       if (!this.waitingGuests.has(peerId)) {

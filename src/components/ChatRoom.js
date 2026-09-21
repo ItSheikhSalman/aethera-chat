@@ -1885,7 +1885,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   if (showNamePrompt) {
     return (
-      <div className="chat-hub" style={{ height: '100vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      <div className="chat-hub" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
         <div style={{ background: '#1e293b', padding: '24px', borderRadius: '12px', width: '90%', maxWidth: '400px', border: '1px solid rgba(255,255,255,0.1)' }}>
           <h2 style={{ margin: '0 0 16px 0', fontSize: '18px', color: '#fff' }}>Join Secure Room</h2>
           <p style={{ color: '#94a3b8', fontSize: '14px', marginBottom: '16px' }}>Enter your display name to join this encrypted session.</p>
