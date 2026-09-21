@@ -1067,87 +1067,14 @@ export class PeerManager {
 
         // ---- §12-§14 HOST APPROVAL GATE ----
         // The handshake above proves the guest holds the room capability. That
-        // is possession of a secret, NOT human admission. When approval mode is
-        // on, park the guest in the lobby instead of admitting them:
-        //   * remove them from this.connections — every room broadcast iterates
-        //     that map, so leaving them in it would deliver messages, files and
-        //     media to an unapproved guest (§14).
-        //   * do NOT register in peerPublicKeys — getConnectedPeers()/the roster
-        //     and the ONLINE count key off it, so the count must not rise yet.
-        //   * do NOT fire onPeerConnected / onEncryptionReady.
+        // is possession of a secret, NOT human admission. Admission — or parking
+        // the guest in the lobby when approval mode is on — is centralized in
+        // _admitOrParkPeer() so the gate is enforced identically here (responder
+        // path) and in the handshake-confirm-ack handler (initiator path).
         // Identity exchange above is deliberately allowed to complete first: it
         // is authentication material, and it is what lets the host see who is
         // actually asking to join.
-        if (this.isHost && this.requiresApproval) {
-          const guestUsername = data.username || 'User';
-          const parkedConn = getConn();
-
-          // Idempotent: a replayed CONFIRM must not create a second request or
-          // re-notify the host (§13).
-          if (!this.waitingGuests.has(peerId)) {
-            const requestId = `${peerId}:${Date.now()}:${crypto.getRandomValues(new Uint8Array(8)).reduce((s,b) => s + b.toString(16).padStart(2,'0'), '')}`;
-            this.waitingGuests.set(peerId, {
-              conn: parkedConn,
-              username: guestUsername,
-              requestedAt: Date.now(),
-              state: 'PENDING',
-              // Unique request ID bound to this transport peer, so a stale
-              // approval cannot admit a different future peer (§13).
-              requestId,
-            });
-            // Start the expiry timer (§9) so stale requests are cleaned up
-            this._startJoinRequestExpiryTimer();
-          }
-
-          // Keep the guest out of the broadcast set.
-          this.connections.delete(peerId);
-
-          if (parkedConn && parkedConn.open) {
-            try {
-              parkedConn.send({ type: 'lobby-waiting' });
-            } catch (err) {
-              console.warn('[Host] could not notify guest of lobby state:', err?.message);
-            }
-          }
-
-          if (this.onLobbyUpdate) {
-            this.onLobbyUpdate(
-              Array.from(this.waitingGuests.entries()).map(([id, g]) => ({
-                peerId: id,
-                username: g.username,
-                requestedAt: g.requestedAt,
-              }))
-            );
-          }
-          return;
-        }
-
-        // Register the peer in the roster now that the session is fully
-        // established. getConnectedPeers() — and therefore the UI peer list and
-        // ONLINE count — keys off peerPublicKeys; without this entry the roster
-        // stays empty and the UI never advances past "Connecting to host…".
-        this.peerPublicKeys.set(peerId, { username: data.username || 'User' });
-
-        if (this.onPeerConnected) this.onPeerConnected(peerId);
-        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');
-
-        if (this.isHost) {
-          const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
-            return id !== peerId && this.sharedKeys.has(id);
-          });
-          if (otherPeerIds.length > 0) {
-            const newGuestConn = this.connections.get(peerId);
-            if (newGuestConn && newGuestConn.open) {
-              newGuestConn.send({ type: 'peer-list', peers: otherPeerIds });
-            }
-            for (const otherId of otherPeerIds) {
-              const otherConn = this.connections.get(otherId);
-              if (otherConn && otherConn.open) {
-                otherConn.send({ type: 'peer-list', peers: [peerId] });
-              }
-            }
-          }
-        }
+        this._admitOrParkPeer(peerId, data.username, getConn());
       } catch (err) {
         console.error('[Peer] processConfirm failed:', err);
       }
@@ -1165,13 +1092,14 @@ export class PeerManager {
 
         await this._exchangeIdentity(peerId, hsm, getConn());
 
-        // Register the peer in the roster now that the session is fully
-        // established (initiator side). See the matching note in the
-        // handshake-confirm handler: the UI peer list keys off peerPublicKeys.
-        this.peerPublicKeys.set(peerId, { username: data.username || 'User' });
-
-        if (this.onPeerConnected) this.onPeerConnected(peerId);
-        if (this.onEncryptionReady) this.onEncryptionReady(peerId, data.username || 'User');
+        // Finish admission — or PARK the guest in the lobby when this host runs
+        // approval mode. This is the initiator-side completion path; routing it
+        // through the same _admitOrParkPeer() helper closes the gap where a host
+        // whose random peerId happened to sort lower than the guest's would
+        // complete the handshake HERE and admit the guest with NO approval (the
+        // gate previously lived only in the responder-side handshake-confirm
+        // handler, so ~half of all joins bypassed the lobby entirely).
+        this._admitOrParkPeer(peerId, data.username, getConn());
       } catch (err) {
         // Fail closed: key confirmation failure means no session.
         console.error('[Peer] processConfirmAck failed:', err.message);
@@ -1932,6 +1860,108 @@ export class PeerManager {
       // TODO: We should ideally also check `data.timestamp` against replay state.
     }
     return true;
+  }
+
+  /**
+   * Finish (or defer) admission for a peer whose handshake just completed.
+   *
+   * Called from BOTH handshake-completion paths — the responder path
+   * (handshake-confirm) and the initiator path (handshake-confirm-ack) — so the
+   * host-approval gate is enforced regardless of which peer's random transport
+   * ID made it the WebRTC initiator. The gate used to live ONLY in the
+   * handshake-confirm handler, so whenever the host's peerId sorted lower than
+   * the guest's, the host completed via the ack path and admitted the guest
+   * with no approval (~50% of joins silently bypassed the lobby).
+   *
+   * @param {string} peerId   transport peer id of the newly-handshaked peer
+   * @param {string} username claimed display name from the handshake payload
+   * @param {object} conn     the live transport connection for this peer
+   * @returns {boolean} true if the peer was parked in the lobby (not admitted)
+   */
+  _admitOrParkPeer(peerId, username, conn) {
+    const guestUsername = username || 'User';
+
+    // ---- §12–§14 HOST APPROVAL GATE ----
+    // Possession of the room secret is NOT human admission. When approval mode
+    // is on, park the guest in the lobby instead of admitting them:
+    //   * remove from this.connections — every room broadcast iterates that
+    //     map, so leaving them in would leak messages/files/media (§14).
+    //   * do NOT register in peerPublicKeys — the roster and ONLINE count key
+    //     off it, so the count must not rise yet.
+    //   * do NOT fire onPeerConnected / onEncryptionReady.
+    if (this.isHost && this.requiresApproval) {
+      // Idempotent: a replayed handshake completion must not create a second
+      // request or re-notify the host (§13).
+      if (!this.waitingGuests.has(peerId)) {
+        const requestId = `${peerId}:${Date.now()}:${crypto.getRandomValues(new Uint8Array(8)).reduce((s, b) => s + b.toString(16).padStart(2, '0'), '')}`;
+        this.waitingGuests.set(peerId, {
+          conn,
+          username: guestUsername,
+          requestedAt: Date.now(),
+          state: 'PENDING',
+          // Unique request ID bound to this transport peer, so a stale approval
+          // cannot admit a different future peer (§13).
+          requestId,
+        });
+        // Start the expiry timer (§9) so stale requests are cleaned up.
+        this._startJoinRequestExpiryTimer();
+      }
+
+      // Keep the guest out of the broadcast set.
+      this.connections.delete(peerId);
+
+      if (conn && conn.open) {
+        try {
+          conn.send({ type: 'lobby-waiting' });
+        } catch (err) {
+          console.warn('[Host] could not notify guest of lobby state:', err?.message);
+        }
+      }
+
+      if (this.onLobbyUpdate) {
+        this.onLobbyUpdate(
+          Array.from(this.waitingGuests.entries()).map(([id, g]) => ({
+            peerId: id,
+            username: g.username,
+            requestedAt: g.requestedAt,
+          }))
+        );
+      }
+      return true;
+    }
+
+    // ---- Normal admission ----
+    // Register the peer now that the session is fully established.
+    // getConnectedPeers() — and therefore the UI peer list and ONLINE count —
+    // keys off peerPublicKeys; without this entry the roster stays empty and the
+    // UI never advances past "Connecting to host…". Idempotent so a replayed
+    // completion cannot double-fire the roster callbacks.
+    if (!this.peerPublicKeys.has(peerId)) {
+      this.peerPublicKeys.set(peerId, { username: guestUsername });
+      if (this.onPeerConnected) this.onPeerConnected(peerId);
+      if (this.onEncryptionReady) this.onEncryptionReady(peerId, guestUsername);
+    }
+
+    // Host mesh: introduce the newcomer and existing peers to each other so a
+    // multi-party room forms a full mesh rather than a star through the host.
+    if (this.isHost) {
+      const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
+        return id !== peerId && this.sharedKeys.has(id);
+      });
+      if (otherPeerIds.length > 0) {
+        const newGuestConn = this.connections.get(peerId);
+        if (newGuestConn && newGuestConn.open) {
+          newGuestConn.send({ type: 'peer-list', peers: otherPeerIds });
+        }
+        for (const otherId of otherPeerIds) {
+          const otherConn = this.connections.get(otherId);
+          if (otherConn && otherConn.open) {
+            otherConn.send({ type: 'peer-list', peers: [peerId] });
+          }
+        }
+      }
+    }
+    return false;
   }
 
   /**

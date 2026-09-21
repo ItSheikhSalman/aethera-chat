@@ -27,6 +27,52 @@ import {
 import QRCodeModal from '@/components/QRCodeModal';
 import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 
+// ============================================================
+// Landing-page feature comparison
+//
+// Each cell is one of: 'yes' (supported), 'part' (partial / optional /
+// configuration-dependent), or 'no' (not supported). States reflect each
+// product's DEFAULT consumer configuration as of 2025 and are intended as
+// fair, general guidance — not an exhaustive audit. Product names and
+// trademarks belong to their respective owners.
+// ============================================================
+const COMPARISON_PRODUCTS = ['MUVLK', 'WhatsApp', 'Zoom', 'Messenger', 'Instagram', 'Signal', 'Twilio'];
+const COMPARISON_ROWS = [
+  { feature: 'Use instantly — no account or signup', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'No phone number or email required', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'Direct peer-to-peer, not relayed through a company server', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'End-to-end encrypted by default', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
+  { feature: 'Post-quantum encryption', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'No messages or media stored on servers', cells: ['yes', 'no', 'no', 'no', 'no', 'part', 'no'] },
+  { feature: 'No ads, no data mining or profiling', cells: ['yes', 'no', 'part', 'no', 'no', 'yes', 'part'] },
+  { feature: 'Disappearing / burn-after-read messages', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
+  { feature: 'Built-in host approval lobby', cells: ['yes', 'no', 'yes', 'no', 'no', 'no', 'no'] },
+  { feature: 'Runs in the browser — nothing to install', cells: ['yes', 'part', 'part', 'part', 'part', 'no', 'part'] },
+  { feature: 'Free with no time limits or paid tiers', cells: ['yes', 'yes', 'part', 'yes', 'yes', 'yes', 'no'] },
+];
+
+function ComparisonMark({ state }) {
+  if (state === 'yes') {
+    return (
+      <span title="Yes" aria-label="Yes" style={{ display: 'inline-flex', color: '#34d399' }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
+      </span>
+    );
+  }
+  if (state === 'part') {
+    return (
+      <span title="Partial or optional" aria-label="Partial or optional" style={{ display: 'inline-flex', color: '#fbbf24' }}>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+      </span>
+    );
+  }
+  return (
+    <span title="No" aria-label="No" style={{ display: 'inline-flex', color: '#f87171', opacity: 0.85 }}>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+    </span>
+  );
+}
+
 export default function Home() {
   return (
     <Suspense fallback={
@@ -192,6 +238,7 @@ function HomeContent() {
           </div>
           <div className="nav-links">
             <a href="#features">Features</a>
+            <a href="#compare">Compare</a>
             <a href="#how-it-works">How It Works</a>
             <a href="#security">Security</a>
             <a href="#privacy">Privacy</a>
@@ -248,6 +295,7 @@ function HomeContent() {
 
         <div className="mobile-drawer-links">
           <a href="#features" onClick={() => setMobileMenuOpen(false)}>Features</a>
+          <a href="#compare" onClick={() => setMobileMenuOpen(false)}>Compare</a>
           <a href="#how-it-works" onClick={() => setMobileMenuOpen(false)}>How It Works</a>
           <a href="#security" onClick={() => setMobileMenuOpen(false)}>Security</a>
           <a href="#privacy" onClick={() => setMobileMenuOpen(false)}>Privacy</a>
@@ -397,6 +445,76 @@ function HomeContent() {
               <p>MUVLK separates signaling state from established peer communication so supported sessions can continue even when rendezvous infrastructure is no longer required.</p>
             </div>
           </div>
+        </section>
+
+        {/* 4b. HOW MUVLK COMPARES */}
+        <section id="compare" className="landing-section" style={{ padding: '80px 6%' }}>
+          <div className="section-header">
+            <h2 className="section-title">How MUVLK Compares</h2>
+            <p className="section-subtitle">
+              Every other app routes your conversations — and the metadata around them — through its own servers, behind an account tied to your phone or identity. MUVLK connects you directly, with nothing to sign up for and nothing stored.
+            </p>
+          </div>
+
+          <div
+            className="comparison-scroll"
+            style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', maxWidth: 1080, margin: '0 auto', borderRadius: 16, border: '1px solid rgba(255, 255, 255, 0.08)', background: 'rgba(10, 14, 26, 0.6)' }}
+          >
+            <table style={{ width: '100%', minWidth: 720, borderCollapse: 'collapse', fontSize: 14 }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left', padding: '16px 18px', color: '#94a3b8', fontWeight: 600, position: 'sticky', left: 0, background: '#0b0e18', zIndex: 2, minWidth: 220 }}>
+                    Feature
+                  </th>
+                  {COMPARISON_PRODUCTS.map((p, i) => (
+                    <th
+                      key={p}
+                      style={{
+                        padding: '16px 12px',
+                        textAlign: 'center',
+                        fontWeight: 800,
+                        color: i === 0 ? '#fff' : '#cbd5e1',
+                        background: i === 0 ? 'linear-gradient(180deg, rgba(99, 102, 241, 0.28), rgba(99, 102, 241, 0.06))' : 'transparent',
+                        minWidth: i === 0 ? 100 : 84,
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {p}
+                      {i === 0 && (
+                        <div style={{ fontSize: 10, fontWeight: 700, color: '#a5b4fc', marginTop: 2, letterSpacing: 0.5 }}>THIS APP</div>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON_ROWS.map((row) => (
+                  <tr key={row.feature} style={{ borderTop: '1px solid rgba(255, 255, 255, 0.06)' }}>
+                    <td style={{ textAlign: 'left', padding: '13px 18px', color: '#e2e8f0', fontWeight: 500, position: 'sticky', left: 0, background: '#0b0e18', zIndex: 1 }}>
+                      {row.feature}
+                    </td>
+                    {row.cells.map((c, ci) => (
+                      <td
+                        key={ci}
+                        style={{ padding: '13px 12px', textAlign: 'center', background: ci === 0 ? 'rgba(99, 102, 241, 0.08)' : 'transparent' }}
+                      >
+                        <span style={{ display: 'inline-flex', justifyContent: 'center' }}>
+                          <ComparisonMark state={c} />
+                        </span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <p style={{ textAlign: 'center', color: '#64748b', fontSize: 12, maxWidth: 780, margin: '18px auto 0', lineHeight: 1.6 }}>
+            <span style={{ color: '#34d399', fontWeight: 700 }}>✓</span> Yes&nbsp;&nbsp;·&nbsp;&nbsp;
+            <span style={{ color: '#fbbf24', fontWeight: 700 }}>—</span> Partial / optional&nbsp;&nbsp;·&nbsp;&nbsp;
+            <span style={{ color: '#f87171', fontWeight: 700 }}>✕</span> No.&nbsp;
+            Reflects each product&apos;s default consumer configuration as of 2025. Twilio is a developer messaging platform (CPaaS), included for reference. All product names and trademarks belong to their respective owners.
+          </p>
         </section>
 
         {/* 5. HOW MUVLK WORKS */}

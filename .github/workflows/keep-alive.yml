@@ -1,0 +1,82 @@
+# ============================================================
+# MUVLK — Signaling server keep-alive
+#
+# The signaling server runs on Render's FREE tier, which spins the
+# instance down after ~15 minutes with no inbound HTTP traffic. A cold
+# start then takes ~30–60s, during which every room shows
+# "Waiting for connection…" and no peer can rendezvous — this is the
+# root cause of "room connect nahi hota" in production.
+#
+# This workflow is the EXTERNAL waker: GitHub's scheduler hits the
+# public /healthz endpoint on a fixed cadence so the instance never
+# idles long enough to sleep (and is woken again quickly if it ever
+# does). It pairs with the in-process self-ping in server.js — the
+# self-ping keeps a RUNNING instance warm; this workflow is what wakes
+# a STOPPED one, since a stopped instance cannot ping itself.
+#
+# Cost note: keeping one service awake 24/7 ≈ 730 instance-hours/month,
+# within Render's 750 free instance-hours (fine as the only free web
+# service on the account).
+#
+# The URL can be overridden without editing this file by setting a repo
+# variable named KEEPALIVE_URL (Settings → Secrets and variables →
+# Actions → Variables).
+# ============================================================
+name: keep-signaling-awake
+
+on:
+  schedule:
+    # Every 10 minutes, offset off the top of the hour so this repo does
+    # not pile onto the :00/:30 spikes every other cron in the world hits.
+    # GitHub's free scheduler can drift several minutes under load, so the
+    # job itself also pings a few times per run (below) to tighten coverage.
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch: {}
+
+# Never let two runs overlap; a late run is simply superseded.
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ping /healthz (with cold-start tolerant retries)
+        env:
+          # Repo variable override → default to the production Render URL.
+          TARGET: ${{ vars.KEEPALIVE_URL || 'https://muvlk.onrender.com/healthz' }}
+        run: |
+          set -u
+          # Three pings ~90s apart. If the instance was asleep, the first
+          # request triggers the cold start and later ones confirm it is up,
+          # so a single scheduled run both WAKES and VERIFIES the server.
+          overall_ok=1
+          for attempt in 1 2 3; do
+            echo "::group::Ping attempt $attempt → $TARGET"
+            # --max-time 90 covers a full Render cold start; retry transient
+            # network/5xx a few times inside curl too.
+            code=$(curl -sS -o /tmp/body.txt -w '%{http_code}' \
+                        --max-time 90 --retry 3 --retry-all-errors --retry-delay 5 \
+                        "$TARGET" || echo "000")
+            echo "HTTP $code"
+            head -c 400 /tmp/body.txt || true
+            echo ""
+            if [ "$code" = "200" ]; then
+              echo "OK"
+            else
+              echo "Non-200 (server may still be waking)"
+              overall_ok=0
+            fi
+            echo "::endgroup::"
+            [ "$attempt" -lt 3 ] && sleep 90 || true
+          done
+          # Don't fail the scheduled job just because a cold start was slow —
+          # the point is to generate traffic, not to gate CI. Surface the
+          # status in the log and always exit success so retries keep firing.
+          if [ "$overall_ok" = "1" ]; then
+            echo "Signaling server healthy."
+          else
+            echo "::warning::Signaling server did not return 200 on every ping (likely a slow cold start)."
+          fi

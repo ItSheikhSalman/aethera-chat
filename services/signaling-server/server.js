@@ -504,6 +504,38 @@ httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
 });
 
+// ---- Self-Ping Keep-Alive (free-tier anti-sleep) ----
+// Render's free tier stops the instance after ~15 min without inbound HTTP,
+// and a cold start then takes ~30–60s during which no room can rendezvous.
+// While the instance IS running, a periodic request to its own PUBLIC URL
+// counts as inbound traffic and resets that idle timer, so it never sleeps.
+// (Waking a STOPPED instance still needs an external hit — that is the
+// .github/workflows/keep-alive.yml cron; a stopped instance cannot ping
+// itself.) Disabled locally: it only arms when a public base URL is known,
+// which on Render is provided automatically via RENDER_EXTERNAL_URL.
+const selfPingBase = process.env.SELF_PING_URL || process.env.RENDER_EXTERNAL_URL || '';
+if (selfPingBase && typeof fetch === 'function') {
+  const healthUrl = `${selfPingBase.replace(/\/+$/, '')}/healthz`;
+  // 10 min < Render's ~15 min idle window, with margin for a missed tick.
+  const SELF_PING_INTERVAL_MS = parseInt(process.env.SELF_PING_INTERVAL_MS || '600000', 10);
+  console.log(`[KeepAlive] Self-ping enabled → ${healthUrl} every ${Math.round(SELF_PING_INTERVAL_MS / 1000)}s`);
+  const timer = setInterval(async () => {
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 30000);
+      const res = await fetch(healthUrl, { signal: controller.signal, headers: { 'user-agent': 'muvlk-self-ping' } });
+      clearTimeout(t);
+      if (!res.ok) console.warn(`[KeepAlive] Self-ping got HTTP ${res.status}`);
+    } catch (err) {
+      // Never let a transient failure crash the process — just log and retry
+      // on the next tick.
+      console.warn('[KeepAlive] Self-ping failed:', err?.message || err);
+    }
+  }, SELF_PING_INTERVAL_MS);
+  // Do not keep the event loop alive solely for the ping timer.
+  if (typeof timer.unref === 'function') timer.unref();
+}
+
 // Graceful shutdown
 process.on('SIGTERM', () => {
   console.log('[Server] SIGTERM received, shutting down...');

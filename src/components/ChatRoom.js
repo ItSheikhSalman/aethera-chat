@@ -355,6 +355,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // P0 Security Hardening: Host approval lobby
   const [lobbyGuests, setLobbyGuests] = useState([]);
   const [joinApprovalEnabled, setJoinApprovalEnabled] = useState(true);
+  // Guest-side: true while parked in the host's approval lobby. The handshake
+  // may briefly fire onPeerConnected before the host's `lobby-waiting` arrives
+  // (either handshake role can complete first), so this flag gates the guest's
+  // chat UI until the host actually admits them.
+  const [waitingForApproval, setWaitingForApproval] = useState(false);
 
   // P0 Security Hardening: Safety Numbers
   const [peerSafetyNumbers, setPeerSafetyNumbers] = useState({});
@@ -937,8 +942,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       }));
     };
 
-    peer.onLobbyWaiting = () => addSystemMessage('Waiting for host approval…');
+    peer.onLobbyWaiting = () => {
+      setWaitingForApproval(true);
+      addSystemMessage('Waiting for host approval…');
+    };
     peer.onLobbyAdmitted = () => {
+      setWaitingForApproval(false);
       if (!hasAdmittedToastRef.current) {
         hasAdmittedToastRef.current = true;
         addToast('Admitted to room!', 'success');
@@ -947,6 +956,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
     // §12/§83: host declined admission — fail closed and leave the room.
     peer.onLobbyRejected = () => {
+      setWaitingForApproval(false);
       addToast('The host declined your request to join this room.', 'error');
       addSystemMessage('Join request rejected by host.');
       setTimeout(() => router.push('/'), 2500);
@@ -3401,6 +3411,33 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* Guest-side: parked in the host's approval lobby */}
+      {!isHost && waitingForApproval && (
+        <div className="modal-overlay" style={{ zIndex: 10600 }}>
+          <div onClick={e => e.stopPropagation()} style={{
+            width: '100%', maxWidth: '380px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
+            borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
+            padding: '32px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, textAlign: 'center'
+          }}>
+            <div style={{ width: 56, height: 56, borderRadius: '50%', background: 'rgba(251, 191, 36, 0.12)', border: '1px solid rgba(251, 191, 36, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fbbf24' }}>
+              <div className="spinner" style={{ width: 26, height: 26, border: '3px solid rgba(251,191,36,0.25)', borderTopColor: '#fbbf24', borderRadius: '50%', animation: 'rotate 0.9s linear infinite' }} />
+            </div>
+            <div>
+              <h3 style={{ fontSize: 17, fontWeight: 800, color: '#f1f5f9', margin: 0 }}>Waiting for host approval</h3>
+              <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 8, lineHeight: 1.5 }}>
+                Your connection is encrypted and verified. The host has been notified and must admit you before you can see the conversation.
+              </div>
+            </div>
+            <button
+              onClick={() => router.push('/')}
+              style={{ padding: '9px 20px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, color: '#cbd5e1', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+            >
+              Cancel &amp; leave
+            </button>
           </div>
         </div>
       )}
