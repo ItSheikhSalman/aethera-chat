@@ -799,10 +799,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         if (existingIdx !== -1) {
           const existing = prev[existingIdx];
           const merged = {
-            ...incomingMsg,
             ...existing,
-            fileUrl: existing.fileUrl || message.fileUrl,
-            fileReady: existing.fileReady || message.fileReady,
+            ...incomingMsg,
+            fileUrl: existing.fileUrl || incomingMsg.fileUrl,
+            fileReady: existing.fileReady || incomingMsg.fileReady,
             received: true,
             isMe: false,
           };
@@ -848,11 +848,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 : msg
             );
           }
+          const peerUsername = peerRef.current?.peerPublicKeys?.get(peerId)?.username || 'Peer';
           return [...prev, {
             id: result.messageId,
             type: 'file',
             text: '',
-            sender: 'Peer',
+            sender: peerUsername,
             fileName: result.fileName,
             fileSize: result.fileSize,
             fileType: result.fileType,

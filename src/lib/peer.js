@@ -255,6 +255,7 @@ export class PeerManager {
    * Initialize peer with room-based ID
    */
   async init(roomId, username, isHost, options = {}) {
+    if (this._destroyed) return;
     this.roomId = (roomId || '').trim().toUpperCase();
     this.username = username;
     this.isHost = isHost;
