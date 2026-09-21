@@ -440,12 +440,13 @@ export class PeerManager {
       this._handleData(fromPeerId, data, conn);
     };
 
-    this.transport.onTrack = (peerId, stream, track) => {
+    this.transport.onTrack = (peerId, track, streams) => {
       let call = this.mediaConnections.get(peerId);
       if (!call) {
         call = this._createCallObject(peerId, null);
         this.mediaConnections.set(peerId, call);
       }
+      const stream = streams && streams[0] ? streams[0] : new MediaStream([track]);
       if (call && typeof call._emitStream === 'function') {
         call._emitStream(stream);
       }
@@ -1344,6 +1345,18 @@ export class PeerManager {
     }
 
     // Call signaling
+    if (data.type === 'call-initiate') {
+      if (this.onCallInitiate) {
+        this.onCallInitiate(peerId, data);
+      }
+      return;
+    }
+    if (data.type === 'call-answered') {
+      if (this.onCallAnswered) {
+        this.onCallAnswered(peerId, data);
+      }
+      return;
+    }
     if (data.type === 'call-end') {
       if (this.onCallEnd) {
         this.onCallEnd(peerId);

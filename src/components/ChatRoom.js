@@ -494,6 +494,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   }, [callState]);
 
   const [callDuration, setCallDuration] = useState(0);
+  const [callStartTime, setCallStartTime] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
@@ -740,7 +741,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
       // Auto-call new peer if we're already in a call with E2EE frame encryption
       if (callStateRef.current && localStreamRef.current) {
-        const call = peer.peer.call(peerId, localStreamRef.current, {
+        const conn = peer.connections.get(peerId);
+        if (conn && conn.open) {
+          conn.send({ type: 'call-initiate', callType: callStateRef.current, username });
+        }
+        
+        const call = peer._createCallObject(peerId, localStreamRef.current, {
           metadata: { type: callStateRef.current, username },
         });
         const keys = peer.sharedKeys?.get(peerId);
@@ -860,8 +866,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       }
     };
 
-    peer.onCallIncoming = async (call) => {
-      const callType = call.metadata?.type === 'audio' ? 'audio' : 'video';
+    peer.onCallInitiate = async (peerId, data) => {
+      const callType = data.callType;
       const savedCall = typeof window !== 'undefined' ? sessionStorage.getItem(`muvlk_call_active_${roomId}`) : null;
 
       if (callStateRef.current || savedCall) {
@@ -884,20 +890,39 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             if (peerRef.current) peerRef.current.localStream = rawStream;
             localStreamRef.current = rawStream;
           }
-          call.answer(localStreamRef.current);
-          call.on('stream', (remote) => {
-            setRemoteStreams(prev => {
-              if (prev.some(s => s.peerId === call.peer)) return prev;
-              return [...prev, { peerId: call.peer, username: call.metadata?.username || 'Guest', stream: remote }];
-            });
-            peer.mediaConnections.set(call.peer, call);
+          
+          const conn = peerRef.current.connections.get(peerId);
+          if (conn && conn.open) conn.send({ type: 'call-answered', startTime: Date.now() });
+          
+          const call = peerRef.current._createCallObject(peerId, localStreamRef.current, {
+            metadata: { type: callType, username: data.username },
           });
-          call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== call.peer)));
+          
+          const keys = peerRef.current?.sharedKeys?.get(peerId);
+          const sharedKey = keys ? keys.mediaCallRoot : null;
+          if (call?.peerConnection && sharedKey) attachPeerConnectionE2EE(call.peerConnection, sharedKey);
+          
+          call.on('stream', (remote) => {
+            if (call.peerConnection && sharedKey) attachPeerConnectionE2EE(call.peerConnection, sharedKey);
+            setRemoteStreams(prev => {
+              if (prev.some(s => s.peerId === peerId)) return prev;
+              return [...prev, { peerId, username: data.username || 'Guest', stream: remote }];
+            });
+            peer.mediaConnections.set(peerId, call);
+          });
+          call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId)));
         } catch (err) { console.error('Auto-answer failed:', err); }
       } else {
         playRingtone();
-        setIncomingCall({ call, type: callType, from: call.metadata?.username || 'Unknown' });
+        const shim = peerRef.current._createCallObject(peerId, null, {
+          metadata: { type: callType, username: data.username },
+        });
+        setIncomingCall({ call: shim, type: callType, from: data.username || 'Unknown' });
       }
+    };
+    
+    peer.onCallAnswered = (peerId, data) => {
+      setCallStartTime(data.startTime);
     };
 
     peer.onCallStream = (peerId, remote, local) => {
@@ -1097,14 +1122,19 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Call timer
   useEffect(() => {
-    if (callState) {
-      setCallDuration(0);
-      callTimerRef.current = setInterval(() => setCallDuration(prev => prev + 1), 1000);
+    if (callState && callStartTime) {
+      const updateDuration = () => {
+        const diff = Math.floor((Date.now() - callStartTime) / 1000);
+        setCallDuration(diff > 0 ? diff : 0);
+      };
+      updateDuration();
+      callTimerRef.current = setInterval(updateDuration, 1000);
     } else {
+      setCallDuration(0);
       if (callTimerRef.current) clearInterval(callTimerRef.current);
     }
     return () => { if (callTimerRef.current) clearInterval(callTimerRef.current); };
-  }, [callState]);
+  }, [callState, callStartTime]);
 
   // Typing debounce
   const sendTypingOff = useCallback(
@@ -1402,7 +1432,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
       peerList.forEach(peerInfo => {
-        const call = peerRef.current.peer.call(peerInfo.peerId, rawStream, {
+        // Send signaling message
+        const conn = peerRef.current.connections.get(peerInfo.peerId);
+        if (conn && conn.open) {
+          conn.send({ type: 'call-initiate', callType: actualType, username });
+        }
+        
+        const call = peerRef.current._createCallObject(peerInfo.peerId, rawStream, {
           metadata: { type: actualType, username },
         });
         const keys = peerRef.current?.sharedKeys?.get(peerInfo.peerId);
@@ -1451,6 +1487,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
       incomingCall.call.answer(rawStream);
+      
+      // Broadcast call-answered to sync timers across all peers
+      const answerTime = Date.now();
+      peerRef.current.connections.forEach(conn => {
+        if (conn.open) conn.send({ type: 'call-answered', startTime: answerTime });
+      });
+      setCallStartTime(answerTime);
+      
       const incomingKeys = peerRef.current?.sharedKeys?.get(incomingCall.call.peer);
       const incomingSharedKey = incomingKeys ? incomingKeys.mediaCallRoot : null;
       if (incomingCall.call.peerConnection && incomingSharedKey) {
@@ -1476,7 +1520,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       allPeers.forEach(p => {
         if (p.peerId !== incomingCall.call.peer && !peerRef.current?.mediaConnections.has(p.peerId)) {
           if (peerRef.current?.peer?.id < p.peerId) {
-            const extraCall = peerRef.current.peer.call(p.peerId, rawStream, {
+            const conn = peerRef.current.connections.get(p.peerId);
+            if (conn && conn.open) {
+              conn.send({ type: 'call-initiate', callType: incomingCall.type, username });
+            }
+            const extraCall = peerRef.current._createCallObject(p.peerId, rawStream, {
               metadata: { type: incomingCall.type, username },
             });
             const extraKeys = peerRef.current?.sharedKeys?.get(p.peerId);
@@ -1518,6 +1566,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       localStream.getTracks().forEach(track => track.stop());
     }
     setCallState(null);
+    setCallStartTime(null);
     setLocalStream(null);
     setRemoteStreams([]);
     setIsMuted(false);
