@@ -1034,6 +1034,7 @@ export class PeerManager {
 
         const currentConn = getConn();
         if (currentConn && currentConn.open) {
+          confirmPayload.username = this.username || 'User';
           currentConn.send(confirmPayload);
         }
       } catch (err) {
@@ -1058,6 +1059,7 @@ export class PeerManager {
 
         const currentConn = getConn();
         if (currentConn && currentConn.open) {
+          ackPayload.username = this.username || 'User';
           currentConn.send(ackPayload);
         }
 
@@ -1975,19 +1977,8 @@ export class PeerManager {
   async acceptGuest(peerId, guestUsername) {
     if (!this.isHost) return;
 
-    // Clean up any old duplicate connection from the same guest
-    if (guestUsername) {
-      for (const [existingId, info] of this.peerPublicKeys.entries()) {
-        if (existingId !== peerId && info.username === guestUsername) {
-          console.log('[Host] Closing stale connection for guest:', guestUsername);
-          const oldConn = this.connections.get(existingId);
-          if (oldConn) oldConn.close();
-          this.connections.delete(existingId);
-          this.sharedKeys.delete(existingId);
-          this.peerPublicKeys.delete(existingId);
-        }
-      }
-    }
+    // Clean up duplicate connections by username has been removed.
+    // WebRTC connection 'close' events will naturally handle stale connections.
 
     // Get connection from lobby queue OR from pendingConns (direct admit without approval)
     const lobbyItem = this.waitingGuests.get(peerId);
@@ -2022,6 +2013,22 @@ export class PeerManager {
       this.peerPublicKeys.set(peerId, { username: admittedName });
       if (this.onPeerConnected) this.onPeerConnected(peerId);
       if (this.onEncryptionReady) this.onEncryptionReady(peerId, admittedName);
+    }
+
+    // Host mesh: introduce the newcomer and existing peers to each other
+    const otherPeerIds = Array.from(this.connections.keys()).filter(id => {
+      return id !== peerId && this.sharedKeys.has(id);
+    });
+    if (otherPeerIds.length > 0) {
+      if (conn && conn.open) {
+        conn.send({ type: 'peer-list', peers: otherPeerIds });
+      }
+      for (const otherId of otherPeerIds) {
+        const otherConn = this.connections.get(otherId);
+        if (otherConn && otherConn.open) {
+          otherConn.send({ type: 'peer-list', peers: [peerId] });
+        }
+      }
     }
 
     if (this.onLobbyUpdate) {
