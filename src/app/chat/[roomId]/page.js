@@ -8,9 +8,9 @@ import dynamic from 'next/dynamic';
 const ChatRoom = dynamic(() => import('@/components/ChatRoom'), {
   ssr: false,
   loading: () => (
-    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
+    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: '12px' }}>
       <div className="spinner" />
-      <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading secure room...</p>
+      <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Loading secure room...</p>
     </div>
   ),
 });
@@ -18,9 +18,9 @@ const ChatRoom = dynamic(() => import('@/components/ChatRoom'), {
 export default function ChatRoomPage() {
   return (
     <Suspense fallback={
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: '12px' }}>
         <div className="spinner" />
-        <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Loading secure room...</p>
+        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Loading secure room...</p>
       </div>
     }>
       <ChatRoomContent />
@@ -113,9 +113,9 @@ function ChatRoomContent() {
 
   if (!roomId || !secretResolved) {
     return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex' }}>
+      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex', flexDirection: 'row', gap: '12px' }}>
         <div className="spinner" />
-        <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>
+        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
           Loading secure room...
         </p>
       </div>
