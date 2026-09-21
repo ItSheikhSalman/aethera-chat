@@ -1327,7 +1327,6 @@ function HomeContent() {
                   </div>
                 </div>
 
-{/*
                 <div className="input-group" style={{ marginBottom: '24px' }}>
                   <label htmlFor="create-password-input">Room Password (Optional)</label>
                   <input
@@ -1340,7 +1339,6 @@ function HomeContent() {
                     onKeyDown={handleKeyDown}
                   />
                 </div>
-*/}
 
                 <button
                   className="btn btn-primary btn-lg"
@@ -1401,7 +1399,6 @@ function HomeContent() {
                   )}
                 </div>
 
-{/*
                 <div className="input-group" style={{ marginBottom: '32px' }}>
                   <label htmlFor="join-password-input">Room Password (if any)</label>
                   <input
@@ -1414,7 +1411,6 @@ function HomeContent() {
                     onKeyDown={handleKeyDown}
                   />
                 </div>
-*/}
 
                 <button
                   className="btn btn-primary btn-lg"

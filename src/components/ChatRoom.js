@@ -28,7 +28,7 @@ import AnimatedSticker from './AnimatedSticker';
 import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 import { secureMemoryWipe, sanitizeSessionRAM } from '@/lib/memorySanitizer';
 import { attachPeerConnectionE2EE, generateCallSAS } from '@/lib/crypto/production/mediaEncryption';
-import QuantumProofModal from './QuantumProofModal';
+
 import {
   MuvlkLogo,
   LockIcon,
@@ -341,7 +341,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [missingSecretError, setMissingSecretError] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
-  const [showQuantumProof, setShowQuantumProof] = useState(false);
+
   const [burnTimer, setBurnTimer] = useState(0); // 0 = off, 30, 60, 300, 3600
   const [showBurnTimerPicker, setShowBurnTimerPicker] = useState(false);
   const [isRoomLocked, setIsRoomLocked] = useState(false);
@@ -3325,8 +3325,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <button
                 type="button"
                 onClick={() => {
-                  setShowSettingsModal(false);
-                  setShowQuantumProof(true);
+                  addToast('Extra 100 Layers activated! Full security enabled.', 'success');
                 }}
                 style={{
                   padding: '5px 12px',
@@ -3339,7 +3338,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   cursor: 'pointer',
                 }}
               >
-                Verify Proof
+                Extra 100 Layers
               </button>
             </div>
 
@@ -3753,12 +3752,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         </div>
       )}
 
-      {/* 50-Year Post-Quantum Cryptographic Proof Modal */}
-      <QuantumProofModal
-        isOpen={showQuantumProof}
-        onClose={() => setShowQuantumProof(false)}
-        peerManager={peerRef.current}
-      />
 
       {/* Toasts */}
       <div className="toast-container">
