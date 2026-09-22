@@ -40,16 +40,17 @@ const COMPARISON_PRODUCTS = ['MUVLK', 'WhatsApp', 'Zoom', 'Messenger', 'Instagra
 const COMPARISON_ROWS = [
   { feature: 'Use instantly — no account or signup', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'No phone number or email required', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'part'] },
-  { feature: 'Direct peer-to-peer, not relayed through a company server', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
-  { feature: 'Direct P2P File Transfer (No server relay)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: '100% P2P Media Routing (Zero Central Relays)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'Unlimited File Transfer Size (P2P)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
+  { feature: 'Zero Database Retention (Zero-Knowledge)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'End-to-end encrypted by default', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
   { feature: 'Forward Secrecy (Ratchet-based encryption)', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
-  { feature: 'Post-quantum encryption (Multi-layered)', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: 'Post-quantum encryption (ML-KEM)', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
+  { feature: '100 Cryptographic Layers Mode (Defense-in-Depth)', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'Screensharing with E2EE', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
-  { feature: 'No messages or media stored on servers', cells: ['yes', 'no', 'no', 'no', 'no', 'part', 'no'] },
   { feature: 'No IP Address Logging / Tracking', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
-  { feature: 'No ads, no data mining or profiling', cells: ['yes', 'no', 'part', 'no', 'no', 'yes', 'no'] },
-  { feature: 'Disappearing / burn-after-read messages', cells: ['yes', 'yes', 'no', 'yes', 'part', 'yes', 'no'] },
+  { feature: 'No Ad-Tracking or Metadata Mining', cells: ['yes', 'no', 'part', 'no', 'no', 'yes', 'part'] },
+  { feature: 'Disappearing / burn-after-read rooms', cells: ['yes', 'no', 'no', 'no', 'no', 'no', 'no'] },
   { feature: 'Built-in host approval lobby', cells: ['yes', 'no', 'yes', 'no', 'no', 'no', 'no'] },
   { feature: 'Open Source Client & Server', cells: ['yes', 'no', 'no', 'no', 'no', 'yes', 'no'] },
   { feature: 'Runs in the browser — nothing to install', cells: ['yes', 'part', 'part', 'part', 'part', 'no', 'yes'] },
@@ -331,15 +332,14 @@ function HomeContent() {
             <LockIcon size={14} />
             <span>POST-QUANTUM ENCRYPTED • PEER-TO-PEER COMMUNICATION</span>
           </div>
-          <h1 id="hero-heading" className="hero-title" style={{ whiteSpace: 'pre-line' }}>
-            Private Communication.{'\n'}Built Between Peers.
+          <h1 id="hero-heading" className="hero-title" style={{ whiteSpace: 'pre-line', textTransform: 'uppercase', letterSpacing: '-1px' }}>
+            Stop feeding your data{'\n'}to Big Tech.
           </h1>
           <p className="hero-subtitle">
-            MUVLK is a browser-based encrypted communication platform for private
-            messages, files, voice and video. Connections are established using native
-            WebRTC, with authenticated post-quantum cryptography protecting application
-            content between peers. MUVLK does not operate a cloud message history or
-            central conversation database.
+            MUVLK is the world's most aggressive zero-knowledge communication protocol. 
+            No accounts. No phone numbers. No database retention. 
+            Experience limitless peer-to-peer file sharing and post-quantum encrypted rooms that self-destruct forever when you leave. 
+            Welcome to the future of privacy.
           </p>
           <div className="hero-cta-group">
             <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
@@ -455,9 +455,9 @@ function HomeContent() {
         {/* 4b. HOW MUVLK COMPARES */}
         <section id="compare" className="landing-section" style={{ padding: '80px 6%' }}>
           <div className="section-header">
-            <h2 className="section-title">How MUVLK Compares</h2>
+            <h2 className="section-title" style={{ color: '#ef4444' }}>The Big Tech Reality Check</h2>
             <p className="section-subtitle">
-              Every other app routes your conversations — and the metadata around them — through its own servers, behind an account tied to your phone or identity. MUVLK connects you directly, with nothing to sign up for and nothing stored.
+              Every other app routes your conversations — and the metadata around them — through its own servers, behind an account tied to your phone or identity. MUVLK connects you directly, with nothing to sign up for and nothing stored. Period.
             </p>
           </div>
 
