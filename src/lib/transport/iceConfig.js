@@ -23,8 +23,15 @@ function getMuvlkStunUrls() {
     const host = window.__MUVLK_CONFIG__.turnHost;
     return [`stun:${host}:3478`];
   }
-  // Production fallback — public STUN server (fixes real-world connections)
-  return ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'];
+  // No third-party STUN. Leaking the client IP to an external service (e.g. Google
+  // STUN) contradicts this project's privacy model and the source-audit invariant.
+  // Default to a SELF-HOSTED STUN co-located with the app host so DIRECT mode still
+  // gathers a server-reflexive candidate without any third party. Operators SHOULD
+  // set NEXT_PUBLIC_STUN_URL / NEXT_PUBLIC_TURN_HOST to point at their own coturn.
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    return [`stun:${window.location.hostname}:3478`];
+  }
+  return ['stun:localhost:3478'];
 }
 
 function getMuvlkTurnUrls() {
@@ -79,7 +86,8 @@ export function getIceConfig(mode, turnCredentials = null) {
 }
 
 function buildDirectConfig(creds) {
-  const iceServers = [{ urls: getMuvlkStunUrls() }];
+  const stunUrls = getMuvlkStunUrls();
+  const iceServers = stunUrls.length ? [{ urls: stunUrls }] : [];
   if (creds) {
     iceServers.push({
       urls: creds.urls || getMuvlkTurnUrls(),
@@ -120,7 +128,8 @@ function buildRelayOnlyConfig(creds) {
 
 function buildManualConfig(creds) {
   // Manual mode may still use STUN/TURN for NAT traversal
-  const iceServers = [{ urls: getMuvlkStunUrls() }];
+  const stunUrls = getMuvlkStunUrls();
+  const iceServers = stunUrls.length ? [{ urls: stunUrls }] : [];
   if (creds) {
     iceServers.push({
       urls: creds.urls || getMuvlkTurnUrls(),

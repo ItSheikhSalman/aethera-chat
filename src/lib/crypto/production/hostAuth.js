@@ -38,23 +38,37 @@ export async function importHostPublicKey(hex) {
   );
 }
 
+/**
+ * Canonical, key-order-independent serialization for signing/verifying.
+ * `JSON.stringify(obj)` depends on key insertion order, so a signer and verifier
+ * that build the payload with different order would disagree. Recursively sort
+ * object keys so the signed byte string is deterministic for a given value.
+ */
+export function canonicalStringify(value) {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return '[' + value.map(canonicalStringify).join(',') + ']';
+  const keys = Object.keys(value).sort();
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalStringify(value[k])).join(',') + '}';
+}
+
 export async function signHostCommand(privateKey, payloadObj) {
   const enc = new TextEncoder();
   const signature = await crypto.subtle.sign(
     { name: "ECDSA", hash: { name: "SHA-256" } },
     privateKey,
-    enc.encode(JSON.stringify(payloadObj))
+    enc.encode(canonicalStringify(payloadObj))
   );
   return Array.from(new Uint8Array(signature)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
 export async function verifyHostCommand(publicKey, payloadObj, signatureHex) {
   const enc = new TextEncoder();
+  if (!/^[0-9a-fA-F]+$/.test(signatureHex || '') || signatureHex.length % 2 !== 0) return false;
   const sigBytes = new Uint8Array(signatureHex.match(/.{1,2}/g).map(byte => parseInt(byte, 16)));
   return await crypto.subtle.verify(
     { name: "ECDSA", hash: { name: "SHA-256" } },
     publicKey,
     sigBytes,
-    enc.encode(JSON.stringify(payloadObj))
+    enc.encode(canonicalStringify(payloadObj))
   );
 }

@@ -420,6 +420,40 @@ window.addEventListener('message', (event) => {
           </div>
         </section>
 
+        {/* Section 5: Manage rooms (GET / DELETE) */}
+        <section style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <h2 style={{ fontSize: '24px', fontWeight: 800, margin: '0 0 12px' }}>Inspect &amp; Close Rooms</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 16px', lineHeight: 1.6 }}>
+            <code style={{ color: '#a5b4fc' }}>GET</code> returns a room&apos;s live status; it never returns the password.
+            <code style={{ color: '#a5b4fc' }}> DELETE</code> closes a room and <strong>requires the <code style={{ color: '#a5b4fc' }}>manageToken</code></strong> returned
+            when the room was created — pass it as the <code style={{ color: '#a5b4fc' }}>x-manage-token</code> header or a
+            <code style={{ color: '#a5b4fc' }}>?manageToken=</code> query parameter. Without it the API responds <code style={{ color: '#fca5a5' }}>403</code>.
+          </p>
+          <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px' }}>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)', lineHeight: 1.6 }}>
+              <code>{`# Check room status (public, read-only)
+curl "https://muvlk.vercel.app/api/v1/rooms?roomId=ABC123"
+
+# Close a room — manageToken from the POST response is REQUIRED
+curl -X DELETE "https://muvlk.vercel.app/api/v1/rooms?roomId=ABC123" \\
+  -H "x-manage-token: <manageToken-from-create-response>"`}</code>
+            </pre>
+          </div>
+        </section>
+
+        {/* Section 6: Connection Modes */}
+        <section style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <h2 style={{ fontSize: '24px', fontWeight: 800, margin: '0 0 12px' }}>Connection Modes</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 16px', lineHeight: 1.6 }}>
+            Each participant chooses how their WebRTC traffic is routed when creating or joining a room:
+          </p>
+          <ul style={{ color: '#cbd5e1', fontSize: '14px', lineHeight: 1.8, margin: 0, paddingLeft: '20px' }}>
+            <li><strong style={{ color: '#f1f5f9' }}>Direct P2P</strong> — default, lowest latency. Uses your self-hosted STUN and TURN as fallback.</li>
+            <li><strong style={{ color: '#f1f5f9' }}>Relay-Only</strong> — forces all media through your TURN relay so the other party never sees your IP. <em>Fail-closed:</em> if TURN is unavailable the connection is refused rather than downgraded.</li>
+            <li><strong style={{ color: '#f1f5f9' }}>LAN-Only</strong> — same-network only; no STUN/TURN relays are used (signaling still brokers the initial handshake).</li>
+          </ul>
+        </section>
+
       </div>
 
       {/* Docs Footer */}

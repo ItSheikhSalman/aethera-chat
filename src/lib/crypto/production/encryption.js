@@ -270,10 +270,22 @@ async function decryptLayer2(data, sharedKey) {
     ciphertext
   );
 
-  // Remove PKCS7 padding
+  // Remove PKCS7 padding — validate before stripping. An unchecked pad byte lets
+  // a corrupt/oversized length slice off real plaintext (or throw). This layer
+  // sits inside the Layer 3 HMAC and Layer 5 GCM checks (no padding oracle), but
+  // the strip itself must still be well-formed.
   const decryptedBytes = new Uint8Array(decrypted);
-  const paddingLen = decryptedBytes[decryptedBytes.byteLength - 1];
-  return decryptedBytes.slice(0, decryptedBytes.byteLength - paddingLen);
+  const len = decryptedBytes.byteLength;
+  const paddingLen = decryptedBytes[len - 1];
+  if (len === 0 || paddingLen < 1 || paddingLen > 16 || paddingLen > len) {
+    throw new Error('Layer2: invalid PKCS#7 padding');
+  }
+  for (let i = len - paddingLen; i < len; i++) {
+    if (decryptedBytes[i] !== paddingLen) {
+      throw new Error('Layer2: inconsistent PKCS#7 padding bytes');
+    }
+  }
+  return decryptedBytes.slice(0, len - paddingLen);
 }
 
 // ============================================================

@@ -41,6 +41,7 @@ function ChatRoomContent() {
   const [hostAuthorityPrivKeyJwk, setHostAuthorityPrivKeyJwk] = useState(null);
   const [hostAuthorityPubHex, setHostAuthorityPubHex] = useState(null);
   const [guestNameInput, setGuestNameInput] = useState('');
+  const [connectionMode, setConnectionMode] = useState('direct');
 
   useEffect(() => {
     if (!roomId) {
@@ -87,6 +88,7 @@ function ChatRoomContent() {
       setIsHost(storedRole === 'host');
       setUsername(storedUsername || '');
       setRoomPassword(authSecret);
+      setConnectionMode(sessionStorage.getItem(`muvlk:room:${roomId}:connectionMode`) || 'direct');
       setSecretResolved(true);
     }
   }, [roomId, router]);
@@ -179,10 +181,14 @@ function ChatRoomContent() {
     );
   }
 
+  // Map the URL/session state strings to the ConnectionMode enum expected by PeerManager
+  const mappedConnectionMode = connectionMode === 'relay' ? 'RELAY_ONLY' : 
+                               connectionMode === 'lan' ? 'LAN_ONLY' : 'DIRECT';
+
   // Join approval defaults ON for secure rooms (§15). Possession of a valid
   // invite proves the room capability; it does NOT imply human admission.
   // This must be passed explicitly — PeerManager defaults requiresApproval to
   // false, so omitting it silently auto-admits every guest.
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, requiresApproval: true, hostAuthorityPrivKeyJwk, hostAuthorityPubHex }} />;
+  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, requiresApproval: true, hostAuthorityPrivKeyJwk, hostAuthorityPubHex, connectionMode: mappedConnectionMode }} />;
 }
 

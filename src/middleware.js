@@ -22,8 +22,15 @@ export function middleware(request) {
 
   const signalingOrigin =
     process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk.onrender.com';
+  // peer.js derives its signaling socket from NEXT_PUBLIC_SIGNALING_URL, else from
+  // the app's own host (wss://<host>/v1). If the app and signaling share a host,
+  // the configured signalingOrigin above may not match, and the browser blocks the
+  // socket. Always allow the app's OWN host over ws/wss so same-host signaling works
+  // regardless of which env var is set.
+  const host = request.headers.get('host') || '';
+  const selfWs = host ? `ws://${host} wss://${host}` : '';
   const connectSrc = isProd
-    ? `'self' ${signalingOrigin} blob: data:`
+    ? `'self' ${signalingOrigin} ${selfWs} blob: data:`
     : `'self' ws: wss: http: https: blob: data:`;
 
   // Per-request nonce (base64). Uses Web Crypto, available in the Edge runtime.

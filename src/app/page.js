@@ -108,6 +108,7 @@ function HomeContent() {
   const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [connectionMode, setConnectionMode] = useState('direct'); // 'direct' | 'relay' | 'lan'
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -167,6 +168,7 @@ function HomeContent() {
     sessionStorage.setItem(`muvlk:room:${code}:username`, username.trim());
     sessionStorage.setItem(`muvlk:room:${code}:auth`, finalSecret);
     sessionStorage.setItem(`muvlk:room:${code}:hostPriv`, JSON.stringify(privKeyJwk));
+    sessionStorage.setItem(`muvlk:room:${code}:connectionMode`, connectionMode);
 
     // Clean URL redirect
     window.location.href = `/chat/${code}`;
@@ -188,6 +190,7 @@ function HomeContent() {
     // Store guest configuration in sessionStorage
     sessionStorage.setItem(`muvlk:room:${code}:role`, 'guest');
     sessionStorage.setItem(`muvlk:room:${code}:username`, username.trim());
+    sessionStorage.setItem(`muvlk:room:${code}:connectionMode`, connectionMode);
 
     let inviteSecret = '';
     if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
@@ -1340,6 +1343,21 @@ function HomeContent() {
                   />
                 </div>
 
+                <div className="input-group" style={{ marginBottom: '24px' }}>
+                  <label htmlFor="create-mode-select">Connection Mode</label>
+                  <select
+                    id="create-mode-select"
+                    className="input-field"
+                    value={connectionMode}
+                    onChange={(e) => setConnectionMode(e.target.value)}
+                    style={{ appearance: 'auto', backgroundColor: 'rgba(255, 255, 255, 0.05)' }}
+                  >
+                    <option value="direct">Direct P2P (Default, Fastest)</option>
+                    <option value="relay">Relay-Only (Privacy, Hides IP)</option>
+                    <option value="lan">LAN-Only (Same network, no STUN/TURN relays)</option>
+                  </select>
+                </div>
+
                 <button
                   className="btn btn-primary btn-lg"
                   style={{ width: '100%' }}
@@ -1399,7 +1417,7 @@ function HomeContent() {
                   )}
                 </div>
 
-                <div className="input-group" style={{ marginBottom: '32px' }}>
+                <div className="input-group" style={{ marginBottom: '24px' }}>
                   <label htmlFor="join-password-input">Room Password (if any)</label>
                   <input
                     id="join-password-input"
@@ -1410,6 +1428,21 @@ function HomeContent() {
                     onChange={(e) => setRoomPassword(e.target.value)}
                     onKeyDown={handleKeyDown}
                   />
+                </div>
+
+                <div className="input-group" style={{ marginBottom: '32px' }}>
+                  <label htmlFor="join-mode-select">Connection Mode</label>
+                  <select
+                    id="join-mode-select"
+                    className="input-field"
+                    value={connectionMode}
+                    onChange={(e) => setConnectionMode(e.target.value)}
+                    style={{ appearance: 'auto', backgroundColor: 'rgba(255, 255, 255, 0.05)' }}
+                  >
+                    <option value="direct">Direct P2P (Default, Fastest)</option>
+                    <option value="relay">Relay-Only (Privacy, Hides IP)</option>
+                    <option value="lan">LAN-Only (Same network, no STUN/TURN relays)</option>
+                  </select>
                 </div>
 
                 <button

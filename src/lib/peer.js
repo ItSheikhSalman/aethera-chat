@@ -264,6 +264,17 @@ export class PeerManager {
     this.isPrivate = options.isPrivate || false;
     this.password = options.password || '';
     this.requiresApproval = options.requiresApproval || false;
+    // Must be a ConnectionMode enum value ('DIRECT'|'RELAY_ONLY'|'LAN_ONLY'|'MANUAL').
+    // getIceConfig() switches on the exact string with no normalization, so a
+    // lowercase 'direct' would fall through to its default and throw. Normalize
+    // and validate here; unknown values fall back to DIRECT rather than break.
+    this.connectionMode = ConnectionMode[String(options.connectionMode || '').toUpperCase()]
+      || options.connectionMode
+      || ConnectionMode.DIRECT;
+    if (!Object.values(ConnectionMode).includes(this.connectionMode)) {
+      console.warn(`[Peer] Unknown connectionMode "${options.connectionMode}", defaulting to DIRECT`);
+      this.connectionMode = ConnectionMode.DIRECT;
+    }
     this.isLocked = false;
     this._roomEnded = false;
     this.roomCreatedAt = Date.now();
@@ -465,6 +476,17 @@ export class PeerManager {
 
     this.signalingClient.onConnected = () => {
       console.log('[Peer] Signaling connected');
+      // Fetch short-lived TURN credentials as soon as signaling is up. RELAY_ONLY
+      // fails closed without them (§ ICE), and DIRECT needs them as a fallback for
+      // symmetric-NAT peers that cannot form a host/srflx path. LAN_ONLY is the
+      // only mode that must never touch external relays.
+      if (this.connectionMode !== ConnectionMode.LAN_ONLY) {
+        try {
+          this.signalingClient.requestTurnCredentials();
+        } catch (e) {
+          console.warn('[Peer] TURN credential request failed:', e?.message);
+        }
+      }
       if (this.onSignalingConnected) this.onSignalingConnected();
       if (this.onPeerOpen) this.onPeerOpen(openId);
     };
@@ -1854,6 +1876,12 @@ export class PeerManager {
   async _createPrivilegedCommand(payload) {
     if (this.isHost && this._hostAuthorityPrivateKey) {
       payload.timestamp = Date.now();
+      // Anti-replay: unique per-command nonce bound into the signature. The
+      // verifier rejects a nonce it has already seen, so a captured signed
+      // command cannot be re-injected.
+      const nb = new Uint8Array(16);
+      crypto.getRandomValues(nb);
+      payload.nonce = Array.from(nb).map(b => b.toString(16).padStart(2, '0')).join('');
       const signatureHex = await signHostCommand(this._hostAuthorityPrivateKey, payload);
       return { ...payload, _hostSignature: signatureHex };
     }
@@ -1878,7 +1906,31 @@ export class PeerManager {
          this._failedVerification = true;
          return false;
       }
-      // TODO: We should ideally also check `data.timestamp` against replay state.
+      // Anti-replay: reject commands outside a freshness window, and reject any
+      // nonce we've already accepted. Without this a valid signed command could
+      // be captured and replayed indefinitely.
+      const HOST_CMD_MAX_AGE_MS = 60_000;
+      const ts = Number(payloadObj.timestamp);
+      if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > HOST_CMD_MAX_AGE_MS) {
+        console.error('[HostAuth] Host command timestamp stale/invalid. Dropping.');
+        this._failedVerification = true;
+        return false;
+      }
+      if (!this._seenHostNonces) this._seenHostNonces = new Map(); // nonce -> ts
+      const nonce = payloadObj.nonce;
+      if (!nonce || this._seenHostNonces.has(nonce)) {
+        console.error('[HostAuth] Missing or replayed host command nonce. Dropping.');
+        this._failedVerification = true;
+        return false;
+      }
+      this._seenHostNonces.set(nonce, ts);
+      // Bounded cleanup: drop nonces older than the freshness window.
+      if (this._seenHostNonces.size > 512) {
+        const cutoff = Date.now() - HOST_CMD_MAX_AGE_MS;
+        for (const [n, t] of this._seenHostNonces) {
+          if (t < cutoff) this._seenHostNonces.delete(n);
+        }
+      }
     }
     return true;
   }

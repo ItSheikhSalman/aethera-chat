@@ -83,11 +83,18 @@ export async function POST(request) {
       lastSeen: expiresAt,
     });
 
+    // Management token: required to DELETE this room later. Without it, anyone
+    // who can guess a 6-char code could close any room (unauthenticated DoS).
+    const manageTokenBytes = new Uint8Array(24);
+    crypto.getRandomValues(manageTokenBytes);
+    const manageToken = Array.from(manageTokenBytes).map(b => b.toString(16).padStart(2, '0')).join('');
+
     // Save room metadata
     globalThis._muvlkRoomMeta.set(roomId, {
       title,
       hasPassword: Boolean(password),
       password: password || '',
+      manageToken,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(expiresAt).toISOString(),
       maxParticipants: Math.min(Math.max(Number(maxParticipants) || 12, 2), 50),
@@ -121,6 +128,7 @@ export async function POST(request) {
         title,
         authenticated: keyVerified,
         tier: credentialTier,
+        manageToken, // keep this secret — required to DELETE the room
         hasPassword: Boolean(password),
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(expiresAt).toISOString(),
@@ -220,12 +228,35 @@ export async function DELETE(request) {
       );
     }
 
+    // Require the management token issued at creation. Prevents anyone from
+    // closing a room just by knowing/guessing its code.
+    const provided = request.headers.get('x-manage-token') || searchParams.get('manageToken') || '';
+    const meta = globalThis._muvlkRoomMeta.get(roomId);
+    if (meta && meta.manageToken) {
+      // Constant-time-ish comparison over equal-length strings.
+      const a = provided;
+      const b = meta.manageToken;
+      let mismatch = a.length ^ b.length;
+      for (let i = 0; i < Math.max(a.length, b.length); i++) {
+        mismatch |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+      }
+      if (mismatch !== 0) {
+        return NextResponse.json(
+          { error: 'Invalid or missing management token' },
+          { status: 403, headers: corsHeaders }
+        );
+      }
+    } else if (!meta) {
+      return NextResponse.json(
+        { error: 'Room not found' },
+        { status: 404, headers: corsHeaders }
+      );
+    }
+
     if (globalThis._muvlkRooms.has(roomId)) {
       globalThis._muvlkRooms.delete(roomId);
     }
-    if (globalThis._muvlkRoomMeta.has(roomId)) {
-      globalThis._muvlkRoomMeta.delete(roomId);
-    }
+    globalThis._muvlkRoomMeta.delete(roomId);
 
     return NextResponse.json(
       { success: true, message: `Room ${roomId} has been deleted.` },

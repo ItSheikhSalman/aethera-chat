@@ -17,11 +17,11 @@ import {
   debounce,
 } from '@/lib/utils';
 import {
-  playMessageSound,
-  playConnectSound,
-  playDisconnectSound,
-  playRingtone,
-  playCallEndSound,
+  playMessageSound as _playMessageSound,
+  playConnectSound as _playConnectSound,
+  playDisconnectSound as _playDisconnectSound,
+  playRingtone as _playRingtone,
+  playCallEndSound as _playCallEndSound,
 } from '@/lib/sounds';
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
@@ -73,6 +73,7 @@ import {
   QrCodeIcon,
 } from './Icons';
 import QRCodeModal from './QRCodeModal';
+import QuantumProofModal from './QuantumProofModal';
 
 
 // IndexedDB File Storage Helper
@@ -300,13 +301,21 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   }, [roomId]);
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && roomId && messages.length > 0) {
-      const saveable = messages.map(m => {
-        if (m.type === 'file' && m.fileUrl) return { ...m, fileUrl: null, fileReady: false };
-        return m;
-      });
-      try { sessionStorage.setItem(`muvlk:chat:${roomId}`, JSON.stringify(saveable)); } catch (e) {}
-    }
+    if (typeof window === 'undefined' || !roomId) return;
+    try {
+      if (messages.length > 0) {
+        const saveable = messages.map(m => {
+          if (m.type === 'file' && m.fileUrl) return { ...m, fileUrl: null, fileReady: false };
+          return m;
+        });
+        sessionStorage.setItem(`muvlk:chat:${roomId}`, JSON.stringify(saveable));
+      } else {
+        // When all messages are cleared (burn-after-read expiry, "delete for
+        // everyone"), remove the stale persisted copy so it doesn't resurrect on
+        // reload. The previous guard only wrote when length > 0.
+        sessionStorage.removeItem(`muvlk:chat:${roomId}`);
+      }
+    } catch (e) { /* storage may be unavailable */ }
   }, [messages, roomId]);
 
   const [inputText, setInputText] = useState('');
@@ -332,6 +341,16 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [pinnedPeerId, setPinnedPeerId] = useState(null);
   const [peerMediaStates, setPeerMediaStates] = useState({});
   const [soundEnabled, setSoundEnabled] = useState(true);
+  // Mirror soundEnabled into a ref so the long-lived peer/call callbacks (which
+  // capture their closure once) always read the current toggle value instead of
+  // a stale one. The gated wrappers below are what every call site invokes.
+  const soundEnabledRef = useRef(true);
+  useEffect(() => { soundEnabledRef.current = soundEnabled; }, [soundEnabled]);
+  const playMessageSound = useCallback(() => { if (soundEnabledRef.current) _playMessageSound(); }, []);
+  const playConnectSound = useCallback(() => { if (soundEnabledRef.current) _playConnectSound(); }, []);
+  const playDisconnectSound = useCallback(() => { if (soundEnabledRef.current) _playDisconnectSound(); }, []);
+  const playRingtone = useCallback(() => { if (soundEnabledRef.current) _playRingtone(); }, []);
+  const playCallEndSound = useCallback(() => { if (soundEnabledRef.current) _playCallEndSound(); }, []);
   const [currentDisplayName, setCurrentDisplayName] = useState(username || 'User');
   const [menuDirection, setMenuDirection] = useState('up');
   const [invalidRoomError, setInvalidRoomError] = useState(false);
@@ -341,6 +360,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [missingSecretError, setMissingSecretError] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
+  const [showQuantumProof, setShowQuantumProof] = useState(false);
 
   const [burnTimer, setBurnTimer] = useState(0); // 0 = off, 30, 60, 300, 3600
   const [showBurnTimerPicker, setShowBurnTimerPicker] = useState(false);
@@ -606,11 +626,61 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const hasAnnouncedInitRef = useRef(false);
   const hasAdmittedToastRef = useRef(false);
 
+  // Per-peer callId for media E2EE. Each call gets a fresh, unique id so the
+  // static per-session media root never produces a repeated (key, nonce).
+  const callIdsRef = useRef(new Map());       // peerId -> callId (one per active call)
+
+  // Toast ids from a monotonic counter — Date.now() collides when two toasts are
+  // created in the same millisecond, producing duplicate React keys and a cleanup
+  // that removes both at once.
+  const toastSeqRef = useRef(0);
   const addToast = useCallback((message, type = 'info') => {
-    const id = Date.now();
+    const id = ++toastSeqRef.current;
     setToasts(prev => [...prev, { id, message, type }]);
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
   }, []);
+
+  // Notify a parent window when MUVLK is embedded in an iframe. Documented in
+  // /docs ("Parent Window PostMessage Events"). No-op when not embedded.
+  const postToParent = useCallback((event, extra = {}) => {
+    try {
+      if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+        window.parent.postMessage({ source: 'muvlk', event, ...extra }, '*');
+      }
+    } catch { /* cross-origin parent may reject; ignore */ }
+  }, []);
+
+  // Resolve (or mint) the callId for a peer. Pass the peer-supplied id when
+  // answering so both sides agree; otherwise a fresh one is generated for the
+  // initiator and reused for the life of this call.
+  const resolveCallId = useCallback((peerId, incomingCallId) => {
+    let id = incomingCallId || callIdsRef.current.get(peerId);
+    if (!id) {
+      id = (typeof crypto !== 'undefined' && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    callIdsRef.current.set(peerId, id);
+    return id;
+  }, []);
+
+  // Central, correct media-E2EE attach. Binds outbound frames to the local peer
+  // id and inbound frames to the remote peer id (prevents key/nonce reuse across
+  // directions), and is safe to call repeatedly as senders/receivers appear.
+  const attachCallE2EE = useCallback((peerConnection, peerId, callId) => {
+    if (!peerConnection) return;
+    const p = peerRef.current;
+    const keys = p?.sharedKeys?.get(peerId);
+    const sharedKey = keys ? keys.mediaCallRoot : null;
+    const localPeerId = p?.peer?.id;
+    if (!sharedKey || !localPeerId) return;
+    const id = resolveCallId(peerId, callId);
+    attachPeerConnectionE2EE(peerConnection, sharedKey, {
+      callId: id,
+      localPeerId,
+      remotePeerId: peerId,
+    });
+  }, [resolveCallId]);
 
   const addSystemMessage = useCallback((text) => {
     setMessages(prev => {
@@ -720,6 +790,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setIsConnected(true);
       setConnectionStatus('connected');
       playConnectSound();
+      postToParent('ready', { roomId });
     };
 
     // Protocol V3: trust level change is handled in the P0 security block below
@@ -741,23 +812,18 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
       // Auto-call new peer if we're already in a call with E2EE frame encryption
       if (callStateRef.current && localStreamRef.current) {
+        const callId = resolveCallId(peerId);
         const conn = peer.connections.get(peerId);
         if (conn && conn.open) {
-          conn.send({ type: 'call-initiate', callType: callStateRef.current, username });
+          conn.send({ type: 'call-initiate', callType: callStateRef.current, username, callId });
         }
-        
+
         const call = peer._createCallObject(peerId, localStreamRef.current, {
           metadata: { type: callStateRef.current, username },
         });
-        const keys = peer.sharedKeys?.get(peerId);
-        const sharedKey = keys ? keys.mediaCallRoot : null;
-        if (call?.peerConnection && sharedKey) {
-          attachPeerConnectionE2EE(call.peerConnection, sharedKey);
-        }
+        attachCallE2EE(call?.peerConnection, peerId, callId);
         call.on('stream', (remote) => {
-          if (call.peerConnection && sharedKey) {
-            attachPeerConnectionE2EE(call.peerConnection, sharedKey);
-          }
+          attachCallE2EE(call?.peerConnection, peerId, callId);
           setRemoteStreams(prev => {
             const filtered = prev.filter(s => s.peerId !== peerId);
             return [...filtered, { peerId, username: peerUsername, stream: remote }];
@@ -899,12 +965,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             metadata: { type: callType, username: data.username },
           });
           
-          const keys = peerRef.current?.sharedKeys?.get(peerId);
-          const sharedKey = keys ? keys.mediaCallRoot : null;
-          if (call?.peerConnection && sharedKey) attachPeerConnectionE2EE(call.peerConnection, sharedKey);
-          
+          const callId = resolveCallId(peerId, data.callId);
+          attachCallE2EE(call?.peerConnection, peerId, callId);
+
           call.on('stream', (remote) => {
-            if (call.peerConnection && sharedKey) attachPeerConnectionE2EE(call.peerConnection, sharedKey);
+            attachCallE2EE(call?.peerConnection, peerId, callId);
             setRemoteStreams(prev => {
               const filtered = prev.filter(s => s.peerId !== peerId);
               return [...filtered, { peerId, username: data.username || 'Guest', stream: remote }];
@@ -918,7 +983,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         const shim = peerRef.current._createCallObject(peerId, null, {
           metadata: { type: callType, username: data.username },
         });
-        setIncomingCall({ call: shim, type: callType, from: data.username || 'Unknown' });
+        setIncomingCall({ call: shim, type: callType, from: data.username || 'Unknown', callId: data.callId, peerId });
       }
     };
     
@@ -1069,6 +1134,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       requiresApproval: optApproval,
       hostAuthorityPrivKeyJwk: options.hostAuthorityPrivKeyJwk || null,
       hostAuthorityPubHex: options.hostAuthorityPubHex || null,
+      connectionMode: options.connectionMode || undefined,
       roomTtlMinutes: isHost ? roomTtlMinutes : undefined,
     }).catch(err => {
       console.error('Failed to init peer:', err);
@@ -1433,24 +1499,19 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
       peerList.forEach(peerInfo => {
+        const callId = resolveCallId(peerInfo.peerId);
         // Send signaling message
         const conn = peerRef.current.connections.get(peerInfo.peerId);
         if (conn && conn.open) {
-          conn.send({ type: 'call-initiate', callType: actualType, username });
+          conn.send({ type: 'call-initiate', callType: actualType, username, callId });
         }
-        
+
         const call = peerRef.current._createCallObject(peerInfo.peerId, rawStream, {
           metadata: { type: actualType, username },
         });
-        const keys = peerRef.current?.sharedKeys?.get(peerInfo.peerId);
-        const sharedKey = keys ? keys.mediaCallRoot : null;
-        if (call?.peerConnection && sharedKey) {
-          attachPeerConnectionE2EE(call.peerConnection, sharedKey);
-        }
+        attachCallE2EE(call?.peerConnection, peerInfo.peerId, callId);
         call.on('stream', (remote) => {
-          if (call.peerConnection && sharedKey) {
-            attachPeerConnectionE2EE(call.peerConnection, sharedKey);
-          }
+          attachCallE2EE(call?.peerConnection, peerInfo.peerId, callId);
           setRemoteStreams(prev => {
             const filtered = prev.filter(s => s.peerId !== peerInfo.peerId);
             return [...filtered, { peerId: peerInfo.peerId, username: peerInfo.username, stream: remote }];
@@ -1460,6 +1521,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerInfo.peerId)));
       });
       peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
+      postToParent('call-started', { type: actualType });
     } catch (err) {
       console.error('Call failed:', err);
       addToast('Failed to start call. Check permissions.', 'error');
@@ -1496,15 +1558,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       });
       setCallStartTime(answerTime);
       
-      const incomingKeys = peerRef.current?.sharedKeys?.get(incomingCall.call.peer);
-      const incomingSharedKey = incomingKeys ? incomingKeys.mediaCallRoot : null;
-      if (incomingCall.call.peerConnection && incomingSharedKey) {
-        attachPeerConnectionE2EE(incomingCall.call.peerConnection, incomingSharedKey);
-      }
+      const incomingPeerId = incomingCall.call.peer;
+      const incomingCallId = resolveCallId(incomingPeerId, incomingCall.callId);
+      attachCallE2EE(incomingCall.call.peerConnection, incomingPeerId, incomingCallId);
       incomingCall.call.on('stream', (remote) => {
-        if (incomingCall.call.peerConnection && incomingSharedKey) {
-          attachPeerConnectionE2EE(incomingCall.call.peerConnection, incomingSharedKey);
-        }
+        attachCallE2EE(incomingCall.call.peerConnection, incomingPeerId, incomingCallId);
         setRemoteStreams(prev => {
           const fromPeerId = incomingCall.call.peer;
           const filtered = prev.filter(s => s.peerId !== fromPeerId);
@@ -1515,28 +1573,24 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       incomingCall.call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== incomingCall.call.peer)));
       setIncomingCall(null);
       peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
+      postToParent('call-started', { type: incomingCall.type });
 
       // Multi-peer mesh coordination: connect to other peers in room
       const allPeers = peerRef.current?.getConnectedPeers() || [];
       allPeers.forEach(p => {
         if (p.peerId !== incomingCall.call.peer && !peerRef.current?.mediaConnections.has(p.peerId)) {
           if (peerRef.current?.peer?.id < p.peerId) {
+            const extraCallId = resolveCallId(p.peerId);
             const conn = peerRef.current.connections.get(p.peerId);
             if (conn && conn.open) {
-              conn.send({ type: 'call-initiate', callType: incomingCall.type, username });
+              conn.send({ type: 'call-initiate', callType: incomingCall.type, username, callId: extraCallId });
             }
             const extraCall = peerRef.current._createCallObject(p.peerId, rawStream, {
               metadata: { type: incomingCall.type, username },
             });
-            const extraKeys = peerRef.current?.sharedKeys?.get(p.peerId);
-            const extraSharedKey = extraKeys ? extraKeys.mediaCallRoot : null;
-            if (extraCall.peerConnection && extraSharedKey) {
-              attachPeerConnectionE2EE(extraCall.peerConnection, extraSharedKey);
-            }
+            attachCallE2EE(extraCall?.peerConnection, p.peerId, extraCallId);
             extraCall.on('stream', (remote) => {
-              if (extraCall.peerConnection && extraSharedKey) {
-                attachPeerConnectionE2EE(extraCall.peerConnection, extraSharedKey);
-              }
+              attachCallE2EE(extraCall?.peerConnection, p.peerId, extraCallId);
               setRemoteStreams(prev => {
                 const filtered = prev.filter(s => s.peerId !== p.peerId);
                 return [...filtered, { peerId: p.peerId, username: p.username, stream: remote }];
@@ -1574,7 +1628,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     setIsCameraOff(false);
     setIsScreenSharing(false);
     setIsSwapped(false);
+    // Drop per-call media ids so the next call derives a fresh, unique callId
+    // (the per-session media root is reused, so a repeated callId would repeat
+    // the keystream).
+    callIdsRef.current.clear();
     playCallEndSound();
+    postToParent('call-ended');
     addSystemMessage('📞 Call ended');
     if (typeof window !== 'undefined' && roomId) sessionStorage.removeItem(`muvlk_call_active_${roomId}`);
   };
@@ -3233,13 +3292,16 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 onChange={(e) => setCurrentDisplayName(e.target.value)}
                 onBlur={() => {
                   const newName = currentDisplayName.trim();
-                  if (newName && newName !== username) {
-                    setUsername(newName);
-                    localStorage.setItem('sv_username', newName);
-                    if (peerManager) {
-                      peerManager.updateDisplayName(newName);
+                  if (newName && newName !== confirmedUsername) {
+                    setConfirmedUsername(newName);
+                    try { localStorage.setItem('sv_username', newName); } catch { /* storage may be blocked */ }
+                    if (peerRef.current) {
+                      peerRef.current.updateDisplayName(newName);
                     }
                     addToast('Display name updated', 'success');
+                  } else if (!newName) {
+                    // Reject empty name — revert the input to the current confirmed name.
+                    setCurrentDisplayName(confirmedUsername || 'User');
                   }
                 }}
                 maxLength={25}
@@ -3538,6 +3600,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         onClose={() => setShowQRModal(false)}
         roomId={roomId}
         secret={currentInviteSecret || optPassword}
+      />
+
+      <QuantumProofModal
+        isOpen={showQuantumProof}
+        onClose={() => setShowQuantumProof(false)}
+        peerManager={peerRef.current}
       />
 
       {/* 100-Layer Cryptographic Safety Inspection Modal */}

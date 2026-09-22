@@ -100,21 +100,30 @@ export function createMediaAAD(protocol, callId, senderId, streamId, mediaKind, 
   const sId = encoder.encode(senderId);
   const strId = encoder.encode(streamId);
   const mKind = encoder.encode(mediaKind);
-  
-  const aad = new Uint8Array(4 + cId.length + sId.length + strId.length + mKind.length + 4 + 4);
+
+  // Length-prefix every variable-length field (4-byte big-endian). Without this,
+  // distinct field tuples can concatenate to identical AAD bytes (e.g. callId
+  // "ab"+senderId "c" vs callId "a"+senderId "bc"), weakening the AEAD's context
+  // binding. This matches the canonicalization used by the envelope/transcript
+  // serializers elsewhere in the codebase.
+  const aad = new Uint8Array(4 + (4 + cId.length) + (4 + sId.length) + (4 + strId.length) + (4 + mKind.length) + 4 + 4);
   const view = new DataView(aad.buffer);
-  
+
   let offset = 0;
   view.setUint32(offset, protocol, false); offset += 4;
-  
+
+  view.setUint32(offset, cId.length, false); offset += 4;
   aad.set(cId, offset); offset += cId.length;
+  view.setUint32(offset, sId.length, false); offset += 4;
   aad.set(sId, offset); offset += sId.length;
+  view.setUint32(offset, strId.length, false); offset += 4;
   aad.set(strId, offset); offset += strId.length;
+  view.setUint32(offset, mKind.length, false); offset += 4;
   aad.set(mKind, offset); offset += mKind.length;
-  
+
   view.setUint32(offset, keyEpoch, false); offset += 4;
   view.setUint32(offset, frameCounter, false);
-  
+
   return aad;
 }
 
@@ -297,27 +306,51 @@ export async function attachPeerConnectionE2EE(peerConnection, sharedKey, callPa
     callRoot = sharedKey.mediaCallRoot;
   }
 
-  const params = {
-    callRoot,
-    callId: callParams.callId || 'call-default-1',
-    senderId: callParams.senderId || 'sender-default',
-    streamId: 'stream-1',
-    keyEpoch: 1,
-    currentEpoch: 1
-  };
+  // SECURITY (MZ media key/nonce reuse): the AEAD key and nonce-salt are derived
+  // from (callRoot, callId, senderId, keyEpoch). If BOTH call directions use the
+  // same senderId, both peers derive the identical (key, nonce) sequence and each
+  // encrypts different plaintext under it — a catastrophic AES-GCM nonce reuse
+  // (two-time pad + forgeable auth). Therefore:
+  //   - outbound (senders)  key MUST be bound to the LOCAL peer id
+  //   - inbound  (receivers) key MUST be bound to the REMOTE peer id
+  // and callId MUST be unique per call so a second call in the same session (which
+  // reuses the static per-session callRoot) never repeats a keystream.
+  const localSenderId = callParams.localPeerId || callParams.senderId;
+  const remoteSenderId = callParams.remotePeerId || callParams.senderId;
+  const callId = callParams.callId;
+
+  if (!localSenderId || !remoteSenderId || !callId) {
+    // Fail closed rather than silently fall back to shared constants that reuse
+    // keys/nonces. A dropped E2EE attach is a media glitch; reuse is a break.
+    console.error(
+      '[MediaEncryption] Refusing to attach E2EE without callId + local/remote peer ids ' +
+      '(missing one would reuse keys/nonces). Params:', { callId: !!callId, localSenderId: !!localSenderId, remoteSenderId: !!remoteSenderId }
+    );
+    return;
+  }
+
+  const keyEpoch = callParams.keyEpoch || 1;
+  const base = { callRoot, callId, streamId: 'stream-1', keyEpoch, currentEpoch: keyEpoch };
 
   try {
+    // Idempotent per sender/receiver: createEncodedStreams() throws if called
+    // twice for the same sender/receiver, so we tag each once. This makes it safe
+    // to call attachPeerConnectionE2EE both eagerly (senders present) and again
+    // after the remote track arrives (receivers now present) — the previous code
+    // relied on the second call throwing-and-being-swallowed, which was fragile.
     const senders = peerConnection.getSenders?.() || [];
     for (const sender of senders) {
-      if (sender && sender.track) {
-        await setupSenderEncryption(sender, { ...params, mediaKind: sender.track.kind });
+      if (sender && sender.track && !sender.__muvlkE2EEAttached) {
+        sender.__muvlkE2EEAttached = true;
+        await setupSenderEncryption(sender, { ...base, senderId: localSenderId, mediaKind: sender.track.kind });
       }
     }
 
     const receivers = peerConnection.getReceivers?.() || [];
     for (const receiver of receivers) {
-      if (receiver && receiver.track) {
-        await setupReceiverDecryption(receiver, { ...params, mediaKind: receiver.track.kind });
+      if (receiver && receiver.track && !receiver.__muvlkE2EEAttached) {
+        receiver.__muvlkE2EEAttached = true;
+        await setupReceiverDecryption(receiver, { ...base, senderId: remoteSenderId, mediaKind: receiver.track.kind });
       }
     }
   } catch (err) {

@@ -138,8 +138,20 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     this._destroyed = false;
 
+    // RELAY_ONLY fail-closed queues: peers we must connect to but cannot until
+    // TURN credentials arrive. Flushed by onTurnCredentials. Without this, any
+    // peer discovered before the credential round-trip completes is dropped
+    // permanently and RELAY_ONLY calls never connect.
+    this._pendingConnects = new Set();     // peerHex we should initiate to
+    this._pendingOffers = new Map();        // peerHex -> latest deferred offer sdp
+
     // Wire up signaling events
     this._bindSignalingEvents();
+  }
+
+  /** True when the current mode requires TURN credentials we don't yet have. */
+  _blockedOnTurn() {
+    return this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials;
   }
 
   // ---- Room Lifecycle ----
@@ -158,6 +170,11 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   connectPeer(remotePeerHex) {
     if (this.peers.has(remotePeerHex) || remotePeerHex === this.localPeerId) return;
+    // RELAY_ONLY before credentials: defer instead of failing closed forever.
+    if (this._blockedOnTurn()) {
+      this._pendingConnects.add(remotePeerHex);
+      return;
+    }
     this._createPeerConnection(remotePeerHex, true);
   }
 
@@ -189,6 +206,9 @@ export class NativeWebRTCTransport extends TransportAdapter {
   disconnectPeer(peerIdHex) {
     const state = this.peers.get(peerIdHex);
     const transportState = this.peerTransportStates.get(peerIdHex);
+    // Drop any deferred (TURN-blocked) work for a peer that has now left.
+    this._pendingConnects.delete(peerIdHex);
+    this._pendingOffers.delete(peerIdHex);
     if (state) {
       state.destroy();
       this.peers.delete(peerIdHex);
@@ -799,6 +819,21 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     this.signalingClient.onTurnCredentials = (credentials) => {
       this.turnCredentials = credentials;
+      // Flush anything we deferred because RELAY_ONLY had no credentials yet.
+      if (this._pendingConnects.size > 0) {
+        const toConnect = [...this._pendingConnects];
+        this._pendingConnects.clear();
+        for (const peerHex of toConnect) this.connectPeer(peerHex);
+      }
+      if (this._pendingOffers.size > 0) {
+        const offers = [...this._pendingOffers.entries()];
+        this._pendingOffers.clear();
+        for (const [peerHex, sdp] of offers) {
+          this._handleRemoteOffer(peerHex, sdp).catch((e) =>
+            console.warn('[NativeWebRTC] Deferred offer replay failed:', e?.message)
+          );
+        }
+      }
     };
   }
 
@@ -813,6 +848,12 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     let state = this.peers.get(fromPeerHex);
     if (!state) {
+      // RELAY_ONLY before credentials: stash the offer and answer it once TURN
+      // credentials arrive, rather than dropping the inbound connection.
+      if (this._blockedOnTurn()) {
+        this._pendingOffers.set(fromPeerHex, sdp);
+        return;
+      }
       state = this._createPeerConnection(fromPeerHex, false);
       if (!state) return;
     }

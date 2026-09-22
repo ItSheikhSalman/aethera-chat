@@ -26,21 +26,28 @@ function createFileAAD(protocol, sessionId, fileId, senderId, recipientId, chunk
   const sndId = encoder.encode(senderId);
   const rcvId = encoder.encode(recipientId);
   
-  const aad = new Uint8Array(4 + sId.length + fId.length + sndId.length + rcvId.length + 4 + 4 + 4);
+  // Length-prefix each variable-length field (4-byte big-endian) so distinct
+  // (sessionId, fileId, senderId, recipientId) tuples can never concatenate to
+  // the same AAD bytes — a proper canonical, unambiguous serialization.
+  const aad = new Uint8Array(4 + (4 + sId.length) + (4 + fId.length) + (4 + sndId.length) + (4 + rcvId.length) + 4 + 4 + 4);
   const view = new DataView(aad.buffer);
-  
+
   let offset = 0;
   view.setUint32(offset, protocol, false); offset += 4;
-  
+
+  view.setUint32(offset, sId.length, false); offset += 4;
   aad.set(sId, offset); offset += sId.length;
+  view.setUint32(offset, fId.length, false); offset += 4;
   aad.set(fId, offset); offset += fId.length;
+  view.setUint32(offset, sndId.length, false); offset += 4;
   aad.set(sndId, offset); offset += sndId.length;
+  view.setUint32(offset, rcvId.length, false); offset += 4;
   aad.set(rcvId, offset); offset += rcvId.length;
-  
+
   view.setUint32(offset, chunkIndex, false); offset += 4;
   view.setUint32(offset, totalChunks, false); offset += 4;
   view.setUint32(offset, cryptoVersion, false);
-  
+
   return aad;
 }
 
@@ -115,10 +122,24 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
   const fileIdStr = Array.from(fileIdBytes).map(b => b.toString(16).padStart(2, '0')).join('');
   const fileId = `file_${Date.now()}_${fileIdStr}`;
 
+  // FAIL CLOSED: only send to peers we have a file key-encryption key for. The
+  // previous code sent files with `encrypted: false` to keyless peers, i.e. as
+  // unauthenticated plaintext — a silent E2EE downgrade. A peer with no session
+  // key is skipped, not downgraded.
   const targetConnections = [];
+  const skippedPeers = [];
   for (const [, conn] of connections) {
     if (!conn || !conn.open) continue;
+    const keys = sharedKeys instanceof Map ? sharedKeys.get(conn.peer) : sharedKeys?.[conn.peer];
+    const sharedKey = keys ? keys.fileKek : null;
+    if (!sharedKey) {
+      skippedPeers.push(conn.peer);
+      continue;
+    }
     targetConnections.push(conn);
+  }
+  if (skippedPeers.length > 0) {
+    console.warn('[FileTransfer] Skipping file send to peers without a session key (fail closed):', skippedPeers);
   }
   if (targetConnections.length === 0) return;
 
@@ -144,17 +165,18 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
   const metadataPayload = uint8ToBase64(encryptedMetadata);
 
   // Send file-start metadata to each peer individually, wrapping the DEK with their sharedKey
+  const sendableConnections = [];
   for (const conn of targetConnections) {
-    let wrappedDekBase64 = null;
     const keys = sharedKeys instanceof Map ? sharedKeys.get(conn.peer) : sharedKeys?.[conn.peer];
     const sharedKey = keys ? keys.fileKek : null;
-    if (sharedKey) {
-      try {
-        const wrappedDek = await encryptData(new Uint8Array(rawDek), sharedKey);
-        wrappedDekBase64 = uint8ToBase64(wrappedDek);
-      } catch (e) {
-        console.warn('[FileTransfer] Failed to wrap DEK for', conn.peer, e);
-      }
+    let wrappedDekBase64 = null;
+    try {
+      const wrappedDek = await encryptData(new Uint8Array(rawDek), sharedKey);
+      wrappedDekBase64 = uint8ToBase64(wrappedDek);
+    } catch (e) {
+      // Cannot wrap the DEK for this peer — fail closed, do not send plaintext.
+      console.warn('[FileTransfer] DEK wrap failed; skipping peer (fail closed):', conn.peer, e);
+      continue;
     }
     const startMsg = {
       type: 'file-start',
@@ -164,22 +186,20 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
       totalChunks,
       encryptedMetadata: metadataPayload,
       wrappedDek: wrappedDekBase64,
-      encrypted: Boolean(sharedKey),
+      encrypted: true,
     };
-    try { conn.send(startMsg); } catch (e) {}
+    try { conn.send(startMsg); sendableConnections.push(conn); } catch (e) {}
   }
+  if (sendableConnections.length === 0) return;
 
   // Send chunks with per-file AES-256-GCM encryption (DEK) and pacing
   for (let i = 0; i < totalChunks; i++) {
     const chunkData = dataUrl.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
     const chunkBytes = new TextEncoder().encode(chunkData);
 
-    for (const conn of targetConnections) {
+    for (const conn of sendableConnections) {
       if (!conn.open) continue;
-      
-      let chunkPayload = chunkData;
-      let isEncrypted = false;
-      
+
       const state = sessionStates.get(conn.peer) || {};
       const sessionInfo = {
         protocol: 2,
@@ -190,12 +210,14 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
         cryptoVersion: 2
       };
 
+      let chunkPayload;
       try {
         const encryptedBytes = await encryptChunk(chunkBytes, dek, fileId, prefix64, i, sessionInfo);
         chunkPayload = uint8ToBase64(encryptedBytes);
-        isEncrypted = true;
       } catch (e) {
-        console.warn('[FileTransfer] Failed to encrypt chunk with DEK', e);
+        // FAIL CLOSED: never fall back to emitting the plaintext chunk on the wire.
+        console.error('[FileTransfer] Chunk encryption failed; dropping chunk (fail closed):', e);
+        continue;
       }
 
       // Prevent WebRTC SCTP buffer overflows
@@ -213,7 +235,7 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
         index: i,
         total: totalChunks,
         data: chunkPayload,
-        encrypted: isEncrypted,
+        encrypted: true,
       };
       try { conn.send(chunkMsg); } catch (e) { console.error("conn.send error:", e); }
     }
@@ -278,26 +300,31 @@ export class FileReceiver {
         return;
       }
 
+      // FAIL CLOSED: reject any file that is not end-to-end encrypted, or that we
+      // have no session key to decrypt. Accepting `encrypted: false` (or a keyless
+      // transfer) would take file bytes with no confidentiality and no integrity
+      // check — a silent downgrade of the app's E2EE guarantee.
+      if (!data.encrypted || !sharedKey || !data.wrappedDek) {
+        if (this.onError) this.onError(data.fileId, 'Rejected unencrypted file transfer (fail closed)');
+        return;
+      }
+
       let dek = null;
-      if (data.encrypted && sharedKey) {
-        try {
-          const rawDek = await decryptData(base64ToUint8(data.wrappedDek), sharedKey);
-          dek = await crypto.subtle.importKey('raw', rawDek, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
-        } catch (e) {
-          if (this.onError) this.onError(data.fileId, 'DEK unwrap failed');
-          return;
-        }
+      try {
+        const rawDek = await decryptData(base64ToUint8(data.wrappedDek), sharedKey);
+        dek = await crypto.subtle.importKey('raw', rawDek, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+      } catch (e) {
+        if (this.onError) this.onError(data.fileId, 'DEK unwrap failed');
+        return;
       }
 
       let metadata = {};
-      if (dek) {
-        try {
-          const metaBytes = await decryptData(base64ToUint8(data.encryptedMetadata), dek);
-          metadata = JSON.parse(new TextDecoder().decode(metaBytes));
-        } catch (e) {
-          if (this.onError) this.onError(data.fileId, 'Metadata decryption failed');
-          return;
-        }
+      try {
+        const metaBytes = await decryptData(base64ToUint8(data.encryptedMetadata), dek);
+        metadata = JSON.parse(new TextDecoder().decode(metaBytes));
+      } catch (e) {
+        if (this.onError) this.onError(data.fileId, 'Metadata decryption failed');
+        return;
       }
 
       // Sanitize filename from metadata (§35 — a received filename is
@@ -339,23 +366,29 @@ export class FileReceiver {
       // Reject duplicate chunk (already received for this index)
       if (fileData.chunks[data.index] !== undefined) return;
 
-      let chunkData = data.data;
-      if (data.encrypted && fileData.dek) {
-        try {
-          const sessionInfo = {
-            protocol: 2,
-            sessionId: this.sessionId || [myPeerId, senderPeerId].sort().join('_'),
-            senderId: senderPeerId,
-            recipientId: myPeerId,
-            totalChunks: fileData.total,
-            cryptoVersion: 2
-          };
-          const decryptedBytes = await decryptChunk(base64ToUint8(data.data), fileData.dek, data.fileId, fileData.prefix64, data.index, sessionInfo);
-          chunkData = new TextDecoder().decode(decryptedBytes);
-        } catch (e) {
-          if (this.onError) this.onError(data.fileId, 'Chunk authentication failed');
-          return;
-        }
+      // FAIL CLOSED: a chunk for an encrypted transfer MUST be encrypted and
+      // authenticated. Never store `data.data` verbatim as plaintext.
+      if (!data.encrypted || !fileData.dek) {
+        if (this.onError) this.onError(data.fileId, 'Rejected unencrypted file chunk (fail closed)');
+        this.files.delete(data.fileId);
+        return;
+      }
+
+      let chunkData;
+      try {
+        const sessionInfo = {
+          protocol: 2,
+          sessionId: this.sessionId || [myPeerId, senderPeerId].sort().join('_'),
+          senderId: senderPeerId,
+          recipientId: myPeerId,
+          totalChunks: fileData.total,
+          cryptoVersion: 2
+        };
+        const decryptedBytes = await decryptChunk(base64ToUint8(data.data), fileData.dek, data.fileId, fileData.prefix64, data.index, sessionInfo);
+        chunkData = new TextDecoder().decode(decryptedBytes);
+      } catch (e) {
+        if (this.onError) this.onError(data.fileId, 'Chunk authentication failed');
+        return;
       }
 
       fileData.chunks[data.index] = chunkData;

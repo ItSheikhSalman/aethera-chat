@@ -37,6 +37,13 @@ export default function BootstrapInvitePage() {
           // 2. Mark user as guest (role)
           sessionStorage.setItem(`muvlk:room:${roomId}:role`, 'guest');
 
+          // 2b. Connection mode. Invite links carry only the secret in the
+          // fragment (/j/<room>#<secret>), so a link-joining guest has no mode
+          // picker; default to 'direct' (fastest, most compatible). Written
+          // explicitly so the chat page never reads a stale key. Guests who want
+          // RELAY_ONLY/LAN_ONLY can join via the main form, which has the picker.
+          sessionStorage.setItem(`muvlk:room:${roomId}:connectionMode`, 'direct');
+
           // 3. (Username will be prompted in the chat room component)
 
           // 4. Clean redirect to remove secret from history
