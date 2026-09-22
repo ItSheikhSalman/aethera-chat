@@ -788,51 +788,123 @@ video {
   }
 }
 
-.feature-card {
-  background: rgba(18, 18, 28, 0.45);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+.feature-card, .sec-card, .conn-mode-card, .dev-preview-card {
+  background: rgba(12, 12, 20, 0.6);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
   border-radius: 20px;
   padding: 32px 26px;
   display: flex;
   flex-direction: column;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2);
 }
 
-.feature-card:hover {
-  transform: translateY(-6px);
-  background: rgba(26, 26, 42, 0.7);
-  border-color: rgba(99, 102, 241, 0.35);
-  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5), 0 0 24px rgba(99, 102, 241, 0.15);
+.feature-card::before, .sec-card::before, .conn-mode-card::before, .dev-preview-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(255,255,255,0.1), rgba(255,255,255,0) 50%, rgba(255,255,255,0.05));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.5;
+  transition: opacity 0.3s;
 }
 
-.feature-icon-wrapper {
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
+.feature-card:hover, .sec-card:hover, .conn-mode-card:hover, .dev-preview-card:hover {
+  transform: translateY(-8px);
+  background: rgba(20, 20, 32, 0.85);
+  border-color: rgba(99, 102, 241, 0.4);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.6), 0 0 30px rgba(99, 102, 241, 0.15);
+}
+
+.feature-card:hover::before, .sec-card:hover::before, .conn-mode-card:hover::before, .dev-preview-card:hover::before {
+  opacity: 1;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.5), rgba(99, 102, 241, 0) 50%, rgba(6, 182, 212, 0.5));
+}
+
+.feature-icon-wrapper, .sec-card-icon {
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-bottom: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  margin-bottom: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: linear-gradient(145deg, rgba(255,255,255,0.05), rgba(255,255,255,0.01));
+  box-shadow: inset 0 1px 2px rgba(255,255,255,0.1);
+  transition: all 0.3s ease;
 }
 
-.feature-card h3 {
-  font-size: 18px;
-  font-weight: 700;
-  color: #f1f5f9;
-  margin-bottom: 10px;
-  line-height: 1.35;
+.feature-card:hover .feature-icon-wrapper, .sec-card:hover .sec-card-icon {
+  transform: scale(1.1) rotate(2deg);
+  border-color: currentColor;
+  box-shadow: 0 0 20px currentColor, inset 0 1px 2px rgba(255,255,255,0.2);
 }
 
-.feature-card p {
-  font-size: 14px;
+.feature-card h3, .sec-card-title, .conn-mode-title, .dev-preview-title {
+  font-size: 19px;
+  font-weight: 800;
+  color: #fff;
+  margin-bottom: 12px;
+  line-height: 1.4;
+  letter-spacing: -0.02em;
+}
+
+.feature-card p, .sec-card-desc, .conn-mode-desc, .dev-preview-desc {
+  font-size: 14.5px;
   color: var(--text-secondary);
-  line-height: 1.6;
+  line-height: 1.65;
 }
+
+/* Specific Card Layouts */
+.sec-cards-grid, .dev-preview-grid, .conn-modes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 24px;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.conn-mode-badge, .dev-preview-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 16px;
+  background: rgba(99, 102, 241, 0.15);
+  color: #818cf8;
+  border: 1px solid rgba(99, 102, 241, 0.3);
+}
+
+.conn-mode-badge.fail-closed {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.conn-mode-note {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: #64748b;
+  font-style: italic;
+}
+
 
 /* Security Section (Darker contrast) */
 .security-section {

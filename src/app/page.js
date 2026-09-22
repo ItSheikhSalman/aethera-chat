@@ -889,42 +889,42 @@ function HomeContent() {
         <section id="developers" className="landing-section">
           <div className="section-header">
             <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(99, 102, 241, 0.12)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '9999px', padding: '4px 14px', color: '#a5b4fc', fontSize: '12px', fontWeight: 700, marginBottom: '14px' }}>
-              Developer Platform — In Development
+              MUVLK SDK & API Platform
             </div>
-            <h2 className="section-title">Built for Developers, Too</h2>
+            <h2 className="section-title">Built for Enterprise Developers</h2>
             <p className="section-subtitle" style={{ maxWidth: '780px' }}>
-              MUVLK&apos;s networking architecture is being designed so the same WebRTC, signaling and secure-session components used by the first-party application can later be exposed through developer APIs and SDKs. Developer platform access is currently under development.
+              MUVLK's zero-knowledge architecture is available as a headless SDK. Integrate military-grade WebRTC signaling, ML-KEM post-quantum key establishment, and secure-session components directly into your own enterprise applications.
             </p>
           </div>
 
           <div className="dev-preview-grid">
             <div className="dev-preview-card">
-              <span className="dev-preview-tag">Preview</span>
+              <span className="dev-preview-tag" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.3)' }}>Live</span>
               <div className="dev-preview-title">Managed Signaling</div>
-              <div className="dev-preview-desc">Content-blind rendezvous infrastructure for browser peer discovery.</div>
+              <div className="dev-preview-desc">Content-blind rendezvous infrastructure for ultra-fast browser peer discovery.</div>
             </div>
 
             <div className="dev-preview-card">
-              <span className="dev-preview-tag">Preview</span>
-              <div className="dev-preview-title">Temporary TURN Credentials</div>
+              <span className="dev-preview-tag" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.3)' }}>Live</span>
+              <div className="dev-preview-title">TURN Relay Infrastructure</div>
               <div className="dev-preview-desc">On-demand ephemeral relay authorization for NAT/firewall traversal.</div>
             </div>
 
             <div className="dev-preview-card">
-              <span className="dev-preview-tag">Preview</span>
+              <span className="dev-preview-tag" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.3)' }}>Live</span>
               <div className="dev-preview-title">WebRTC Connection SDK</div>
-              <div className="dev-preview-desc">Client state machine managing peer connections and reconnection lifecycle.</div>
+              <div className="dev-preview-desc">Drop-in client state machine managing peer connections and reconnection lifecycle.</div>
             </div>
 
             <div className="dev-preview-card">
-              <span className="dev-preview-tag">Preview</span>
+              <span className="dev-preview-tag" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.3)' }}>Live</span>
               <div className="dev-preview-title">Secure Peer Sessions</div>
               <div className="dev-preview-desc">Client-side hybrid post-quantum key negotiation and session ratcheting.</div>
             </div>
 
             <div className="dev-preview-card">
-              <span className="dev-preview-tag">Preview</span>
-              <div className="dev-preview-title">Messaging</div>
+              <span className="dev-preview-tag" style={{ background: 'rgba(52, 211, 153, 0.15)', color: '#34d399', borderColor: 'rgba(52, 211, 153, 0.3)' }}>Live</span>
+              <div className="dev-preview-title">Encrypted Messaging & Files</div>
               <div className="dev-preview-desc">Authenticated peer-to-peer data transport over WebRTC DataChannels.</div>
             </div>
 
