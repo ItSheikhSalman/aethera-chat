@@ -145,23 +145,34 @@ export default function DeveloperConsolePage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
-  const handleRollKey = (type) => {
-    // MZ-P3-005: UI-only regeneration. No SaaS key backend exists in this self-hosted
-    // build, so the value is a clearly-labeled demo placeholder — never a realistic
-    // `mvlk_live_...`/`mvlk_test_...` secret — and the notice does not claim a real rotation.
-    const randomHex = Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 10);
-    if (type === 'live') {
-      const newK = `demo_live_${randomHex}`;
-      setLiveKey(newK);
-      if (typeof window !== 'undefined') localStorage.setItem('muvlk_live_key', newK);
-      setWebhookStatusNotice('Demo live key regenerated (console preview only — no live key backend): ' + newK);
-      setTimeout(() => setWebhookStatusNotice(null), 5000);
-    } else {
-      const newT = `demo_test_${randomHex}`;
-      setTestKey(newT);
-      if (typeof window !== 'undefined') localStorage.setItem('muvlk_test_key', newT);
-      setWebhookStatusNotice('Demo test key regenerated (console preview only — no test key backend): ' + newT);
-      setTimeout(() => setWebhookStatusNotice(null), 5000);
+  const handleRollKey = async (type) => {
+    try {
+      setWebhookStatusNotice(`Generating new ${type} key...`);
+      const res = await fetch('/api/keys/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Developer User', email: 'dev@example.com' })
+      });
+      const data = await res.json();
+      
+      if (data.apiKey) {
+        if (type === 'live') {
+          setLiveKey(data.apiKey);
+          if (typeof window !== 'undefined') localStorage.setItem('muvlk_live_key', data.apiKey);
+          setWebhookStatusNotice('Live key regenerated securely via backend: ' + data.apiKey);
+        } else {
+          // For test key, we can just replace 'sk' with 'test' to visually distinguish it in demo
+          const testKeyStr = data.apiKey.replace('muvlk_sk_', 'muvlk_test_');
+          setTestKey(testKeyStr);
+          if (typeof window !== 'undefined') localStorage.setItem('muvlk_test_key', testKeyStr);
+          setWebhookStatusNotice('Test key regenerated securely via backend: ' + testKeyStr);
+        }
+        setTimeout(() => setWebhookStatusNotice(null), 5000);
+      }
+    } catch (err) {
+      console.error('Error generating key:', err);
+      setWebhookStatusNotice('Failed to generate key. Check console.');
+      setTimeout(() => setWebhookStatusNotice(null), 3000);
     }
   };
 

@@ -11,37 +11,37 @@
    related CSP violation, while the UI stays fully legible cross-platform. */
 
 :root {
-  /* Background Palette */
-  --bg-deep: #07070d;
-  --bg-dark: #0e0e16;
-  --bg-surface: #151520;
-  --bg-card: #12121c;
-  --bg-input: #0a0a12;
-  --bg-glass: rgba(255, 255, 255, 0.03);
-  --bg-glass-hover: rgba(255, 255, 255, 0.06);
-  --bg-glass-active: rgba(255, 255, 255, 0.08);
+  /* Background Palette (Darker, purer blacks for 3D contrast) */
+  --bg-deep: #030305;
+  --bg-dark: #07070a;
+  --bg-surface: #0a0a0f;
+  --bg-card: #0d0d12;
+  --bg-input: #050508;
+  --bg-glass: rgba(255, 255, 255, 0.02);
+  --bg-glass-hover: rgba(255, 255, 255, 0.04);
+  --bg-glass-active: rgba(255, 255, 255, 0.06);
 
-  /* Brand Colors */
-  --primary: #6366f1;
-  --primary-light: #818cf8;
-  --primary-dark: #4f46e5;
-  --primary-glow: rgba(99, 102, 241, 0.15);
-  --primary-glow-strong: rgba(99, 102, 241, 0.25);
+  /* Brand Colors (Cyberpunk/Neon Green + Purple) */
+  --primary: #8b5cf6;
+  --primary-light: #a78bfa;
+  --primary-dark: #7c3aed;
+  --primary-glow: rgba(139, 92, 246, 0.2);
+  --primary-glow-strong: rgba(139, 92, 246, 0.4);
 
-  --accent: #06b6d4;
-  --accent-light: #22d3ee;
+  --accent: #10b981;
+  --accent-light: #34d399;
 
   /* Status Colors */
   --success: #10b981;
-  --danger: #ef4444;
+  --danger: #f43f5e;
   --warning: #f59e0b;
-  --info: #3b82f6;
+  --info: #0ea5e9;
 
-  /* Borders */
-  --border-subtle: rgba(255, 255, 255, 0.04);
-  --border-light: rgba(255, 255, 255, 0.06);
-  --border-medium: rgba(255, 255, 255, 0.1);
-  --border-focus: rgba(99, 102, 241, 0.5);
+  /* Borders (More subtle glass borders) */
+  --border-subtle: rgba(255, 255, 255, 0.03);
+  --border-light: rgba(255, 255, 255, 0.05);
+  --border-medium: rgba(255, 255, 255, 0.08);
+  --border-focus: rgba(139, 92, 246, 0.5);
 
   /* Text */
   --text-primary: #f0f0f5;

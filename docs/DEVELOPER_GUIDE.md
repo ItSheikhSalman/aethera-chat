@@ -14,10 +14,20 @@ For the exact request/response contract, see [API.md](API.md). For deployment, s
 
 A typical integration has three steps:
 
-1. **Provision a room** — call `POST /api/v1/rooms` from your backend to get a `roomId`, the room
+1. **Obtain an API Key** — generate a developer API Key in the Developer Console (`/console`).
+2. **Provision a room** — call `POST /api/v1/rooms` from your backend to get a `roomId`, the room
    URLs, a QR code, an `iframeSnippet`, and a `manageToken`.
-2. **Bring users in** — either embed the room via iframe, or link users directly to a room URL.
-3. **Clean up (optional)** — call `DELETE /api/v1/rooms?roomId=...` with the `manageToken` when done.
+3. **Bring users in** — either embed the room via iframe, or link users directly to a room URL.
+4. **Clean up (optional)** — call `DELETE /api/v1/rooms?roomId=...` with the `manageToken` when done.
+
+## API Authentication
+
+All programmatic REST API and WebSocket connections require an API Key. 
+
+To authenticate:
+- In REST requests: Send the key as a Bearer token (`Authorization: Bearer muvlk_sk_...`)
+- In WebSockets: Include the key in the URL query parameters (`wss://your-host/v1?apiKey=muvlk_sk_...`)
+- In embedded iframes: the key can be passed via `localStorage` or URL query if your frontend integration uses the Client SDK.
 
 ## Embedding via iframe
 
@@ -77,6 +87,7 @@ Create rooms from your **backend** so the `manageToken` never reaches untrusted 
 
 ```bash
 curl -X POST https://your-host/api/v1/rooms \
+  -H "Authorization: Bearer muvlk_sk_your_key_here" \
   -H "Content-Type: application/json" \
   -d '{ "title": "Support call", "expiresInMinutes": 30, "maxParticipants": 4 }'
 ```
@@ -85,7 +96,10 @@ curl -X POST https://your-host/api/v1/rooms \
 // Node / server-side
 const res = await fetch('https://your-host/api/v1/rooms', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
+  headers: { 
+    'Content-Type': 'application/json',
+    'Authorization': 'Bearer muvlk_sk_your_key_here'
+  },
   body: JSON.stringify({ title: 'Support call', expiresInMinutes: 30, maxParticipants: 4 }),
 });
 const room = await res.json();

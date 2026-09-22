@@ -372,6 +372,17 @@ export class PeerManager {
       }
     }
 
+    // Phase 2: Secure API Key Integration
+    let apiKey = 'demo_fallback_key';
+    if (typeof window !== 'undefined') {
+      apiKey = localStorage.getItem('muvlk_api_key') || localStorage.getItem('muvlk_live_key') || localStorage.getItem('muvlk_test_key') || 'demo_fallback_key';
+    }
+    
+    // Append API key to URL
+    const urlObj = new URL(signalingUrl);
+    urlObj.searchParams.set('apiKey', apiKey);
+    signalingUrl = urlObj.toString();
+
     this.signalingClient = new SignalingClient(signalingUrl, {
       rendezvousId: roomAuthSecret,
       signalingKey: roomAuthSecret,

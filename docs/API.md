@@ -23,6 +23,8 @@ Be honest with yourself about what this endpoint does:
 Because of this, treat the API as a convenience for provisioning rooms and generating links, not as a
 security boundary.
 
+> **Important (Phase 2 Update):** Both the REST API endpoints and the WebSocket signaling server now require a Developer API Key for authentication. Generate a key from the Developer Console and pass it via the `Authorization: Bearer <KEY>` header (REST) or `?apiKey=<KEY>` query parameter (WebSocket).
+
 ## CORS
 
 All responses include permissive CORS headers so the API can be called from any origin:

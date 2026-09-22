@@ -1027,10 +1027,22 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
 
     peer.onCallStateUpdate = (peerId, state) => {
-      setPeerMediaStates(prev => ({
-        ...prev,
-        [peerId]: { ...(prev[peerId] || {}), ...state },
-      }));
+      setPeerMediaStates(prev => {
+        const prevState = prev[peerId] || {};
+        // Auto-pin remote user if they start screensharing
+        if (state.isScreenSharing && !prevState.isScreenSharing) {
+          setTimeout(() => {
+            setVideoLayoutMode('spotlight');
+            setPinnedPeerId(peerId);
+            const peerInfo = peerRef.current?.peerPublicKeys.get(peerId);
+            addToast(`${peerInfo?.username || 'A participant'} started sharing their screen`, 'info');
+          }, 0);
+        }
+        return {
+          ...prev,
+          [peerId]: { ...prevState, ...state },
+        };
+      });
     };
 
     peer.onLobbyWaiting = () => {

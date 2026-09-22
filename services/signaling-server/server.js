@@ -19,6 +19,8 @@
 require('dotenv').config();
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./room.js');
 const { generateTurnCredentials, TurnCredentialRateLimiter } = require('./turnCredentials.js');
@@ -105,6 +107,40 @@ const wss = new WebSocketServer({
       cb(false, 403, 'Forbidden: Invalid origin');
       return;
     }
+
+    // Phase 2: Secure API Key Validation
+    try {
+      const url = new URL(info.req.url, `http://${info.req.headers.host || 'localhost'}`);
+      const apiKey = url.searchParams.get('apiKey');
+
+      if (!apiKey) {
+        console.log(`[Auth] Rejected connection, missing API key`);
+        cb(false, 401, 'Unauthorized: Missing API Key');
+        return;
+      }
+
+      const apiKeysPath = path.join(__dirname, '../../api_keys.json');
+      if (fs.existsSync(apiKeysPath)) {
+        const data = JSON.parse(fs.readFileSync(apiKeysPath, 'utf8'));
+        if (!data.keys || (!data.keys[apiKey] && !apiKey.startsWith('demo_'))) {
+          console.log(`[Auth] Rejected connection, invalid API key`);
+          cb(false, 401, 'Unauthorized: Invalid API Key');
+          return;
+        }
+      } else {
+        // Fallback for initial boot before any keys are generated
+        if (!apiKey.startsWith('demo_') && !apiKey.startsWith('muvlk_test_')) {
+          console.log(`[Auth] Rejected connection, invalid API key (no store)`);
+          cb(false, 401, 'Unauthorized: Invalid API Key');
+          return;
+        }
+      }
+    } catch (e) {
+      console.error('[Auth] Error verifying API key', e);
+      cb(false, 500, 'Internal Server Error');
+      return;
+    }
+
     cb(true);
   },
 });

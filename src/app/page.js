@@ -3,6 +3,8 @@
 import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { motion } from 'framer-motion';
+import ThreeScene from '@/components/ThreeScene';
 import { generateRoomCode } from '@/lib/utils';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
 import {
@@ -230,8 +232,9 @@ function HomeContent() {
   }, []);
 
   return (
-    <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100dvh', scrollBehavior: 'smooth' }}>
-      <div className="bg-mesh">
+    <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100dvh', scrollBehavior: 'smooth', position: 'relative' }}>
+      <ThreeScene />
+      <div className="bg-mesh" style={{ pointerEvents: 'none', zIndex: 1 }}>
         <div className="mesh-orb" style={{ top: '-10%', left: '-10%', width: '600px', height: '600px', opacity: 0.5 }} />
         <div className="mesh-orb" style={{ bottom: '-10%', right: '-10%', width: '800px', height: '800px', opacity: 0.3, background: 'var(--primary-glow)' }} />
       </div>
@@ -328,13 +331,24 @@ function HomeContent() {
         </div>
       </aside>
 
-      <main>
+      <main style={{ position: 'relative', zIndex: 10 }}>
         {/* 2. HERO SECTION */}
-        <section className="landing-section hero-section" aria-labelledby="hero-heading">
-          <div className="hero-badge">
+        <motion.section 
+          className="landing-section hero-section" 
+          aria-labelledby="hero-heading"
+          initial={{ opacity: 0, y: 30, rotateX: 10 }}
+          animate={{ opacity: 1, y: 0, rotateX: 0 }}
+          transition={{ duration: 0.8, ease: "easeOut" }}
+          style={{ perspective: 1000 }}
+        >
+          <motion.div 
+            className="hero-badge"
+            whileHover={{ scale: 1.05, y: -2 }}
+            transition={{ type: "spring", stiffness: 300 }}
+          >
             <LockIcon size={14} />
             <span>POST-QUANTUM ENCRYPTED • PEER-TO-PEER COMMUNICATION</span>
-          </div>
+          </motion.div>
           <h1 id="hero-heading" className="hero-title" style={{ whiteSpace: 'pre-line', textTransform: 'uppercase', letterSpacing: '-1px' }}>
             Stop feeding your data{'\n'}to Big Tech.
           </h1>
@@ -379,7 +393,7 @@ function HomeContent() {
               <span>Signaling: <strong>Content-Blind</strong></span>
             </div>
           </div>
-        </section>
+        </motion.section>
 
         {/* 4. CORE FEATURES */}
         <section id="features" className="landing-section features-section" aria-labelledby="features-heading">
