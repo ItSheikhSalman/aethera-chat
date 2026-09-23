@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect, Suspense } from 'react';
+import { useState, useEffect, Suspense, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, useScroll, useTransform } from 'framer-motion';
 import ThreeScrollScene from '@/components/ThreeScrollScene';
 import { generateRoomCode } from '@/lib/utils';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
@@ -111,6 +111,15 @@ function HomeContent() {
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [connectionMode, setConnectionMode] = useState('direct'); // 'direct' | 'relay' | 'lan'
+
+  const featuresRef = useRef(null);
+  const appContainerRef = useRef(typeof document !== 'undefined' ? document.querySelector('.app-container') : null);
+  
+  // Use page-level scroll mapping for the diagonal cards
+  const { scrollYProgress } = useScroll(); 
+  // Diagonal translation (Bottom-Right to Top-Left)
+  const diagX = useTransform(scrollYProgress, [0.1, 0.6], [400, -400]);
+  const diagY = useTransform(scrollYProgress, [0.1, 0.6], [400, -400]);
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -355,11 +364,11 @@ function HomeContent() {
             Welcome to the future of privacy.
           </p>
           <div className="hero-cta-group">
-            <button className="btn-mega primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
-              <VideoIcon size={20} /> Start a Secure Room
+            <button className="btn-mega primary fancy-glow-btn" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+              <span className="btn-inner" style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: '8px' }}><VideoIcon size={20} /> Start a Secure Room</span>
             </button>
-            <button className="btn-mega secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
-              <UsersIcon size={20} /> Join a Room
+            <button className="btn-mega secondary fancy-glow-btn" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
+              <span className="btn-inner" style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: '8px' }}><UsersIcon size={20} /> Join a Room</span>
             </button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '24px', color: '#94a3b8', fontSize: '13.5px' }}>
@@ -392,77 +401,101 @@ function HomeContent() {
         </motion.section>
 
         {/* 4. CORE FEATURES */}
-        <section id="features" className="landing-section features-section" aria-labelledby="features-heading">
-          <div className="section-header">
+        <section id="features" ref={featuresRef} className="landing-section features-section" aria-labelledby="features-heading" style={{ overflow: 'hidden' }}>
+          <div className="section-header" style={{ position: 'relative', zIndex: 10 }}>
             <h2 id="features-heading" className="section-title">Everything You Need to Communicate Securely</h2>
             <p className="section-subtitle">
               Private real-time communication without routing your conversation history through a traditional messaging cloud.
             </p>
           </div>
-          <div className="features-grid">
+          <motion.div 
+            className="features-grid" 
+            style={{ 
+              x: diagX, 
+              y: diagY,
+              // Make grid much larger to allow diagonal movement without clipping
+              width: '150%',
+              margin: '0 -25%',
+              padding: '100px 50px'
+            }}
+          >
             {/* 1. Secure Messaging */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
-                <LockIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
+                  <LockIcon size={26} />
+                </div>
+                <h3>End-to-End Encrypted Messaging</h3>
+                <p>Exchange real-time text and application data through authenticated encrypted peer sessions.</p>
               </div>
-              <h3>End-to-End Encrypted Messaging</h3>
-              <p>Exchange real-time text and application data through authenticated encrypted peer sessions.</p>
             </div>
 
             {/* 2. Audio Calls */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
-                <PhoneIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
+                  <PhoneIcon size={26} />
+                </div>
+                <h3>Encrypted Audio Calls</h3>
+                <p>Make private browser-to-browser voice calls using WebRTC with encrypted media transport.</p>
               </div>
-              <h3>Encrypted Audio Calls</h3>
-              <p>Make private browser-to-browser voice calls using WebRTC with encrypted media transport and fail-closed application security controls.</p>
             </div>
 
             {/* 3. Video Calls */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
-                <VideoIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
+                  <VideoIcon size={26} />
+                </div>
+                <h3>Encrypted Video Calls</h3>
+                <p>Start browser-based video conversations without uploading recordings to MUVLK.</p>
               </div>
-              <h3>Encrypted Video Calls</h3>
-              <p>Start browser-based video conversations without uploading recordings or conversation history to MUVLK.</p>
             </div>
 
             {/* 4. Screen Sharing */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
-                <ScreenShareIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
+                  <ScreenShareIcon size={26} />
+                </div>
+                <h3>Screen Sharing</h3>
+                <p>Share your screen, application window or browser tab during supported calls.</p>
               </div>
-              <h3>Screen Sharing</h3>
-              <p>Share your screen, application window or browser tab during supported calls, subject to browser permissions and platform capabilities.</p>
             </div>
 
             {/* 5. Peer-to-Peer File Transfer */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
-                <ClipIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
+                  <ClipIcon size={26} />
+                </div>
+                <h3>Peer-to-Peer File Transfer</h3>
+                <p>Send documents, images and other files over encrypted WebRTC DataChannels.</p>
               </div>
-              <h3>Peer-to-Peer File Transfer</h3>
-              <p>Send documents, images and other files over encrypted WebRTC DataChannels. Large transfers are chunked and remain subject to browser, device and network limits.</p>
             </div>
 
             {/* 6. Secure Rooms */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
-                <UsersIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
+                  <UsersIcon size={26} />
+                </div>
+                <h3>Secure Rooms</h3>
+                <p>Create temporary room codes, distribute secure invitation links and manage rooms.</p>
               </div>
-              <h3>Secure Rooms</h3>
-              <p>Create temporary room codes, distribute secure invitation links and manage room participation from the browser.</p>
             </div>
 
             {/* 7. Resilient Connections */}
-            <div className="feature-card">
-              <div className="feature-icon-wrapper" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399' }}>
-                <CheckCircleIcon size={26} />
+            <div className="fancy-card">
+              <div className="fancy-card-content">
+                <div className="feature-icon-wrapper" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399' }}>
+                  <CheckCircleIcon size={26} />
+                </div>
+                <h3>Resilient Connections</h3>
+                <p>MUVLK separates signaling state from established peer communication so sessions continue.</p>
               </div>
-              <h3>Resilient Connections</h3>
-              <p>MUVLK separates signaling state from established peer communication so supported sessions can continue even when rendezvous infrastructure is no longer required.</p>
             </div>
-          </div>
+          </motion.div>
         </section>
 
         {/* 4b. HOW MUVLK COMPARES */}
