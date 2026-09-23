@@ -110,6 +110,8 @@ function HomeContent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [connectionMode, setConnectionMode] = useState('direct'); // 'direct' | 'relay' | 'lan'
   const featuresRef = useRef(null);
   const appContainerRef = useRef(typeof document !== 'undefined' ? document.querySelector('.app-container') : null);
   
