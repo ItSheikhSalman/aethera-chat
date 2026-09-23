@@ -6545,11 +6545,19 @@ video {
 .fancy-glow-btn {
   position: relative;
   overflow: hidden;
-  padding: 2px;
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
   z-index: 1;
-  background: transparent;
+  background: transparent !important;
+  border: none;
+  cursor: pointer;
+  padding: 2px; /* For the glow border thickness */
   display: inline-flex;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.fancy-glow-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px rgba(139, 92, 246, 0.2);
 }
 
 .fancy-glow-btn::before {
@@ -6562,7 +6570,7 @@ video {
   background: conic-gradient(transparent, transparent, #8b5cf6, #34d399, transparent 50%);
   transform: translate(-50%, -50%);
   animation: rotateGlow 2.5s linear infinite;
-  opacity: 0;
+  opacity: 0.3; /* Subtle glow when not hovered */
   transition: opacity 0.3s;
   z-index: -2;
 }
@@ -6571,16 +6579,47 @@ video {
   opacity: 1;
 }
 
-.fancy-glow-btn::after {
+/* Primary Button Background */
+.fancy-glow-btn.primary::after {
   content: '';
   position: absolute;
   inset: 2px;
-  background: var(--bg-surface);
-  border-radius: calc(var(--radius-sm) - 2px);
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.9) 0%, rgba(79, 70, 229, 0.95) 100%);
+  border-radius: 10px;
   z-index: -1;
+  transition: background 0.3s ease;
+}
+.fancy-glow-btn.primary:hover::after {
+  background: linear-gradient(180deg, rgba(79, 70, 229, 0.95) 0%, rgba(67, 56, 202, 1) 100%);
 }
 
-.fancy-glow-btn:hover::after {
-  background: var(--bg-card);
+/* Secondary Button Background */
+.fancy-glow-btn.secondary::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  background: rgba(15, 20, 35, 0.95); /* Match hero dark background */
+  border-radius: 10px;
+  z-index: -1;
+  transition: background 0.3s ease;
+}
+.fancy-glow-btn.secondary:hover::after {
+  background: rgba(25, 30, 45, 0.95);
+}
+
+.fancy-glow-btn .btn-inner {
+  padding: 14px 28px;
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+  font-weight: 600;
+  font-size: 16px;
+  color: white;
+  letter-spacing: 0.5px;
 }
 

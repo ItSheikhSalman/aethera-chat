@@ -359,12 +359,12 @@ function HomeContent() {
             No accounts. No phone numbers. No database retention. 
             Experience limitless peer-to-peer file sharing and post-quantum encrypted rooms that self-destruct forever when you leave.
           </p>
-          <div className="hero-cta-group">
-            <button className="btn-mega primary fancy-glow-btn" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
-              <span className="btn-inner" style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: '8px' }}><VideoIcon size={20} /> Start a Secure Room</span>
+          <div className="hero-cta-group" style={{ display: 'flex', gap: '16px', justifyContent: 'center' }}>
+            <button className="fancy-glow-btn primary" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
+              <span className="btn-inner"><VideoIcon size={20} /> Start a Secure Room</span>
             </button>
-            <button className="btn-mega secondary fancy-glow-btn" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
-              <span className="btn-inner" style={{ position: 'relative', zIndex: 2, display: 'flex', alignItems: 'center', gap: '8px' }}><UsersIcon size={20} /> Join a Room</span>
+            <button className="fancy-glow-btn secondary" onClick={() => { setAction('join'); setIsModalOpen(true); }}>
+              <span className="btn-inner"><UsersIcon size={20} /> Join a Room</span>
             </button>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', marginTop: '24px', color: '#94a3b8', fontSize: '13.5px' }}>
