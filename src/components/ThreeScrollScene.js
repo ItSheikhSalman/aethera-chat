@@ -11,16 +11,15 @@ export default function ThreeScrollScene() {
 
     // 1. SCENE SETUP
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x030305, 0.0015);
+    scene.fog = new THREE.FogExp2(0x030305, 0.015);
 
     const camera = new THREE.PerspectiveCamera(
-      60,
+      45,
       window.innerWidth / window.innerHeight,
       0.1,
       1000
     );
-    // Start camera outside the network
-    camera.position.set(0, 0, 150);
+    camera.position.z = 30;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(window.devicePixelRatio);
@@ -28,91 +27,95 @@ export default function ThreeScrollScene() {
     renderer.setClearColor(0x030305, 1);
     mountRef.current.appendChild(renderer.domElement);
 
-    // 2. COMMUNICATION NETWORK (Nodes & Edges)
-    const nodeCount = 80;
-    const nodes = [];
-    const nodeGeometry = new THREE.SphereGeometry(1.5, 16, 16);
-    
-    // Node material (Glassy dark spheres)
-    const nodeMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x8b5cf6, // Purple nodes
-      metalness: 0.8,
-      roughness: 0.2,
+    // 2. LIGHTING
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
+    dirLight.position.set(10, 20, 10);
+    scene.add(dirLight);
+
+    const purpleLight = new THREE.PointLight(0x8b5cf6, 3, 50);
+    purpleLight.position.set(-10, -10, 10);
+    scene.add(purpleLight);
+
+    const emeraldLight = new THREE.PointLight(0x34d399, 2, 50);
+    emeraldLight.position.set(10, 10, -10);
+    scene.add(emeraldLight);
+
+    // 3. COMMUNICATION THEME: FLOATING GLASS CHAT BUBBLES
+    const bubblesGroup = new THREE.Group();
+    scene.add(bubblesGroup);
+
+    // Create a generic chat bubble shape using ExtrudeGeometry
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(4, 0);
+    shape.quadraticCurveTo(5, 0, 5, 1);
+    shape.lineTo(5, 3);
+    shape.quadraticCurveTo(5, 4, 4, 4);
+    shape.lineTo(1, 4);
+    shape.quadraticCurveTo(0, 4, 0, 3);
+    shape.lineTo(0, 1);
+    // Tail
+    shape.lineTo(-1, 0);
+    shape.lineTo(0, 0.5);
+    shape.lineTo(0, 0);
+
+    const extrudeSettings = {
+      steps: 1,
+      depth: 0.5,
+      bevelEnabled: true,
+      bevelThickness: 0.2,
+      bevelSize: 0.2,
+      bevelSegments: 3
+    };
+
+    const bubbleGeometry = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+
+    // Premium Frosted Glass Material
+    const glassMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0x11111a,
+      metalness: 0.2,
+      roughness: 0.1,
+      transmission: 0.9, // glass effect
+      ior: 1.5,
+      thickness: 0.5,
       clearcoat: 1.0,
-      transparent: true,
-      opacity: 0.8,
+      clearcoatRoughness: 0.1,
+      side: THREE.DoubleSide
     });
 
-    const networkGroup = new THREE.Group();
-    scene.add(networkGroup);
+    const bubbleCount = 20;
+    const bubbles = [];
 
-    // Generate Nodes
-    for (let i = 0; i < nodeCount; i++) {
-      const mesh = new THREE.Mesh(nodeGeometry, nodeMaterial);
+    for (let i = 0; i < bubbleCount; i++) {
+      const mesh = new THREE.Mesh(bubbleGeometry, glassMaterial);
+      
+      // Random positions
       mesh.position.set(
-        (Math.random() - 0.5) * 200,
-        (Math.random() - 0.5) * 200,
-        (Math.random() - 0.5) * 200
+        (Math.random() - 0.5) * 40,
+        (Math.random() - 0.5) * 40 - 10,
+        (Math.random() - 0.5) * 20 - 5
       );
-      nodes.push({ mesh, connections: [] });
-      networkGroup.add(mesh);
-    }
-
-    // Connect close nodes (Edges)
-    const lineMaterial = new THREE.LineBasicMaterial({
-      color: 0x34d399, // Emerald connections
-      transparent: true,
-      opacity: 0.15,
-      blending: THREE.AdditiveBlending
-    });
-
-    const lineGeometry = new THREE.BufferGeometry();
-    const linePositions = [];
-
-    for (let i = 0; i < nodeCount; i++) {
-      for (let j = i + 1; j < nodeCount; j++) {
-        const dist = nodes[i].mesh.position.distanceTo(nodes[j].mesh.position);
-        if (dist < 45) { // Connection radius
-          nodes[i].connections.push(j);
-          nodes[j].connections.push(i);
-          linePositions.push(
-            nodes[i].mesh.position.x, nodes[i].mesh.position.y, nodes[i].mesh.position.z,
-            nodes[j].mesh.position.x, nodes[j].mesh.position.y, nodes[j].mesh.position.z
-          );
-        }
-      }
-    }
-    
-    lineGeometry.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
-    const lines = new THREE.LineSegments(lineGeometry, lineMaterial);
-    networkGroup.add(lines);
-
-    // 3. DATA PACKETS (Messages flowing between nodes)
-    const packetCount = 40;
-    const packets = [];
-    const packetGeometry = new THREE.SphereGeometry(0.6, 8, 8);
-    const packetMaterial = new THREE.MeshBasicMaterial({
-      color: 0x0ea5e9, // Blue data packets
-      transparent: true,
-      opacity: 0.9,
-    });
-
-    for (let i = 0; i < packetCount; i++) {
-      const packetMesh = new THREE.Mesh(packetGeometry, packetMaterial);
       
-      // Add a glow to the packet
-      const pointLight = new THREE.PointLight(0x0ea5e9, 1, 15);
-      packetMesh.add(pointLight);
+      // Random rotations
+      mesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
       
-      networkGroup.add(packetMesh);
+      const scale = 0.5 + Math.random() * 0.8;
+      mesh.scale.set(scale, scale, scale);
+
+      bubblesGroup.add(mesh);
       
-      // Initialize packet state
-      packets.push({
-        mesh: packetMesh,
-        currentNode: Math.floor(Math.random() * nodeCount),
-        targetNode: -1,
-        progress: 0,
-        speed: 0.01 + Math.random() * 0.02
+      bubbles.push({
+        mesh,
+        speedY: 0.02 + Math.random() * 0.03,
+        rotSpeedX: (Math.random() - 0.5) * 0.01,
+        rotSpeedY: (Math.random() - 0.5) * 0.01,
       });
     }
 
@@ -121,7 +124,6 @@ export default function ThreeScrollScene() {
     let targetScroll = 0;
     
     const container = document.querySelector('.app-container');
-
     const onScroll = () => {
       targetScroll = container ? container.scrollTop : window.scrollY;
     };
@@ -132,7 +134,6 @@ export default function ThreeScrollScene() {
       window.addEventListener('scroll', onScroll, { passive: true });
     }
 
-    // Handle Resize
     const onResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
@@ -146,55 +147,29 @@ export default function ThreeScrollScene() {
 
     const animate = () => {
       animationId = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
-
-      // Smooth scroll interpolation (Lerp)
+      
       scrollY += (targetScroll - scrollY) * 0.05;
       
       const scrollHeight = container ? container.scrollHeight : document.body.clientHeight;
       const clientHeight = container ? container.clientHeight : window.innerHeight;
       const scrollProgress = Math.max(0, Math.min(1, scrollY / (scrollHeight - clientHeight || 1)));
 
-      // ANIMATE DATA PACKETS (Message Flow)
-      packets.forEach(packet => {
-        const currentPos = nodes[packet.currentNode].mesh.position;
+      // Gently float bubbles upwards
+      bubbles.forEach(bubble => {
+        bubble.mesh.position.y += bubble.speedY;
+        bubble.mesh.rotation.x += bubble.rotSpeedX;
+        bubble.mesh.rotation.y += bubble.rotSpeedY;
         
-        // Find a new target if none
-        if (packet.targetNode === -1) {
-          const connections = nodes[packet.currentNode].connections;
-          if (connections.length > 0) {
-            packet.targetNode = connections[Math.floor(Math.random() * connections.length)];
-            packet.progress = 0;
-          } else {
-            // Dead end, jump somewhere else
-            packet.currentNode = Math.floor(Math.random() * nodeCount);
-          }
-        } else {
-          // Move packet
-          packet.progress += packet.speed;
-          if (packet.progress >= 1.0) {
-            packet.currentNode = packet.targetNode;
-            packet.targetNode = -1;
-            packet.mesh.position.copy(nodes[packet.currentNode].mesh.position);
-          } else {
-            const targetPos = nodes[packet.targetNode].mesh.position;
-            packet.mesh.position.lerpVectors(currentPos, targetPos, packet.progress);
-          }
+        // Reset if they float too high
+        if (bubble.mesh.position.y > 25) {
+          bubble.mesh.position.y = -25;
+          bubble.mesh.position.x = (Math.random() - 0.5) * 40;
         }
       });
 
-      // SLOW NETWORK ROTATION
-      networkGroup.rotation.y = elapsedTime * 0.05;
-      networkGroup.rotation.x = elapsedTime * 0.02;
-
-      // CAMERA MOVEMENT BASED ON SCROLL
-      // Fly THROUGH the communication network as user scrolls
-      camera.position.z = THREE.MathUtils.lerp(150, -50, scrollProgress);
-      camera.position.y = THREE.MathUtils.lerp(0, -30, scrollProgress);
-      
-      // Slight camera shake/float effect for realism
-      camera.position.x += Math.sin(elapsedTime * 0.5) * 0.1;
-      camera.position.y += Math.cos(elapsedTime * 0.3) * 0.1;
+      // Move camera slightly based on scroll to create parallax
+      camera.position.y = THREE.MathUtils.lerp(0, -10, scrollProgress);
+      bubblesGroup.rotation.y = THREE.MathUtils.lerp(0, Math.PI / 4, scrollProgress);
 
       renderer.render(scene, camera);
     };
@@ -213,12 +188,8 @@ export default function ThreeScrollScene() {
         mountRef.current.removeChild(renderer.domElement);
       }
       renderer.dispose();
-      nodeGeometry.dispose();
-      nodeMaterial.dispose();
-      lineGeometry.dispose();
-      lineMaterial.dispose();
-      packetGeometry.dispose();
-      packetMaterial.dispose();
+      bubbleGeometry.dispose();
+      glassMaterial.dispose();
     };
   }, []);
 

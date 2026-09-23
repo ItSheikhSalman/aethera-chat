@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import ThreeScrollScene from '@/components/ThreeScrollScene';
+import GlowingCard from '@/components/GlowingCard';
 import { generateRoomCode } from '@/lib/utils';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
 import {
@@ -109,17 +110,11 @@ function HomeContent() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showAll100Layers, setShowAll100Layers] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [connectionMode, setConnectionMode] = useState('direct'); // 'direct' | 'relay' | 'lan'
-
   const featuresRef = useRef(null);
   const appContainerRef = useRef(typeof document !== 'undefined' ? document.querySelector('.app-container') : null);
   
-  // Use page-level scroll mapping for the diagonal cards
+  // Clean scroll logic (No more diagonal breaks)
   const { scrollYProgress } = useScroll(); 
-  // Diagonal translation (Bottom-Right to Top-Left)
-  const diagX = useTransform(scrollYProgress, [0.1, 0.6], [400, -400]);
-  const diagY = useTransform(scrollYProgress, [0.1, 0.6], [400, -400]);
 
   // Prefetch route so navigation is instant
   useEffect(() => {
@@ -354,14 +349,13 @@ function HomeContent() {
             <LockIcon size={14} />
             <span>POST-QUANTUM ENCRYPTED • PEER-TO-PEER COMMUNICATION</span>
           </motion.div>
-          <h1 id="hero-heading" className="hero-title" style={{ whiteSpace: 'pre-line', textTransform: 'uppercase', letterSpacing: '-1px' }}>
-            Stop feeding your data{'\n'}to Big Tech.
+          <h1 id="hero-heading" className="hero-title" style={{ textTransform: 'uppercase', letterSpacing: '-1px', fontSize: 'clamp(2.5rem, 6vw, 4.5rem)', lineHeight: 1.1, margin: '24px 0', fontWeight: 900 }}>
+            Stop feeding your data<br/><span style={{ color: '#8b5cf6' }}>to Big Tech.</span>
           </h1>
-          <p className="hero-subtitle">
+          <p className="hero-subtitle" style={{ maxWidth: '800px', margin: '0 auto 40px', fontSize: '1.1rem', color: '#94a3b8', lineHeight: 1.6 }}>
             MUVLK is the world's most aggressive zero-knowledge communication protocol. 
             No accounts. No phone numbers. No database retention. 
-            Experience limitless peer-to-peer file sharing and post-quantum encrypted rooms that self-destruct forever when you leave. 
-            Welcome to the future of privacy.
+            Experience limitless peer-to-peer file sharing and post-quantum encrypted rooms that self-destruct forever when you leave.
           </p>
           <div className="hero-cta-group">
             <button className="btn-mega primary fancy-glow-btn" onClick={() => { setAction('create'); setIsModalOpen(true); }}>
@@ -401,101 +395,78 @@ function HomeContent() {
         </motion.section>
 
         {/* 4. CORE FEATURES */}
-        <section id="features" ref={featuresRef} className="landing-section features-section" aria-labelledby="features-heading" style={{ overflow: 'hidden' }}>
-          <div className="section-header" style={{ position: 'relative', zIndex: 10 }}>
+        <section id="features" ref={featuresRef} className="landing-section features-section" aria-labelledby="features-heading">
+          <div className="section-header" style={{ position: 'relative', zIndex: 10, paddingBottom: '40px' }}>
             <h2 id="features-heading" className="section-title">Everything You Need to Communicate Securely</h2>
             <p className="section-subtitle">
               Private real-time communication without routing your conversation history through a traditional messaging cloud.
             </p>
           </div>
-          <motion.div 
-            className="features-grid" 
-            style={{ 
-              x: diagX, 
-              y: diagY,
-              // Make grid much larger to allow diagonal movement without clipping
-              width: '150%',
-              margin: '0 -25%',
-              padding: '100px 50px'
-            }}
-          >
+          
+          <div className="features-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '24px', maxWidth: '1200px', margin: '0 auto', position: 'relative', zIndex: 10 }}>
             {/* 1. Secure Messaging */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8' }}>
-                  <LockIcon size={26} />
-                </div>
-                <h3>End-to-End Encrypted Messaging</h3>
-                <p>Exchange real-time text and application data through authenticated encrypted peer sessions.</p>
+            <GlowingCard delay={0.1}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(99, 102, 241, 0.12)', color: '#818cf8', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <LockIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>End-to-End Encrypted Messaging</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Exchange real-time text and application data through authenticated encrypted peer sessions.</p>
+            </GlowingCard>
 
             {/* 2. Audio Calls */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399' }}>
-                  <PhoneIcon size={26} />
-                </div>
-                <h3>Encrypted Audio Calls</h3>
-                <p>Make private browser-to-browser voice calls using WebRTC with encrypted media transport.</p>
+            <GlowingCard delay={0.2}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(16, 185, 129, 0.12)', color: '#34d399', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <PhoneIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Encrypted Audio Calls</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Make private browser-to-browser voice calls using WebRTC with encrypted media transport.</p>
+            </GlowingCard>
 
             {/* 3. Video Calls */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa' }}>
-                  <VideoIcon size={26} />
-                </div>
-                <h3>Encrypted Video Calls</h3>
-                <p>Start browser-based video conversations without uploading recordings to MUVLK.</p>
+            <GlowingCard delay={0.3}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(59, 130, 246, 0.12)', color: '#60a5fa', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <VideoIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Encrypted Video Calls</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Start browser-based video conversations without uploading recordings to MUVLK.</p>
+            </GlowingCard>
 
             {/* 4. Screen Sharing */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee' }}>
-                  <ScreenShareIcon size={26} />
-                </div>
-                <h3>Screen Sharing</h3>
-                <p>Share your screen, application window or browser tab during supported calls.</p>
+            <GlowingCard delay={0.4}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(6, 182, 212, 0.12)', color: '#22d3ee', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <ScreenShareIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Screen Sharing</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Share your screen, application window or browser tab during supported calls.</p>
+            </GlowingCard>
 
             {/* 5. Peer-to-Peer File Transfer */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24' }}>
-                  <ClipIcon size={26} />
-                </div>
-                <h3>Peer-to-Peer File Transfer</h3>
-                <p>Send documents, images and other files over encrypted WebRTC DataChannels.</p>
+            <GlowingCard delay={0.5}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(245, 158, 11, 0.12)', color: '#fbbf24', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <ClipIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Peer-to-Peer File Transfer</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Send documents, images and other files over encrypted WebRTC DataChannels.</p>
+            </GlowingCard>
 
             {/* 6. Secure Rooms */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc' }}>
-                  <UsersIcon size={26} />
-                </div>
-                <h3>Secure Rooms</h3>
-                <p>Create temporary room codes, distribute secure invitation links and manage rooms.</p>
+            <GlowingCard delay={0.6}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(168, 85, 247, 0.12)', color: '#c084fc', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <UsersIcon size={26} />
               </div>
-            </div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Secure Rooms</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Create temporary room codes, distribute secure invitation links and manage rooms.</p>
+            </GlowingCard>
 
             {/* 7. Resilient Connections */}
-            <div className="fancy-card">
-              <div className="fancy-card-content">
-                <div className="feature-icon-wrapper" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399' }}>
-                  <CheckCircleIcon size={26} />
-                </div>
-                <h3>Resilient Connections</h3>
-                <p>MUVLK separates signaling state from established peer communication so sessions continue.</p>
+            <GlowingCard delay={0.7}>
+              <div className="feature-icon-wrapper" style={{ background: 'rgba(52, 211, 153, 0.12)', color: '#34d399', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '20px' }}>
+                <CheckCircleIcon size={26} />
               </div>
-            </div>
-          </motion.div>
+              <h3 style={{ fontSize: '1.25rem', fontWeight: 600, marginBottom: '12px', color: '#f8fafc' }}>Resilient Connections</h3>
+              <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>MUVLK separates signaling state from established peer communication so sessions continue.</p>
+            </GlowingCard>
+          </div>
         </section>
 
         {/* 4b. HOW MUVLK COMPARES */}
@@ -627,7 +598,7 @@ function HomeContent() {
           </div>
 
           <div className="conn-modes-grid">
-            <div className="conn-mode-card">
+            <GlowingCard delay={0.1}>
               <span className="conn-mode-badge">STANDARD</span>
               <div className="conn-mode-title">DIRECT</div>
               <div className="conn-mode-desc">
@@ -636,9 +607,9 @@ function HomeContent() {
               <div className="conn-mode-note">
                 Optimized for low-latency media when network address disclosure between peers is acceptable.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="conn-mode-card">
+            <GlowingCard delay={0.2}>
               <span className="conn-mode-badge fail-closed">FAILS CLOSED</span>
               <div className="conn-mode-title">RELAY_ONLY</div>
               <div className="conn-mode-desc">
@@ -647,9 +618,9 @@ function HomeContent() {
               <div className="conn-mode-note" style={{ borderLeftColor: '#ef4444' }}>
                 RELAY_ONLY fails closed. It must never silently downgrade to DIRECT.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="conn-mode-card">
+            <GlowingCard delay={0.3}>
               <span className="conn-mode-badge">OUT-OF-BAND</span>
               <div className="conn-mode-title">MANUAL</div>
               <div className="conn-mode-desc">
@@ -658,9 +629,9 @@ function HomeContent() {
               <div className="conn-mode-note">
                 Enables manual exchange of connection parameters when external signaling services are unavailable or bypassed.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="conn-mode-card">
+            <GlowingCard delay={0.4}>
               <span className="conn-mode-badge">LOCAL NETWORK</span>
               <div className="conn-mode-title">LAN_ONLY</div>
               <div className="conn-mode-desc">
@@ -669,7 +640,7 @@ function HomeContent() {
               <div className="conn-mode-note">
                 Requires compatible local network topology; does not promise universal network compatibility.
               </div>
-            </div>
+            </GlowingCard>
           </div>
         </section>
 

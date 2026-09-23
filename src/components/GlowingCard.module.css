@@ -1,0 +1,62 @@
+.glowingWrapper {
+  position: relative;
+  background: transparent;
+  border-radius: 20px;
+  padding: 1.5px; /* The border thickness */
+  overflow: hidden;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The spinning conic gradient layer */
+.glowEffect {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 250%;
+  height: 250%;
+  background: conic-gradient(
+    transparent, 
+    transparent, 
+    transparent,
+    rgba(139, 92, 246, 1), /* Purple */
+    rgba(52, 211, 153, 1), /* Emerald */
+    rgba(14, 165, 233, 1), /* Blue */
+    transparent 45%
+  );
+  transform: translate(-50%, -50%);
+  animation: spinGlow 4s linear infinite;
+  opacity: 0.15; /* Subtle glow when not hovered */
+  transition: opacity 0.4s ease;
+  z-index: -2;
+  pointer-events: none;
+}
+
+/* On wrapper hover, intensify the spinning border */
+.glowingWrapper:hover .glowEffect {
+  opacity: 1;
+}
+
+/* Inner content area that covers the center of the card */
+.innerContent {
+  position: relative;
+  z-index: 2;
+  background: rgba(12, 14, 22, 0.95); /* Deep dark blue/gray */
+  backdrop-filter: blur(10px);
+  border-radius: 19px; /* Slightly less than wrapper */
+  height: 100%;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 32px 28px;
+}
+
+@keyframes spinGlow {
+  from {
+    transform: translate(-50%, -50%) rotate(0deg);
+  }
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
