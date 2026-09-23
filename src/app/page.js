@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import ThreeScene from '@/components/ThreeScene';
+import ThreeScrollScene from '@/components/ThreeScrollScene';
 import { generateRoomCode } from '@/lib/utils';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
 import {
@@ -233,11 +233,7 @@ function HomeContent() {
 
   return (
     <div className="app-container" style={{ display: 'block', overflowY: 'auto', height: '100dvh', scrollBehavior: 'smooth', position: 'relative' }}>
-      <ThreeScene />
-      <div className="bg-mesh" style={{ pointerEvents: 'none', zIndex: 1 }}>
-        <div className="mesh-orb" style={{ top: '-10%', left: '-10%', width: '600px', height: '600px', opacity: 0.5 }} />
-        <div className="mesh-orb" style={{ bottom: '-10%', right: '-10%', width: '800px', height: '800px', opacity: 0.3, background: 'var(--primary-glow)' }} />
-      </div>
+      <ThreeScrollScene />
 
       {/* 1. TOP NAVBAR */}
       <header>
