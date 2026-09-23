@@ -656,45 +656,45 @@ function HomeContent() {
           </div>
 
           <div className="sec-cards-grid">
-            <div className="sec-card">
+            <GlowingCard delay={0.1}>
               <div className="sec-card-icon"><ShieldCheckIcon size={24} /></div>
               <div className="sec-card-title">Hybrid Post-Quantum Key Establishment</div>
               <div className="sec-card-desc">
                 MUVLK combines established elliptic-curve cryptography with ML-KEM-based post-quantum key establishment (supporting ML-KEM-768 and ML-KEM-1024 parameters).
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="sec-card">
+            <GlowingCard delay={0.2}>
               <div className="sec-card-icon"><RefreshIcon size={24} /></div>
               <div className="sec-card-title">Continuous Session Ratcheting</div>
               <div className="sec-card-desc">
                 Session keys evolve throughout a conversation instead of relying indefinitely on one static message key.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="sec-card">
+            <GlowingCard delay={0.3}>
               <div className="sec-card-icon"><LockIcon size={24} /></div>
               <div className="sec-card-title">Authenticated Encryption</div>
               <div className="sec-card-desc">
                 Protected application objects use authenticated encryption so unauthorized modification is detected instead of silently accepted.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="sec-card">
+            <GlowingCard delay={0.4}>
               <div className="sec-card-icon"><UsersIcon size={24} /></div>
               <div className="sec-card-title">Cryptographic Identity</div>
               <div className="sec-card-desc">
                 MUVLK supports persistent client-side identity and authenticated first-contact verification mechanisms.
               </div>
-            </div>
+            </GlowingCard>
 
-            <div className="sec-card">
+            <GlowingCard delay={0.5}>
               <div className="sec-card-icon"><CheckCircleIcon size={24} /></div>
               <div className="sec-card-title">Replay Protection</div>
               <div className="sec-card-desc">
                 Protocol counters, session binding and state validation are used to reject duplicate or invalid protocol traffic.
               </div>
-            </div>
+            </GlowingCard>
           </div>
         </section>
 
