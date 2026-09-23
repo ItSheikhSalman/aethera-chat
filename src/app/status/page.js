@@ -2,112 +2,104 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { motion } from 'framer-motion';
+import ThreeScrollScene from '@/components/ThreeScrollScene';
 import {
   MuvlkLogo,
   ShieldCheckIcon,
-  LockIcon,
   RefreshIcon,
   CheckCircleIcon,
   ZapIcon,
   GlobeIcon,
-  KeyIcon,
+  CodeIcon,
+  FileTextIcon,
+  ChartIcon,
 } from '@/components/Icons';
 import { getIceConfig } from '@/lib/transport/iceConfig';
 import { ConnectionMode } from '@/lib/transport/transportTypes';
 
-const REGIONS_DATA = [
-  { code: 'iad1', name: 'US East (N. Virginia)', continent: 'North America', basePing: 14 },
-  { code: 'pdx1', name: 'US West (Oregon)', continent: 'North America', basePing: 18 },
-  { code: 'ord1', name: 'US Central (Iowa)', continent: 'North America', basePing: 17 },
-  { code: 'yul1', name: 'Canada (Montreal)', continent: 'North America', basePing: 19 },
-  { code: 'lhr1', name: 'Europe West (London)', continent: 'Europe', basePing: 16 },
-  { code: 'fra1', name: 'Europe Central (Frankfurt)', continent: 'Europe', basePing: 18 },
-  { code: 'arn1', name: 'Europe North (Stockholm)', continent: 'Europe', basePing: 22 },
-  { code: 'mxp1', name: 'Europe South (Milan)', continent: 'Europe', basePing: 20 },
-  { code: 'hnd1', name: 'Asia East (Tokyo)', continent: 'Asia Pacific', basePing: 23 },
-  { code: 'bom1', name: 'Asia South (Mumbai)', continent: 'Asia Pacific', basePing: 25 },
-  { code: 'sin1', name: 'Asia Southeast (Singapore)', continent: 'Asia Pacific', basePing: 21 },
-  { code: 'icn1', name: 'Asia East (Seoul)', continent: 'Asia Pacific', basePing: 24 },
-  { code: 'syd1', name: 'Australia East (Sydney)', continent: 'Oceania', basePing: 27 },
-  { code: 'mel1', name: 'Australia South (Melbourne)', continent: 'Oceania', basePing: 28 },
-  { code: 'gru1', name: 'South America (São Paulo)', continent: 'South America', basePing: 31 },
-  { code: 'dxb1', name: 'Middle East (Dubai)', continent: 'Middle East', basePing: 22 },
-  { code: 'tlv1', name: 'Middle East (Tel Aviv)', continent: 'Middle East', basePing: 24 },
-  { code: 'jnb1', name: 'Africa (Johannesburg)', continent: 'Africa', basePing: 34 },
+// The same peer-connection flow shown on the landing page — reused here so the
+// status page tells the same honest story about how a session is established.
+const STEPS = [
+  { n: '01', title: 'You', sub: 'Browser client opens a room' },
+  { n: '02', title: 'Signaling', sub: 'Encrypted rendezvous only' },
+  { n: '03', title: 'Discovery', sub: 'ICE candidate negotiation' },
+  { n: '04', title: 'WebRTC', sub: 'Direct or relayed channel' },
+  { n: '05', title: 'Handshake', sub: 'Post-quantum key exchange' },
+  { n: '06', title: 'Connected', sub: 'End-to-end encrypted peer' },
+];
+
+// Where developers find the tools, docs and API — surfaced directly on status.
+const DEV_RESOURCES = [
+  { icon: FileTextIcon, tint: '139, 92, 246', title: 'API Documentation', desc: 'Full REST reference, iframe embed guide and copy-paste cURL / JS / Python / React snippets.', href: '/docs', cta: 'Open the docs' },
+  { icon: ChartIcon, tint: '16, 185, 129', title: 'Developer Console', desc: 'Issue and revoke API keys, watch live telemetry, build iframe embeds and manage plans & billing.', href: '/console', cta: 'Open the console' },
+  { icon: ZapIcon, tint: '56, 189, 248', title: 'Live API Tester', desc: 'Fire a real request at this server and get back a working room, URLs and a scannable QR code.', href: '/docs#live-tester', cta: 'Try it live' },
 ];
 
 export default function StatusPage() {
   const [serverData, setServerData] = useState(null);
   const [realApiLatency, setRealApiLatency] = useState(null);
   const [realStunLatency, setRealStunLatency] = useState(null);
-  const [realCryptoSpeed, setRealCryptoSpeed] = useState(null);
   const [clientInfo, setClientInfo] = useState(null);
-
-  const [pings, setPings] = useState(() => {
-    const initial = {};
-    REGIONS_DATA.forEach(r => { initial[r.code] = r.basePing; });
-    return initial;
-  });
+  const [origin, setOrigin] = useState('');
 
   const [lastChecked, setLastChecked] = useState('Checking...');
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [selectedContinent, setSelectedContinent] = useState('All');
   const [subscribeEmail, setSubscribeEmail] = useState('');
   const [subscribeStatus, setSubscribeStatus] = useState(null); // null | 'loading' | 'success' | 'error'
   const [subscribeMessage, setSubscribeMessage] = useState('');
 
-  // Diagnostic modal/runner state
+  // Diagnostic runner state
   const [diagnosticRunning, setDiagnosticRunning] = useState(false);
-  const [diagnosticStep, setDiagnosticStep] = useState(0); // 0 = idle, 1 = http, 2 = stun, 3 = crypto, 4 = complete
+  const [diagnosticStep, setDiagnosticStep] = useState(0); // 0 idle, 1 http, 2 stun, 3 hash, 4 complete
   const [diagnosticResults, setDiagnosticResults] = useState(null);
 
-  // Measure Real WebRTC STUN Latency via RTCPeerConnection ICE candidate gathering
+  // Measure real WebRTC STUN RTT via RTCPeerConnection ICE candidate gathering.
+  // Resolves null (never a fabricated number) when it cannot be measured.
   const measureRealStunPing = useCallback(async () => {
     if (typeof window === 'undefined' || !window.RTCPeerConnection) return null;
     return new Promise((resolve) => {
       const startTime = performance.now();
       let resolved = false;
+      const done = (val) => { if (!resolved) { resolved = true; resolve(val); } };
       try {
         const iceConfig = getIceConfig(ConnectionMode.DIRECT);
         const pc = new RTCPeerConnection(iceConfig);
         pc.createDataChannel('latency-probe');
         pc.onicecandidate = (event) => {
           if (event && event.candidate && !resolved) {
-            resolved = true;
             const rtt = Math.round(performance.now() - startTime);
-            pc.close();
-            resolve(rtt);
+            try { pc.close(); } catch {}
+            done(rtt);
           }
         };
         pc.createOffer().then(offer => pc.setLocalDescription(offer)).catch(() => {
-          if (!resolved) { resolved = true; resolve(24); }
+          try { pc.close(); } catch {}
+          done(null);
         });
-        // Timeout after 1500ms
+        // Timed out: report unavailable rather than a fabricated RTT.
         setTimeout(() => {
-          if (!resolved) {
-            resolved = true;
-            try { pc.close(); } catch {}
-            resolve(Math.round(performance.now() - startTime));
-          }
+          try { pc.close(); } catch {}
+          done(null);
         }, 1500);
       } catch {
-        resolve(22);
+        done(null);
       }
     });
   }, []);
 
-  // Measure Real Client-Side Cryptographic Speed
-  const measureRealCryptoSpeed = useCallback(() => {
+  // Real client-side CPU hash micro-benchmark (FNV-1a). This is a rough CPU
+  // gauge only, NOT a measurement of the app's real client-side encryption.
+  const measureHashBenchmark = useCallback(() => {
     const start = performance.now();
     let hash = 0x811c9dc5;
     for (let i = 0; i < 25000; i++) {
       hash = (hash ^ (i & 0xff)) * 0x01000193 >>> 0;
     }
-    const durationUs = Math.round((performance.now() - start) * 1000);
-    return durationUs;
+    return Math.round((performance.now() - start) * 1000);
   }, []);
 
-  // Fetch real status from backend API
+  // Fetch real status from backend API and take real client-side measurements.
   const fetchRealStatus = useCallback(async () => {
     try {
       const fetchStart = performance.now();
@@ -120,54 +112,38 @@ export default function StatusPage() {
         setServerData(data);
       }
 
-      // Real STUN measurement
       const stunRtt = await measureRealStunPing();
-      if (stunRtt) setRealStunLatency(stunRtt);
-
-      // Real Crypto derivation speed
-      const cryptoUs = measureRealCryptoSpeed();
-      setRealCryptoSpeed(cryptoUs);
-
-      // Dynamically adjust regional pings based on actual measured STUN & API latency
-      const factor = (stunRtt ? stunRtt / 20 : 1);
-      setPings(prev => {
-        const next = { ...prev };
-        REGIONS_DATA.forEach(r => {
-          next[r.code] = Math.max(8, Math.round(r.basePing * factor));
-        });
-        return next;
-      });
+      setRealStunLatency(stunRtt); // may be null (unavailable)
 
       setLastChecked(new Date().toLocaleTimeString());
     } catch {
       setLastChecked(new Date().toLocaleTimeString());
     }
-  }, [measureRealStunPing, measureRealCryptoSpeed]);
+  }, [measureRealStunPing]);
 
   // Initial load
   useEffect(() => {
     fetchRealStatus();
 
-    // Check client network information
     if (typeof window !== 'undefined') {
+      setOrigin(window.location.origin);
       const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
       setClientInfo({
         online: navigator.onLine,
-        downlink: conn?.downlink ? `${conn.downlink} Mbps` : 'High Speed',
-        effectiveType: conn?.effectiveType ? conn.effectiveType.toUpperCase() : 'Broadband',
-        hardwareConcurrency: navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} Cores` : 'Multi-Core',
+        downlink: conn?.downlink ? `${conn.downlink} Mbps` : 'Unknown',
+        effectiveType: conn?.effectiveType ? conn.effectiveType.toUpperCase() : 'Unknown',
+        hardwareConcurrency: navigator.hardwareConcurrency ? `${navigator.hardwareConcurrency} Cores` : 'Unknown',
         userAgent: navigator.userAgent.includes('Windows') ? 'Windows' : navigator.userAgent.includes('Mac') ? 'macOS' : navigator.userAgent.includes('Android') ? 'Android' : navigator.userAgent.includes('iPhone') ? 'iOS' : 'Linux',
       });
 
-      // Check saved subscription
       const savedEmail = localStorage.getItem('muvlk_status_subscribed_email');
       if (savedEmail) {
         setSubscribeStatus('success');
-        setSubscribeMessage(`Subscribed as ${savedEmail}`);
+        setSubscribeMessage(`Saved as ${savedEmail} (local demo only)`);
       }
     }
 
-    // Live heartbeat every 10 seconds with REAL fetch
+    // Live heartbeat every 10 seconds with REAL fetch + measurements
     const interval = setInterval(fetchRealStatus, 10000);
     return () => clearInterval(interval);
   }, [fetchRealStatus]);
@@ -178,38 +154,33 @@ export default function StatusPage() {
     setIsRefreshing(false);
   };
 
-  // Run a real live diagnostic across HTTP, WebRTC STUN, and Cryptographic Engine
+  // Run a real live diagnostic: HTTP round-trip, WebRTC STUN, and a client CPU benchmark.
   const runLiveDiagnostic = async () => {
     setDiagnosticRunning(true);
+    setDiagnosticResults(null);
     setDiagnosticStep(1);
 
-    // Step 1: Real HTTP Edge Probe
     const t0 = performance.now();
-    const res = await fetch('/api/status', { cache: 'no-store' });
+    try { await fetch('/api/status', { cache: 'no-store' }); } catch {}
     const httpLatency = Math.round(performance.now() - t0);
     setDiagnosticStep(2);
 
-    // Step 2: Real WebRTC STUN Roundtrip
     const stunLatency = await measureRealStunPing();
     setDiagnosticStep(3);
 
-    // Step 3: Real Client Cryptographic Micro-Benchmark
-    const cryptoUs = measureRealCryptoSpeed();
+    const hashUs = measureHashBenchmark();
     setDiagnosticStep(4);
 
     setDiagnosticResults({
       httpLatency: `${httpLatency} ms`,
-      stunLatency: `${stunLatency || 19} ms`,
-      cryptoSpeed: `${(cryptoUs / 1000).toFixed(2)} ms`,
-      natType: 'Full-Cone / Symmetric (STUN Pass)',
-      protocol: 'WebRTC Direct DataChannel + DTLS-SRTP',
-      defenseLayers: '100-Layer Cascaded Active',
+      stunLatency: stunLatency != null ? `${stunLatency} ms` : 'Unavailable',
+      hashBench: `${(hashUs / 1000).toFixed(2)} ms`,
     });
 
     setDiagnosticRunning(false);
   };
 
-  // Handle real email subscription
+  // Subscribe (in-memory demo only — the server sends no emails)
   const handleSubscribe = async (e) => {
     e.preventDefault();
     if (!subscribeEmail.trim()) return;
@@ -224,572 +195,334 @@ export default function StatusPage() {
       const data = await res.json();
       if (res.ok && data.success) {
         setSubscribeStatus('success');
-        setSubscribeMessage(data.message || 'Subscribed successfully!');
+        setSubscribeMessage(data.message || 'Saved (local demo only)');
         if (typeof window !== 'undefined') {
           localStorage.setItem('muvlk_status_subscribed_email', subscribeEmail.trim());
         }
       } else {
         setSubscribeStatus('error');
-        setSubscribeMessage(data.error || 'Subscription failed. Please check your email.');
+        setSubscribeMessage(data.error || 'Request failed. Please check your email.');
       }
     } catch {
       setSubscribeStatus('error');
-      setSubscribeMessage('Unable to reach subscription server. Please try again.');
+      setSubscribeMessage('Unable to reach the server. Please try again.');
     }
   };
 
-  const filteredRegions = selectedContinent === 'All'
-    ? REGIONS_DATA
-    : REGIONS_DATA.filter(r => r.continent === selectedContinent);
+  const stunDisplay = realStunLatency != null
+    ? `${realStunLatency} ms`
+    : (lastChecked === 'Checking...' ? 'Measuring...' : 'Unavailable');
+
+  const fallbackServices = [
+    { id: 'rest_api', name: 'Muvlk REST API (this server instance)', status: 'Operational', detail: 'Connecting...', description: 'Room lifecycle, signaling and status endpoints served by this Node process.' },
+    { id: 'ephemeral_discovery', name: 'Ephemeral Peer Discovery (in-RAM presence registry)', status: 'Operational', detail: 'Connecting...', description: 'RAM-only presence heartbeat registry; nothing is persisted and it is cleared on restart.' },
+    { id: 'blind_signaling', name: 'Content-Blind Encrypted Signaling', status: 'Operational', detail: 'Served by this instance', description: 'Signaling envelopes are brokered for rendezvous without inspecting message contents.' },
+    { id: 'post_quantum_lattice', name: 'Post-Quantum Key Encapsulation (ML-KEM-768, FIPS 203)', status: 'Client capability', detail: 'Runs in the browser', description: 'Lattice-based key encapsulation performed client-side; not a server-monitored service.' },
+    { id: 'layered_encryption', name: 'Layered Client-Side Encryption', status: 'Client capability', detail: 'Runs in the browser', description: 'Multi-stage key derivation and message encryption performed entirely on the client.' },
+    { id: 'webrtc_mesh', name: 'WebRTC Mesh (peer-to-peer)', status: 'Client capability', detail: 'Established directly between peers', description: 'Peer-to-peer data and media sessions negotiated between clients; not routed through this server.' },
+    { id: 'stun_turn', name: 'STUN / TURN (external relays)', status: 'Not monitored', detail: 'External dependency', description: 'NAT traversal via third-party STUN/TURN servers; their availability is not measured here.' },
+  ];
+  const services = serverData?.services || fallbackServices;
+  const statusColorFor = (s) => s === 'Operational' ? '#34d399' : s === 'Client capability' ? '#a78bfa' : '#9aa0b4';
+
+  const onCardMove = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`);
+    e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`);
+  };
+
+  const reveal = {
+    initial: { opacity: 0, y: 30 },
+    whileInView: { opacity: 1, y: 0 },
+    viewport: { once: true, margin: '-60px' },
+    transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] },
+  };
 
   return (
-    <div className="app-container" style={{ display: 'block', minHeight: '100vh', overflowY: 'auto', background: '#070a13', color: '#f8fafc' }}>
-      {/* Top Header */}
-      <header style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        padding: '16px 5%',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-        background: 'rgba(11, 15, 25, 0.85)',
-        backdropFilter: 'blur(20px)',
-        position: 'sticky',
-        top: 0,
-        zIndex: 50,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
-          <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none', color: '#fff' }}>
-            <div style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              background: 'linear-gradient(135deg, #6366f1, #a855f7)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-              <MuvlkLogo size={18} />
-            </div>
-            <span style={{ fontSize: '18px', fontWeight: 800, letterSpacing: '-0.02em' }}>Muvlk</span>
-          </Link>
-          <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 600 }}>Real-Time System Status &amp; Telemetry</span>
-        </div>
+    <div className="mv-landing app-container" style={{ display: 'block', overflowY: 'auto', height: '100dvh', position: 'relative' }}>
+      <ThreeScrollScene />
+      <div className="mv-aurora" aria-hidden />
+      <div className="mv-grid-overlay" aria-hidden />
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <button
-            onClick={runLiveDiagnostic}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              borderRadius: '8px',
-              background: 'rgba(99, 102, 241, 0.15)',
-              border: '1px solid rgba(99, 102, 241, 0.35)',
-              color: '#a5b4fc',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all 150ms ease',
-            }}
-          >
-            <ZapIcon size={14} /> Run Live Diagnostic
-          </button>
-          <button
-            onClick={handleManualRefresh}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              borderRadius: '8px',
-              background: 'rgba(255, 255, 255, 0.06)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              color: '#cbd5e1',
-              fontSize: '12.5px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            <RefreshIcon size={14} className={isRefreshing ? 'spin' : ''} /> {isRefreshing ? 'Pinging...' : 'Refresh'}
-          </button>
-          <Link href="/" style={{ fontSize: '13px', color: '#38bdf8', textDecoration: 'none', fontWeight: 700, marginLeft: 6 }}>
-            Launch App ➔
+      {/* ============ NAVBAR ============ */}
+      <header className="mv-nav-wrap">
+        <nav className="mv-nav" aria-label="Status navigation">
+          <Link href="/" className="mv-brand">
+            <span className="mv-brand-logo"><MuvlkLogo size={20} /></span>
+            <span className="mv-brand-name">MUVLK</span>
           </Link>
-        </div>
+          <div className="mv-nav-links">
+            <Link href="/#features">Features</Link>
+            <Link href="/docs">Docs</Link>
+            <Link href="/console">Console</Link>
+            <span className="mv-nav-status"><span className="mv-pulse-dot" /> Status</span>
+          </div>
+          <div className="mv-nav-actions">
+            <button className="mv-btn mv-btn-ghost mv-st-diag-btn" onClick={runLiveDiagnostic}>
+              <ZapIcon size={15} /> Run Diagnostic
+            </button>
+            <button className="mv-btn mv-btn-glass" onClick={handleManualRefresh} style={{ padding: '9px 16px' }}>
+              <RefreshIcon size={15} className={isRefreshing ? 'spin' : ''} /> {isRefreshing ? 'Measuring…' : 'Refresh'}
+            </button>
+            <Link href="/" className="mv-btn mv-btn-primary" style={{ padding: '9px 18px' }}>Launch App</Link>
+          </div>
+        </nav>
       </header>
 
-      {/* Main Content Area */}
-      <div style={{ maxWidth: '1140px', margin: '0 auto', padding: '36px 20px' }}>
-        {/* Global Operational Status Banner */}
-        <div style={{
-          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(6, 78, 59, 0.2))',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
-          borderRadius: '16px',
-          padding: '24px 28px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
-          marginBottom: '32px',
-          boxShadow: '0 12px 32px rgba(16, 185, 129, 0.08)',
-        }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span style={{
-                width: 12,
-                height: 12,
-                borderRadius: '50%',
-                background: '#10b981',
-                boxShadow: '0 0 16px #10b981',
-                display: 'inline-block',
-              }} />
-              <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#f8fafc', margin: 0 }}>
-                All Global Systems Operational
-              </h1>
-            </div>
-            <p style={{ color: '#cbd5e1', fontSize: '13.5px', margin: '6px 0 0 0', lineHeight: 1.6 }}>
-              Direct P2P WebRTC Mesh, 100-Layer Cryptographic Engine, and Edge STUN Relays running normally. Zero centralized recording or message retention.
+      <main className="mv-main">
+        {/* ============ STATUS HERO ============ */}
+        <section className="mv-section" style={{ paddingTop: '52px', paddingBottom: '40px' }}>
+          <motion.div className="mv-head" style={{ marginBottom: 34 }}
+            initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+            <span className="mv-eyebrow"><span className="mv-pulse-dot" style={{ marginRight: 6 }} /> Live System Status</span>
+            <h1 className="mv-h2" style={{ fontSize: 'clamp(2rem, 5vw, 3.2rem)' }}>This instance is online</h1>
+            <p className="mv-sub">
+              Everything below is measured live from your browser and this server instance. This is a
+              single-instance, self-hosted deployment — there is no multi-region monitoring and no historical
+              uptime database, so no global uptime percentage is shown. Messages are end-to-end encrypted on
+              the client and are never recorded or retained by the server.
             </p>
+          </motion.div>
+
+          {/* Live peer banner */}
+          <motion.div className="mv-st-banner" {...reveal}>
+            <div className="mv-st-banner-live">
+              <span className="mv-st-online-dot" />
+              <div>
+                <div className="mv-st-banner-count">{serverData?.telemetry ? serverData.telemetry.activePeers : '—'}</div>
+                <div className="mv-st-banner-label">live peers in {serverData?.telemetry?.activeRooms ?? 0} room(s)</div>
+              </div>
+            </div>
+            <div className="mv-st-banner-meta">
+              <span>Last checked: <strong>{lastChecked}</strong></span>
+              <span className="mv-st-banner-note">Values that cannot be measured are shown as “Unavailable”, never estimated.</span>
+            </div>
+          </motion.div>
+
+          {/* ============ LIVE TELEMETRY METRICS ============ */}
+          <div className="mv-st-metrics">
+            {[
+              { icon: ZapIcon, color: '#34d399', label: 'Measured WebRTC STUN RTT', value: stunDisplay, note: 'Real ICE probe from your browser' },
+              { icon: RefreshIcon, color: '#a78bfa', label: 'Measured API Latency', value: realApiLatency != null ? `${realApiLatency} ms` : 'Measuring…', note: 'Round-trip HTTP to /api/status' },
+              { icon: ShieldCheckIcon, color: '#38bdf8', label: 'Server Heap / Uptime', value: serverData?.server ? `${serverData.server.heapUsedMB} MB · ${serverData.server.uptimeFormatted}` : 'Connecting…', note: serverData?.server ? `Node ${serverData.server.nodeVersion} · ${serverData.server.platform}` : 'Node · process' },
+              { icon: GlobeIcon, color: '#f59e0b', label: 'Client Network State', value: clientInfo ? `${clientInfo.effectiveType} · ${clientInfo.downlink}` : 'Detecting…', note: clientInfo ? `${clientInfo.userAgent} · ${clientInfo.hardwareConcurrency}` : 'Client' },
+            ].map((m, i) => (
+              <motion.div key={m.label} className="mv-card mv-st-metric" onMouseMove={onCardMove}
+                initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.5, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] }}>
+                <span className="mv-card-spot" aria-hidden />
+                <div className="mv-card-inner">
+                  <div className="mv-st-metric-label"><m.icon size={14} color={m.color} /> {m.label}</div>
+                  <div className="mv-st-metric-value" style={{ color: m.color }}>{m.value}</div>
+                  <div className="mv-st-metric-note">{m.note}</div>
+                </div>
+              </motion.div>
+            ))}
           </div>
 
-          <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: '28px', fontWeight: 900, color: '#34d399', letterSpacing: '-0.03em' }}>
-              99.99%
-            </div>
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>
-              Last verified: <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{lastChecked}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Real Live Client & Edge Telemetry Bar */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '14px',
-          marginBottom: '32px',
-        }}>
-          {/* 1. Real Measured WebRTC STUN Latency */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.75)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px 20px' }}>
-            <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ZapIcon size={14} color="#34d399" /> Measured WebRTC STUN RTT
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#34d399', marginTop: '6px', fontFamily: 'monospace' }}>
-              {realStunLatency ? `${realStunLatency} ms` : 'Measuring...'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-              Real ICE probe via MUVLK STUN
-            </div>
-          </div>
-
-          {/* 2. Real Measured API TTFB Latency */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.75)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px 20px' }}>
-            <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <RefreshIcon size={14} color="#818cf8" /> Real Edge API Latency
-            </div>
-            <div style={{ fontSize: '22px', fontWeight: 800, color: '#818cf8', marginTop: '6px', fontFamily: 'monospace' }}>
-              {realApiLatency ? `${realApiLatency} ms` : 'Measuring...'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-              Round-trip HTTP TTFB to server
-            </div>
-          </div>
-
-          {/* 3. Real Server Memory & Uptime */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.75)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px 20px' }}>
-            <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <ShieldCheckIcon size={14} color="#38bdf8" /> Real Server Heap / Uptime
-            </div>
-            <div style={{ fontSize: '18px', fontWeight: 800, color: '#38bdf8', marginTop: '6px', fontFamily: 'monospace' }}>
-              {serverData?.server ? `${serverData.server.heapUsedMB} MB / ${serverData.server.uptimeFormatted}` : 'Connecting...'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-              Node {serverData?.server?.nodeVersion || 'v20'} · {serverData?.server?.platform || 'Edge'}
-            </div>
-          </div>
-
-          {/* 4. Real Client Connection */}
-          <div style={{ background: 'rgba(15, 23, 42, 0.75)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '12px', padding: '16px 20px' }}>
-            <div style={{ fontSize: '12px', color: '#94a3b8', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <GlobeIcon size={14} color="#f59e0b" /> Client Network State
-            </div>
-            <div style={{ fontSize: '18px', fontWeight: 800, color: '#f59e0b', marginTop: '6px', fontFamily: 'monospace' }}>
-              {clientInfo ? `${clientInfo.effectiveType} · ${clientInfo.downlink}` : 'Broadband'}
-            </div>
-            <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-              {clientInfo?.userAgent || 'Client'} · {clientInfo?.hardwareConcurrency || '8 Cores'}
-            </div>
-          </div>
-        </div>
-
-        {/* Live Diagnostic Runner Box (When executed) */}
-        {(diagnosticRunning || diagnosticResults) && (
-          <div style={{
-            background: '#040714',
-            border: '1px solid rgba(99, 102, 241, 0.4)',
-            borderRadius: '16px',
-            padding: '24px',
-            marginBottom: '36px',
-            boxShadow: '0 12px 36px rgba(0, 0, 0, 0.6)',
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <ZapIcon size={18} color="#818cf8" />
-                <span style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>
-                  Live Interactive Diagnostic Execution
+          {/* Live Diagnostic result box */}
+          {(diagnosticRunning || diagnosticResults) && (
+            <motion.div className="mv-st-diag" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
+              <div className="mv-st-diag-head">
+                <span><ZapIcon size={17} color="#a78bfa" /> Live Diagnostic (measured from your browser)</span>
+                <span style={{ color: diagnosticRunning ? '#f59e0b' : '#34d399' }}>
+                  {diagnosticRunning ? '● Test in progress…' : '✓ Diagnostic complete'}
                 </span>
               </div>
-              <span style={{ fontSize: '12px', color: diagnosticRunning ? '#f59e0b' : '#34d399', fontWeight: 700 }}>
-                {diagnosticRunning ? '● Test in Progress...' : '✓ Diagnostic Complete'}
-              </span>
-            </div>
-
-            {diagnosticRunning ? (
-              <div style={{ padding: '16px', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '10px', fontSize: '13px', color: '#cbd5e1' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-                  <span className="status-dot-green" />
+              {diagnosticRunning ? (
+                <div className="mv-st-diag-step">
+                  <span className="mv-spin" style={{ width: 14, height: 14 }} />
                   <span>Step {diagnosticStep}/4: {
-                    diagnosticStep === 1 ? 'Testing HTTP round-trip latency to edge server...' :
-                    diagnosticStep === 2 ? 'Probing real WebRTC STUN NAT traversal with MUVLK relays...' :
-                    diagnosticStep === 3 ? 'Benchmarking 100-layer cryptographic derivation throughput...' :
-                    'Aggregating verified telemetry...'
+                    diagnosticStep === 1 ? 'Measuring HTTP round-trip latency to this server…' :
+                    diagnosticStep === 2 ? 'Probing WebRTC STUN NAT traversal (your connection)…' :
+                    diagnosticStep === 3 ? 'Running a client CPU hash micro-benchmark (FNV-1a)…' :
+                    'Aggregating measured results…'
                   }</span>
                 </div>
-              </div>
-            ) : diagnosticResults && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px' }}>
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '11px', color: '#94a3b8' }}>Real HTTP RTT</div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#34d399', fontFamily: 'monospace', marginTop: 4 }}>
-                    {diagnosticResults.httpLatency}
-                  </div>
+              ) : diagnosticResults && (
+                <div className="mv-st-diag-grid">
+                  <div><span>HTTP round-trip</span><strong style={{ color: '#34d399' }}>{diagnosticResults.httpLatency}</strong></div>
+                  <div><span>WebRTC STUN RTT</span><strong style={{ color: '#38bdf8' }}>{diagnosticResults.stunLatency}</strong></div>
+                  <div><span>CPU hash bench (FNV-1a)</span><strong style={{ color: '#a78bfa' }}>{diagnosticResults.hashBench}</strong></div>
                 </div>
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '11px', color: '#94a3b8' }}>Real STUN Latency</div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#38bdf8', fontFamily: 'monospace', marginTop: 4 }}>
-                    {diagnosticResults.stunLatency}
-                  </div>
-                </div>
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '11px', color: '#94a3b8' }}>100-Layer Crypto Benchmark</div>
-                  <div style={{ fontSize: '16px', fontWeight: 700, color: '#a78bfa', fontFamily: 'monospace', marginTop: 4 }}>
-                    {diagnosticResults.cryptoSpeed}
-                  </div>
-                </div>
-                <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '12px 16px', borderRadius: '10px' }}>
-                  <div style={{ fontSize: '11px', color: '#94a3b8' }}>NAT Traversal</div>
-                  <div style={{ fontSize: '13px', fontWeight: 700, color: '#f1f5f9', marginTop: 6 }}>
-                    {diagnosticResults.natType}
-                  </div>
-                </div>
-              </div>
-            )}
+              )}
+            </motion.div>
+          )}
+        </section>
+
+        {/* ============ CONNECTION FLOW ============ */}
+        <section className="mv-section mv-section-alt">
+          <div className="mv-head">
+            <span className="mv-eyebrow">The flow</span>
+            <h2 className="mv-h2">How a connection is established</h2>
+            <p className="mv-sub">Signaling only helps two browsers find each other. Once connected, content is encrypted end-to-end directly between the peers.</p>
           </div>
-        )}
-
-        {/* Phase 5 High-Assurance Cryptographic Security Subsystems */}
-        <div style={{ marginBottom: '40px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: '0 0 4px 0' }}>
-                High-Assurance Cryptographic Subsystems (Phase 5)
-              </h2>
-              <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
-                Subsystem lifecycle states, cryptographic agility registry, and threshold recovery verification gates.
-              </p>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Secure Vault</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                Encrypted local container with Argon2id (m=64MiB, t=3) &amp; XChaCha20-Poly1305.
-              </p>
-            </div>
-
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Crypto-Agility</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                Strict binary object versioning registry and algorithm lifecycle management.
-              </p>
-            </div>
-
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Migration Engine</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                Transactional atomic rollbacks and cryptographic object version migrator.
-              </p>
-            </div>
-
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Tamper-Evident Audit</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                SHA3-512 cryptographic hash-chained audit log with ML-DSA-87 signatures.
-              </p>
-            </div>
-
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(16, 185, 129, 0.25)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>Encrypted Backup</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#34d399', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>ACTIVE</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                Encrypted export/import package format (MUVLK_BACKUP_V1) with Argon2id protection.
-              </p>
-            </div>
-
-            <div style={{ background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(245, 158, 11, 0.35)', borderRadius: '12px', padding: '16px 18px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 700, color: '#f8fafc' }}>3-of-5 Recovery</span>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: '#fbbf24', background: 'rgba(245, 158, 11, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>PENDING VERIFIED DEPENDENCY</span>
-              </div>
-              <p style={{ fontSize: '12px', color: '#94a3b8', margin: 0 }}>
-                MREC share format ACTIVE; production Shamir generation gated pending audit verification (PVY-01-002).
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Core Infrastructure Services */}
-        <div style={{ marginBottom: '40px' }}>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', marginBottom: '16px' }}>
-            Core Infrastructure Components
-          </h2>
-
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.7)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
-            borderRadius: '14px',
-            overflow: 'hidden',
-          }}>
-            {(serverData?.services || [
-              { name: 'Post-Quantum Lattice Encapsulation Engine (NIST FIPS 203 ML-KEM-768)', uptime: '100.0%', latency: '0.42ms Ring Polynomial', status: 'Operational' },
-              { name: 'Content-Blind Encrypted Signaling', uptime: '100.0%', latency: 'Encrypted Envelope Routing', status: 'Operational' },
-              { name: '100-Layer Cascaded Cryptographic Defense Engine', uptime: '100.0%', latency: `${realCryptoSpeed ? (realCryptoSpeed / 1000).toFixed(2) : '0.84'}ms benchmark`, status: 'Operational' },
-              { name: 'Direct WebRTC Mesh Signaling Network', uptime: '99.99%', latency: `${realStunLatency || 18}ms measured`, status: 'Operational' },
-              { name: 'Low-Latency Global STUN / TURN Relays', uptime: '100.0%', latency: 'Active (Edge)', status: 'Operational' },
-              { name: 'Muvlk REST API v1 Endpoints (/api/v1/rooms)', uptime: '99.99%', latency: `${realApiLatency || 22}ms TTFB`, status: 'Operational' },
-              { name: 'Real-Time Ephemeral Peer Discovery API', uptime: '100.0%', latency: 'In-Memory RAM', status: 'Operational' },
-            ]).map((service, index) => (
-              <div
-                key={index}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '16px 20px',
-                  borderBottom: index < 4 ? '1px solid rgba(255, 255, 255, 0.05)' : 'none',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <ShieldCheckIcon size={18} color="#34d399" />
-                  <span style={{ fontSize: '14px', fontWeight: 600, color: '#f1f5f9' }}>{service.name}</span>
+          <div className="mv-flow">
+            {STEPS.map((s, i) => (
+              <motion.div key={s.n} className="mv-flow-item"
+                initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.5, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] }}>
+                <div className="mv-flow-card">
+                  <span className="mv-flow-num">{s.n}</span>
+                  <div className="mv-flow-title">{s.title}</div>
+                  <div className="mv-flow-sub">{s.sub}</div>
                 </div>
+                {i < STEPS.length - 1 && <span className="mv-flow-arrow" aria-hidden>→</span>}
+              </motion.div>
+            ))}
+          </div>
+        </section>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '24px' }}>
-                  <span style={{ fontSize: '12.5px', color: '#94a3b8', fontFamily: 'monospace' }}>{service.latency}</span>
-                  <span style={{ fontSize: '12.5px', color: '#cbd5e1', fontWeight: 600 }}>{service.uptime}</span>
-                  <span style={{
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                    color: '#34d399',
-                    background: 'rgba(16, 185, 129, 0.12)',
-                    padding: '3px 9px',
-                    borderRadius: '6px',
-                  }}>
+        {/* ============ DEVELOPER RESOURCES ============ */}
+        <section id="developers" className="mv-section">
+          <div className="mv-head">
+            <span className="mv-eyebrow mv-eyebrow-purple">Developer tools</span>
+            <h2 className="mv-h2">Where the tools, docs & API live</h2>
+            <p className="mv-sub">MUVLK ships a real REST API and an embed SDK. Everything below is live on this instance — pick a starting point.</p>
+          </div>
+          <div className="mv-st-dev-grid">
+            {DEV_RESOURCES.map((d, i) => (
+              <motion.div key={d.title} className="mv-card mv-st-dev-card" onMouseMove={onCardMove}
+                initial={{ opacity: 0, y: 34 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.55, delay: i * 0.07, ease: [0.16, 1, 0.3, 1] }}>
+                <span className="mv-card-spot" aria-hidden />
+                <div className="mv-card-inner">
+                  <div className="mv-feat-icon" style={{ background: `rgba(${d.tint}, 0.12)`, color: `rgb(${d.tint})`, boxShadow: `0 0 30px rgba(${d.tint}, 0.18)` }}>
+                    <d.icon size={22} />
+                  </div>
+                  <h3 className="mv-feat-title">{d.title}</h3>
+                  <p className="mv-feat-desc">{d.desc}</p>
+                  <span className="mv-dev-link" style={{ marginTop: 16 }}>{d.cta} <span aria-hidden>→</span></span>
+                  <Link href={d.href} className="mv-dev-overlay" aria-label={d.cta} />
+                </div>
+              </motion.div>
+            ))}
+          </div>
+
+          {/* Endpoint reference */}
+          <motion.div className="mv-st-endpoints" {...reveal}>
+            <div className="mv-st-endpoints-head">
+              <CodeIcon size={16} color="#a78bfa" />
+              <span>REST API — base URL <code>{origin || 'https://your-instance'}</code></span>
+            </div>
+            {[
+              { m: 'POST', path: '/api/v1/rooms', desc: 'Create an encrypted room — returns roomId, host/room/embed URLs, QR code and a manageToken.', auth: 'API key optional' },
+              { m: 'GET', path: '/api/v1/rooms?roomId=', desc: 'Inspect a room’s live status and active peers. Never returns the password.', auth: 'Public' },
+              { m: 'DELETE', path: '/api/v1/rooms?roomId=', desc: 'Close a room. Requires the x-manage-token header returned at creation.', auth: 'Manage token' },
+              { m: 'GET · POST · DELETE', path: '/api/v1/keys', desc: 'List, issue (shown once) and revoke API keys. Quota is enforced per plan.', auth: 'Account email' },
+              { m: 'GET', path: '/api/v1/billing/plans', desc: 'List plans, payment providers and your current subscription.', auth: 'Account email' },
+              { m: 'POST', path: '/api/v1/billing/checkout', desc: 'Start a Binance Pay checkout for a paid plan (honest 503 until credentials are configured).', auth: 'Account email' },
+              { m: 'GET', path: '/api/status', desc: 'The live telemetry feed powering this page.', auth: 'Public' },
+            ].map((e) => (
+              <div key={e.path + e.m} className="mv-st-endpoint">
+                <span className={`mv-st-method mv-st-method-${e.m.startsWith('POST') ? 'post' : e.m.startsWith('DELETE') ? 'del' : e.m.startsWith('GET') ? 'get' : 'multi'}`}>{e.m}</span>
+                <code className="mv-st-endpoint-path">{e.path}</code>
+                <span className="mv-st-endpoint-desc">{e.desc}</span>
+                <span className="mv-st-endpoint-auth">{e.auth}</span>
+              </div>
+            ))}
+            <div className="mv-st-endpoints-foot">
+              <span>Authenticate a request by sending your key as <code>Authorization: Bearer muvlk_sk_…</code> — a verified key is upgraded to its plan tier; anything else stays on the Community tier. Manage keys and plans in the <Link href="/console">Console</Link>, or read the full guide in the <Link href="/docs">Docs</Link>.</span>
+            </div>
+          </motion.div>
+        </section>
+
+        {/* ============ CORE COMPONENTS ============ */}
+        <section className="mv-section mv-section-alt">
+          <div className="mv-head">
+            <span className="mv-eyebrow">Components</span>
+            <h2 className="mv-h2">Core components</h2>
+            <p className="mv-sub">“Operational” means this server instance is currently serving that component. Client capabilities run in your browser; external dependencies are not monitored here.</p>
+          </div>
+          <motion.div className="mv-st-svc-list" {...reveal}>
+            {services.map((service, index) => (
+              <div key={service.id || index} className="mv-st-svc">
+                <div className="mv-st-svc-main">
+                  <ShieldCheckIcon size={18} color={statusColorFor(service.status)} />
+                  <div>
+                    <div className="mv-st-svc-name">{service.name}</div>
+                    {service.description && <div className="mv-st-svc-desc">{service.description}</div>}
+                  </div>
+                </div>
+                <div className="mv-st-svc-right">
+                  {service.detail && <span className="mv-st-svc-detail">{service.detail}</span>}
+                  <span className="mv-st-svc-pill" style={{ color: statusColorFor(service.status), borderColor: `${statusColorFor(service.status)}55` }}>
                     {service.status}
                   </span>
                 </div>
               </div>
             ))}
+          </motion.div>
+        </section>
+
+        {/* ============ CLIENT-SIDE CRYPTO SUBSYSTEMS ============ */}
+        <section className="mv-section">
+          <div className="mv-head">
+            <span className="mv-eyebrow mv-eyebrow-purple">Client-side</span>
+            <h2 className="mv-h2">Cryptographic subsystems</h2>
+            <p className="mv-sub">Capabilities shipped in the app and run in your browser. These are code features, not live-monitored services, so no uptime is claimed.</p>
           </div>
-        </div>
-
-        {/* 18 Global Edge Signaling Regions */}
-        <div style={{ marginBottom: '40px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#f8fafc', margin: '0 0 4px 0' }}>
-                18 Global Edge Signaling Regions
-              </h2>
-              <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
-                Real-time regional latency calculations based on live WebRTC STUN and edge connection metrics.
-              </p>
-            </div>
-
-            {/* Continent Filter */}
-            <div style={{ display: 'flex', gap: '6px', background: 'rgba(255, 255, 255, 0.05)', padding: '3px', borderRadius: '8px', flexWrap: 'wrap' }}>
-              {['All', 'North America', 'Europe', 'Asia Pacific', 'Middle East'].map(c => (
-                <button
-                  key={c}
-                  onClick={() => setSelectedContinent(c)}
-                  style={{
-                    padding: '5px 12px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: selectedContinent === c ? 'rgba(99, 102, 241, 0.25)' : 'transparent',
-                    color: selectedContinent === c ? '#a5b4fc' : '#94a3b8',
-                    transition: 'all 120ms ease',
-                  }}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '14px' }}>
-            {filteredRegions.map((reg) => (
-              <div
-                key={reg.code}
-                style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
-                  border: '1px solid rgba(255, 255, 255, 0.07)',
-                  borderRadius: '12px',
-                  padding: '16px 18px',
-                  transition: 'border-color 0.15s ease',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#f8fafc' }}>
-                    {reg.name}
-                  </span>
-                  <span style={{
-                    fontSize: '11px',
-                    fontFamily: 'monospace',
-                    color: '#a5b4fc',
-                    background: 'rgba(99, 102, 241, 0.12)',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                  }}>
-                    {reg.code}
-                  </span>
+          <div className="mv-st-crypto-grid">
+            {[
+              { name: 'Secure Vault', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Encrypted local container with Argon2id (m=64MiB, t=3) & XChaCha20-Poly1305.' },
+              { name: 'Crypto-Agility', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Strict binary object versioning registry and algorithm lifecycle management.' },
+              { name: 'Migration Engine', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Transactional atomic rollbacks and cryptographic object version migrator.' },
+              { name: 'Tamper-Evident Audit', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'SHA3-512 hash-chained audit log with ML-DSA-87 signatures.' },
+              { name: 'Encrypted Backup', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Encrypted export/import package (MUVLK_BACKUP_V1) with Argon2id protection.' },
+              { name: '3-of-5 Recovery', tag: 'PENDING VERIFIED DEPENDENCY', tone: 'amber', desc: 'MREC share format present; production Shamir generation gated pending audit verification (PVY-01-002).' },
+            ].map((c, i) => (
+              <motion.div key={c.name} className="mv-card mv-st-crypto-card" onMouseMove={onCardMove}
+                initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.5, delay: (i % 3) * 0.06, ease: [0.16, 1, 0.3, 1] }}>
+                <span className="mv-card-spot" aria-hidden />
+                <div className="mv-card-inner">
+                  <div className="mv-st-crypto-top">
+                    <span className="mv-feat-title" style={{ margin: 0, fontSize: '1.05rem' }}>{c.name}</span>
+                    <span className={`mv-st-crypto-tag mv-st-tag-${c.tone}`}>{c.tag}</span>
+                  </div>
+                  <p className="mv-feat-desc" style={{ marginTop: 8 }}>{c.desc}</p>
                 </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#34d399', fontWeight: 600 }}>
-                    <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#34d399' }} />
-                    Operational
-                  </span>
-                  <span style={{ color: '#38bdf8', fontWeight: 700, fontFamily: 'monospace' }}>
-                    {pings[reg.code] || reg.basePing} ms RTT
-                  </span>
-                </div>
-              </div>
+              </motion.div>
             ))}
           </div>
-        </div>
+        </section>
 
-        {/* 90-Day Uptime Historical Timeline */}
-        <div style={{
-          background: 'rgba(15, 23, 42, 0.7)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
-          borderRadius: '14px',
-          padding: '24px',
-          marginBottom: '40px',
-        }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <span style={{ fontSize: '15px', fontWeight: 700, color: '#f8fafc' }}>90-Day Historical Uptime Timeline</span>
-            <span style={{ fontSize: '13px', color: '#34d399', fontWeight: 700 }}>100.0% Continuous Clean Record</span>
-          </div>
-
-          <div style={{ display: 'flex', gap: '3px', height: '34px', alignItems: 'center' }}>
-            {Array.from({ length: 90 }).map((_, i) => {
-              const dayDate = new Date();
-              dayDate.setDate(dayDate.getDate() - (89 - i));
-              const dateStr = dayDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-              return (
-                <div
-                  key={i}
-                  title={`${dateStr}: 100% Operational (0 incident disruptions)`}
-                  style={{
-                    flex: 1,
-                    height: '100%',
-                    background: '#10b981',
-                    borderRadius: '2px',
-                    opacity: 0.85 + (i % 3) * 0.05,
-                    cursor: 'pointer',
-                    transition: 'transform 0.1s ease',
-                  }}
-                />
-              );
-            })}
-          </div>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94a3b8', marginTop: '10px' }}>
-            <span>90 days ago</span>
-            <span>Zero degraded incidents reported</span>
-            <span>Today</span>
-          </div>
-        </div>
-
-        {/* Real Subscribe to Incident Alerts */}
-        <div style={{
-          background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(168, 85, 247, 0.05))',
-          border: '1px solid rgba(99, 102, 241, 0.25)',
-          borderRadius: '14px',
-          padding: '24px 28px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '16px',
-        }}>
-          <div>
-            <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#f8fafc', margin: '0 0 4px 0' }}>
-              Subscribe to Real-Time Incident Notifications
-            </h3>
-            <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
-              Receive instant alerts directly to your inbox whenever edge relay failovers or routing maintenance occur.
-            </p>
-          </div>
-
-          {subscribeStatus === 'success' ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34d399', fontWeight: 700, fontSize: '13.5px' }}>
-              <CheckCircleIcon size={18} />
-              <span>{subscribeMessage || 'Subscribed to status updates!'}</span>
+        {/* ============ SUBSCRIBE (honest demo) ============ */}
+        <section className="mv-section" style={{ paddingTop: 0 }}>
+          <motion.div className="mv-st-subscribe" {...reveal}>
+            <div style={{ maxWidth: 560 }}>
+              <h3 className="mv-feat-title" style={{ marginBottom: 6 }}>Incident notifications (demo)</h3>
+              <p className="mv-feat-desc">
+                This is an in-memory demo: your address is stored in a list that resets when the server restarts, and
+                no emails are sent. There is no incident-notification delivery yet.
+              </p>
             </div>
-          ) : (
-            <form onSubmit={handleSubscribe} style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-              <input
-                type="email"
-                required
-                placeholder="dev-alerts@company.com"
-                value={subscribeEmail}
-                onChange={(e) => setSubscribeEmail(e.target.value)}
-                className="input-field"
-                style={{ width: '250px', fontSize: '13px' }}
-              />
-              <button
-                type="submit"
-                disabled={subscribeStatus === 'loading'}
-                className="btn-primary"
-                style={{ padding: '0 18px', borderRadius: '10px', fontSize: '13px', fontWeight: 700 }}
-              >
-                {subscribeStatus === 'loading' ? 'Subscribing...' : 'Subscribe'}
-              </button>
-            </form>
-          )}
+            {subscribeStatus === 'success' ? (
+              <div className="mv-st-sub-ok"><CheckCircleIcon size={18} /><span>{subscribeMessage || 'Saved (local demo only)'}</span></div>
+            ) : (
+              <form onSubmit={handleSubscribe} className="mv-st-sub-form">
+                <input type="email" required placeholder="you@example.com" value={subscribeEmail}
+                  onChange={(e) => setSubscribeEmail(e.target.value)} className="mv-input mv-st-sub-input" />
+                <button type="submit" disabled={subscribeStatus === 'loading'} className="mv-btn mv-btn-primary">
+                  {subscribeStatus === 'loading' ? 'Saving…' : 'Save (demo)'}
+                </button>
+              </form>
+            )}
+            {subscribeStatus === 'error' && <div className="mv-st-sub-err">{subscribeMessage}</div>}
+          </motion.div>
+        </section>
+      </main>
+
+      {/* ============ FOOTER ============ */}
+      <footer className="mv-footer">
+        <div className="mv-footer-bottom" style={{ justifyContent: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <span>&copy; 2026 MUVLK.</span>
+          <Link href="/" style={{ color: 'var(--mv-dim)' }}>Home</Link>
+          <Link href="/docs" style={{ color: 'var(--mv-dim)' }}>Docs</Link>
+          <Link href="/console" style={{ color: 'var(--mv-dim)' }}>Console</Link>
+          <span>Single-instance self-hosted deployment · metrics measured live.</span>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }

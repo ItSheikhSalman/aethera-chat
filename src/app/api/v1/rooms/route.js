@@ -1,12 +1,14 @@
 import { NextResponse } from 'next/server';
 import QRCode from 'qrcode';
+import { verifyKey } from '@/lib/server/apiKeys';
+import { getPlan } from '@/lib/payments/plans';
 
 // Initialize global room stores
 if (!globalThis._muvlkRooms) {
   globalThis._muvlkRooms = new Map();
 }
 if (!globalThis._muvlkRoomMeta) {
-  globalThis._muvlkRoomMeta = new Map(); // roomId -> { title, password, createdAt, expiresAt, maxParticipants }
+  globalThis._muvlkRoomMeta = new Map(); // roomId -> { title, hasPassword, manageToken, createdAt, expiresAt, maxParticipants }
 }
 
 function generateRoomCode() {
@@ -37,13 +39,15 @@ export async function POST(request) {
       : 'https://muvlk.vercel.app';
 
     const authHeader = request.headers.get('authorization') || request.headers.get('x-api-key') || '';
-    // MZ-P3-005: this endpoint has NO key-verification backend (no database, no key
-    // store) — it cannot actually authenticate a caller. The previous
-    // `keyVerified = ... || authHeader.length > 10` marked ANY non-trivial header as
-    // "verified" and returned `authenticated: true`, a fabricated security claim.
-    // Report the honest state: this is an open, unauthenticated demo room-creation API.
-    const keyVerified = false; // no verification backend exists — never claim authentication
-    const credentialTier = 'Community (unauthenticated · self-hosted demo)';
+    // Real key verification against the issued-key store. A valid, active key
+    // (issued via /api/v1/keys and paid for through billing) is genuinely
+    // authenticated and gets its plan tier; anything else stays Community.
+    const rawKey = authHeader.replace(/^Bearer\s+/i, '').trim();
+    const keyRecord = rawKey ? await verifyKey(rawKey) : null;
+    const keyVerified = Boolean(keyRecord);
+    const credentialTier = keyRecord
+      ? `${getPlan(keyRecord.plan)?.name || 'Developer'} (verified)`
+      : 'Community (unauthenticated · self-hosted)';
 
     let body = {};
     try {
@@ -89,11 +93,13 @@ export async function POST(request) {
     crypto.getRandomValues(manageTokenBytes);
     const manageToken = Array.from(manageTokenBytes).map(b => b.toString(16).padStart(2, '0')).join('');
 
-    // Save room metadata
+    // Save room metadata. We deliberately do NOT persist the room password:
+    // it is never read back server-side (password admission is verified P2P,
+    // client-side), so storing it would be needless plaintext-secret-at-rest —
+    // against the zero-server-knowledge goal. We keep only a boolean flag.
     globalThis._muvlkRoomMeta.set(roomId, {
       title,
       hasPassword: Boolean(password),
-      password: password || '',
       manageToken,
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(expiresAt).toISOString(),

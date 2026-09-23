@@ -1,0 +1,92 @@
+import crypto from 'crypto';
+import { readStore, updateStore } from './store';
+import { getPlan } from '../payments/plans';
+
+/**
+ * Orders + subscriptions store. An order is created PENDING when checkout
+ * starts and flips to PAID only when the payment provider confirms it
+ * (webhook or a verified query) — never optimistically.
+ */
+const STORE = 'billing';
+const FALLBACK = { orders: [], subscriptions: {} };
+
+/** Binance Pay merchantTradeNo must be <=32 chars, alphanumeric. */
+export function newOrderId() {
+  return `MV${crypto.randomBytes(12).toString('hex')}`.slice(0, 32);
+}
+
+export async function createOrder({ orderId, planId, email, amount, currency, provider }) {
+  const record = {
+    orderId,
+    planId,
+    email: String(email).toLowerCase(),
+    amount,
+    currency: currency || 'USDT',
+    provider,
+    status: 'PENDING',
+    prepayId: null,
+    checkoutUrl: null,
+    createdAt: new Date().toISOString(),
+    paidAt: null,
+  };
+  await updateStore(STORE, FALLBACK, (data) => {
+    data.orders.unshift(record);
+  });
+  return record;
+}
+
+export async function attachCheckout(orderId, { prepayId, checkoutUrl }) {
+  return updateStore(STORE, FALLBACK, (data) => {
+    const o = data.orders.find((x) => x.orderId === orderId);
+    if (o) { o.prepayId = prepayId; o.checkoutUrl = checkoutUrl; }
+    return o || null;
+  });
+}
+
+export function getOrder(orderId) {
+  const data = readStore(STORE, FALLBACK);
+  return data.orders.find((x) => x.orderId === orderId) || null;
+}
+
+export function listOrders(email) {
+  const data = readStore(STORE, FALLBACK);
+  return data.orders.filter((o) => (email ? o.email === String(email).toLowerCase() : true));
+}
+
+/**
+ * Mark an order paid and activate its subscription. Idempotent: calling twice
+ * for the same order does not double-activate.
+ */
+export async function markPaid(orderId, status = 'PAID') {
+  return updateStore(STORE, FALLBACK, (data) => {
+    const o = data.orders.find((x) => x.orderId === orderId);
+    if (!o) return null;
+    if (o.status === 'PAID') return o; // already processed
+    o.status = status;
+    o.paidAt = new Date().toISOString();
+    const plan = getPlan(o.planId);
+    if (status === 'PAID' && plan) {
+      data.subscriptions[o.email] = {
+        planId: o.planId,
+        status: 'active',
+        startedAt: o.paidAt,
+        orderId: o.orderId,
+        apiKeyQuota: plan.apiKeyQuota,
+      };
+    }
+    return o;
+  });
+}
+
+export async function setOrderStatus(orderId, status) {
+  return updateStore(STORE, FALLBACK, (data) => {
+    const o = data.orders.find((x) => x.orderId === orderId);
+    if (o) o.status = status;
+    return o || null;
+  });
+}
+
+export function getSubscription(email) {
+  const data = readStore(STORE, FALLBACK);
+  return data.subscriptions[String(email).toLowerCase()] || null;
+}

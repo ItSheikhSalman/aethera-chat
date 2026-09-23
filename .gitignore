@@ -30,6 +30,10 @@ test_output.txt
 .env*.local
 .env
 
+# runtime data stores (api keys, orders, subscriptions) — never commit
+/data/
+api_keys.json
+
 # vercel
 .vercel
 

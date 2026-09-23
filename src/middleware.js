@@ -17,8 +17,85 @@
 
 import { NextResponse } from 'next/server';
 
+// ==============================================================================
+// Best-effort rate limiting (fixed window, per Edge instance).
+//
+// NOTE: Edge middleware instances are ephemeral and per-region, so this Map is
+// NOT a distributed limiter — it blunts single-source bursts/DoS but a hard,
+// cluster-wide guarantee needs a shared store (Redis/Upstash). This is the
+// honest same caveat as the JSON store. Documented, not hidden.
+// ==============================================================================
+const RL_WINDOW_MS = 60_000;
+const RL_MAX_READ = 120;   // general API reads per IP per minute
+const RL_MAX_WRITE = 20;   // key issuance / billing / room create per IP per minute
+const rlBuckets = new Map(); // "ip:bucket" -> { count, resetAt }
+
+function clientIp(request) {
+  const xff = request.headers.get('x-forwarded-for') || '';
+  return (
+    xff.split(',')[0].trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown'
+  );
+}
+
+function rateLimit(key, max) {
+  const now = Date.now();
+  let b = rlBuckets.get(key);
+  if (!b || now >= b.resetAt) {
+    b = { count: 0, resetAt: now + RL_WINDOW_MS };
+    rlBuckets.set(key, b);
+  }
+  b.count += 1;
+  // Opportunistic cleanup so the Map can't grow unbounded.
+  if (rlBuckets.size > 5000) {
+    for (const [k, v] of rlBuckets) if (now >= v.resetAt) rlBuckets.delete(k);
+  }
+  return {
+    ok: b.count <= max,
+    remaining: Math.max(0, max - b.count),
+    resetAt: b.resetAt,
+    limit: max,
+  };
+}
+
 export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
+  const pathname = request.nextUrl.pathname;
+
+  // ---- Rate limiting for the API surface --------------------------------
+  if (pathname.startsWith('/api/')) {
+    const ip = clientIp(request);
+    // Stricter budget for state-changing / credential-issuing endpoints.
+    const isSensitive = /^\/api\/(v1\/keys|v1\/billing\/(checkout|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
+    const max = isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
+    const rl = rateLimit(`${ip}:${isSensitive ? 'w' : 'r'}`, max);
+    if (!rl.ok) {
+      return new NextResponse(
+        JSON.stringify({ error: 'Rate limit exceeded — slow down and retry shortly.' }),
+        {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))),
+            'X-RateLimit-Limit': String(rl.limit),
+            'X-RateLimit-Remaining': '0',
+            'X-RateLimit-Reset': String(Math.ceil(rl.resetAt / 1000)),
+            // Preserve CORS so browser clients see the 429 instead of an opaque error.
+            'Access-Control-Allow-Origin': '*',
+          },
+        }
+      );
+    }
+  }
+
+  // Embedded widget views (?embed=true) are MEANT to be framed by third-party
+  // sites — that is the product. For those we relax frame-ancestors; every
+  // other route stays fully un-framable (clickjacking defense).
+  const isEmbed =
+    pathname.startsWith('/chat/') &&
+    request.nextUrl.searchParams.get('embed') === 'true';
+  const embedAncestors = process.env.NEXT_PUBLIC_MUVLK_EMBED_ANCESTORS || '*';
 
   const signalingOrigin =
     process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk.onrender.com';
@@ -60,7 +137,7 @@ export function middleware(request) {
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    isEmbed ? `frame-ancestors ${embedAncestors}` : "frame-ancestors 'none'",
     ...(isProd ? ['upgrade-insecure-requests'] : []),
   ].join('; ');
 
@@ -76,7 +153,10 @@ export function middleware(request) {
   // Additional security headers (P1 browser hardening)
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  response.headers.set('X-Frame-Options', 'DENY');
+  // Un-framable everywhere EXCEPT the embeddable widget view (which the product
+  // is designed to be iframed). frame-ancestors above already scopes this for
+  // CSP-aware browsers; X-Frame-Options covers older ones.
+  if (!isEmbed) response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
   response.headers.set('Permissions-Policy', 'camera=self, microphone=self, geolocation=(), payment=()');
 

@@ -101,6 +101,11 @@ function buildDirectConfig(creds) {
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceCandidatePoolSize: 2,
+    // Enable Chromium's insertable-streams capability so the optional per-frame
+    // media E2EE layer can attach when the user opts in. This flag alone changes
+    // nothing on the wire — frames are only transformed if createEncodedStreams()
+    // is actually called — and unknown members are ignored by other browsers.
+    encodedInsertableStreams: true,
   };
 }
 
@@ -123,6 +128,7 @@ function buildRelayOnlyConfig(creds) {
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceCandidatePoolSize: 0,
+    encodedInsertableStreams: true,
   };
 }
 
@@ -143,6 +149,7 @@ function buildManualConfig(creds) {
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceCandidatePoolSize: 2,
+    encodedInsertableStreams: true,
   };
 }
 
@@ -154,6 +161,7 @@ function buildLanOnlyConfig() {
     bundlePolicy: 'max-bundle',
     rtcpMuxPolicy: 'require',
     iceCandidatePoolSize: 0,
+    encodedInsertableStreams: true,
   };
 }
 

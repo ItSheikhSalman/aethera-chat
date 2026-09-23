@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   MuvlkLogo,
@@ -8,16 +8,20 @@ import {
   VideoIcon,
   LockIcon,
   ShieldCheckIcon,
-  UsersIcon,
-  QrCodeIcon,
-  ClipIcon,
-  CloseIcon,
-  DownloadIcon,
+  KeyIcon,
+  CreditCardIcon,
 } from '@/components/Icons';
 
 export default function DocsPage() {
   const [activeTab, setActiveTab] = useState('curl');
   const [copiedSection, setCopiedSection] = useState('');
+  // Base URL shown in examples: the live origin when in the browser, with the
+  // canonical production URL as the pre-hydration fallback.
+  const [baseUrl, setBaseUrl] = useState('https://muvlk.vercel.app');
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') setBaseUrl(window.location.origin);
+  }, []);
 
   // Interactive Live Tester state
   const [testTitle, setTestTitle] = useState('My Medical App Consultation');
@@ -55,7 +59,7 @@ export default function DocsPage() {
   };
 
   const codeSnippets = {
-    curl: `curl -X POST https://muvlk.vercel.app/api/v1/rooms \\
+    curl: `curl -X POST ${baseUrl}/api/v1/rooms \\
   -H "Content-Type: application/json" \\
   -d '{
     "title": "Doctor Patient Consultation #104",
@@ -64,7 +68,7 @@ export default function DocsPage() {
   }'`,
 
     javascript: `// Browser Fetch or Node.js
-const response = await fetch('https://muvlk.vercel.app/api/v1/rooms', {
+const response = await fetch('${baseUrl}/api/v1/rooms', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -81,7 +85,7 @@ console.log('Embed URL:', data.embedUrl);`,
 
     python: `import requests
 
-url = "https://muvlk.vercel.app/api/v1/rooms"
+url = "${baseUrl}/api/v1/rooms"
 payload = {
     "title": "Telehealth Consultation",
     "expiresInMinutes": 45,
@@ -101,7 +105,7 @@ export default function VideoCallWidget({ roomId }) {
   return (
     <div style={{ width: '100%', height: '650px', borderRadius: '16px', overflow: 'hidden' }}>
       <iframe
-        src={\`https://muvlk.vercel.app/chat/\${roomId}?embed=true\`}
+        src={\`${baseUrl}/chat/\${roomId}?embed=true\`}
         allow="camera; microphone; display-capture; autoplay"
         style={{ width: '100%', height: '100%', border: 'none' }}
         title="Muvlk Encrypted Video Room"
@@ -129,10 +133,12 @@ export default function VideoCallWidget({ roomId }) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <a href="#quickstart" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Quickstart</a>
             <a href="#embed" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Embed</a>
             <a href="#api" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>REST API</a>
+            <a href="#auth" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Auth &amp; Keys</a>
             <a href="#live-tester" style={{ color: '#a5b4fc', textDecoration: 'none', fontSize: '14px', fontWeight: 600 }}>⚡ Live Tester</a>
+            <Link href="/console" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Console</Link>
+            <Link href="/status" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Status</Link>
             <Link
               href="/"
               style={{
@@ -213,7 +219,7 @@ export default function VideoCallWidget({ roomId }) {
 
           <div style={{ position: 'relative', background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px', marginBottom: '20px' }}>
             <button
-              onClick={() => copyToClipboard(`<iframe src="https://muvlk.vercel.app/chat/YOUR_ROOM_CODE?embed=true" allow="camera; microphone; display-capture; autoplay" style="width:100%;height:650px;border:none;border-radius:16px;"></iframe>`, 'iframe')}
+              onClick={() => copyToClipboard(`<iframe src="${baseUrl}/chat/YOUR_ROOM_CODE?embed=true" allow="camera; microphone; display-capture; autoplay" style="width:100%;height:650px;border:none;border-radius:16px;"></iframe>`, 'iframe')}
               style={{ position: 'absolute', top: '16px', right: '16px', background: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
             >
               <CopyIcon size={12} />
@@ -221,7 +227,7 @@ export default function VideoCallWidget({ roomId }) {
             </button>
             <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)' }}>
               <code>{`<iframe
-  src="https://muvlk.vercel.app/chat/YOUR_ROOM_CODE?embed=true"
+  src="${baseUrl}/chat/YOUR_ROOM_CODE?embed=true"
   allow="camera; microphone; display-capture; autoplay"
   style="width: 100%; height: 650px; border: none; border-radius: 16px;"
 ></iframe>`}</code>
@@ -246,7 +252,7 @@ export default function VideoCallWidget({ roomId }) {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255, 255, 255, 0.03)', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '10px 16px', borderRadius: '10px', marginBottom: '20px', fontFamily: 'var(--font-mono)', fontSize: '14px' }}>
             <span style={{ background: '#10b981', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>POST</span>
-            <span style={{ color: '#f1f5f9' }}>https://muvlk.vercel.app/api/v1/rooms</span>
+            <span style={{ color: '#f1f5f9' }}>{baseUrl}/api/v1/rooms</span>
           </div>
 
           {/* Language Selector Tabs */}
@@ -290,6 +296,91 @@ export default function VideoCallWidget({ roomId }) {
               <code>{codeSnippets[activeTab]}</code>
             </pre>
           </div>
+        </section>
+
+        {/* Section 2b: Authentication & API Keys */}
+        <section id="auth" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <KeyIcon size={16} className="" />
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#a5b4fc', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Authentication</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>API Keys &amp; Authentication</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
+            Creating a room works without a key (Community tier). To unlock a higher plan tier on your requests, send an API key.
+            Generate and revoke keys in the <Link href="/console" style={{ color: '#a5b4fc' }}>Developer Console</Link>, or call the keys API directly.
+            Keys look like <code style={{ color: '#a5b4fc', background: 'rgba(99,102,241,0.15)', padding: '2px 6px', borderRadius: '4px' }}>muvlk_sk_…</code> and are shown <strong>exactly once</strong> — only a SHA-256 hash is ever stored, never the raw key.
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px', marginBottom: '20px' }}>
+            {[
+              { m: 'POST', p: '/api/v1/keys', d: 'Issue a key — body { name, email }. Quota enforced per plan.' },
+              { m: 'GET', p: '/api/v1/keys?email=', d: 'List your keys with plan, quota and used count. No secrets returned.' },
+              { m: 'DELETE', p: '/api/v1/keys?id=&email=', d: 'Revoke a key by id.' },
+            ].map((e) => (
+              <div key={e.p} style={{ background: '#0a0a12', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '14px 16px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', fontFamily: 'var(--font-mono)', fontSize: '12.5px' }}>
+                  <span style={{ background: e.m === 'POST' ? '#38bdf8' : e.m === 'DELETE' ? '#fb7185' : '#34d399', color: '#000', fontWeight: 800, padding: '1px 7px', borderRadius: '5px', fontSize: '11px' }}>{e.m}</span>
+                  <span style={{ color: '#e2e8f0' }}>{e.p}</span>
+                </div>
+                <div style={{ fontSize: '12px', color: '#94a3b8', lineHeight: 1.5 }}>{e.d}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ position: 'relative', background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px' }}>
+            <button
+              onClick={() => copyToClipboard(`# 1) Issue a key (returns apiKey ONCE)\ncurl -X POST ${baseUrl}/api/v1/keys \\\n  -H "Content-Type: application/json" \\\n  -d '{"name":"My Backend","email":"you@example.com"}'\n\n# 2) Use the key to create a room on your plan tier\ncurl -X POST ${baseUrl}/api/v1/rooms \\\n  -H "Authorization: Bearer muvlk_sk_your_key_here" \\\n  -H "Content-Type: application/json" \\\n  -d '{"title":"Team Sync"}'`, 'auth')}
+              style={{ position: 'absolute', top: '16px', right: '16px', background: 'rgba(255, 255, 255, 0.08)', border: 'none', color: '#cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '12px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <CopyIcon size={12} />
+              {copiedSection === 'auth' ? 'Copied!' : 'Copy'}
+            </button>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13px', color: '#e2e8f0', fontFamily: 'var(--font-mono)', lineHeight: 1.6 }}>
+              <code>{`# 1) Issue a key (returns apiKey ONCE — store it securely)
+curl -X POST ${baseUrl}/api/v1/keys \\
+  -H "Content-Type: application/json" \\
+  -d '{"name":"My Backend","email":"you@example.com"}'
+
+# 2) Authenticate requests with the key
+curl -X POST ${baseUrl}/api/v1/rooms \\
+  -H "Authorization: Bearer muvlk_sk_your_key_here" \\
+  -H "Content-Type: application/json" \\
+  -d '{"title":"Team Sync"}'`}</code>
+            </pre>
+          </div>
+          <p style={{ fontSize: '12.5px', color: '#64748b', margin: '14px 0 0', lineHeight: 1.6 }}>
+            A valid, active key is upgraded to its plan tier on the response (<code style={{ color: '#a5b4fc' }}>tier</code>/<code style={{ color: '#a5b4fc' }}>authenticated</code> fields). An invalid or missing key is not rejected — the request simply stays on the Community tier. Send the key as an <code style={{ color: '#a5b4fc' }}>Authorization: Bearer</code> header or an <code style={{ color: '#a5b4fc' }}>x-api-key</code> header.
+          </p>
+        </section>
+
+        {/* Section 2c: Plans & Billing */}
+        <section id="billing" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <CreditCardIcon size={16} className="" />
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Plans &amp; Billing</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>Plans, Quotas &amp; Payments</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
+            Plans set your API-key quota. Upgrade from the <Link href="/console" style={{ color: '#34d399' }}>Console → Plans &amp; Billing</Link> tab.
+            Paid plans are billed in USDT through <strong>Binance Pay</strong>; you scan a QR code and the subscription activates only after the payment is verified — orders are never marked paid optimistically.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+            {[
+              { name: 'Community', price: '$0', quota: '1 API key', tone: '#94a3b8' },
+              { name: 'Developer', price: '$19 / mo', quota: '5 API keys', tone: '#a5b4fc' },
+              { name: 'Business', price: '$99 / mo', quota: '50 API keys', tone: '#34d399' },
+            ].map((p) => (
+              <div key={p.name} style={{ background: '#0a0a12', border: `1px solid ${p.tone}33`, borderRadius: '12px', padding: '18px' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: p.tone }}>{p.name}</div>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: '#f1f5f9', margin: '6px 0' }}>{p.price}</div>
+                <div style={{ fontSize: '12.5px', color: '#94a3b8' }}>{p.quota}</div>
+              </div>
+            ))}
+          </div>
+          <p style={{ fontSize: '12.5px', color: '#64748b', margin: 0, lineHeight: 1.6 }}>
+            Billing endpoints: <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/plans</code>, <code style={{ color: '#a5b4fc' }}>POST /api/v1/billing/checkout</code>, <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/order?id=</code>.
+            Until Binance Pay credentials are configured on the server, checkout for paid plans honestly returns <code style={{ color: '#fca5a5' }}>503</code> rather than faking a success.
+          </p>
         </section>
 
         {/* Section 3: Interactive Live API Tester */}
@@ -432,10 +523,10 @@ window.addEventListener('message', (event) => {
           <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.08)', padding: '20px' }}>
             <pre style={{ margin: 0, overflowX: 'auto', fontSize: '13.5px', color: '#e2e8f0', fontFamily: 'var(--font-mono)', lineHeight: 1.6 }}>
               <code>{`# Check room status (public, read-only)
-curl "https://muvlk.vercel.app/api/v1/rooms?roomId=ABC123"
+curl "${baseUrl}/api/v1/rooms?roomId=ABC123"
 
 # Close a room — manageToken from the POST response is REQUIRED
-curl -X DELETE "https://muvlk.vercel.app/api/v1/rooms?roomId=ABC123" \\
+curl -X DELETE "${baseUrl}/api/v1/rooms?roomId=ABC123" \\
   -H "x-manage-token: <manageToken-from-create-response>"`}</code>
             </pre>
           </div>

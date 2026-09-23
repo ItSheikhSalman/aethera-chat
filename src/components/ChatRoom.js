@@ -270,9 +270,25 @@ const DoubleCheckIcon = ({ size = 16, className = "" }) => (
 const MediaFeed = ({ stream, isVideo = true, muted = false, style, className, ...props }) => {
   const ref = useRef(null);
   useEffect(() => {
-    if (ref.current && stream) {
-      ref.current.srcObject = stream;
-    }
+    const el = ref.current;
+    if (!el || !stream) return;
+    if (el.srcObject !== stream) el.srcObject = stream;
+
+    // Autoplay of an UNMUTED, programmatically-assigned srcObject is unreliable:
+    // browsers gate it, so the remote participant's feed freezes on a black frame
+    // while the (muted) local preview plays fine — the classic "I see myself but
+    // not them" bug. Explicitly call play() and retry once the tracks are ready.
+    const tryPlay = () => {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') p.catch(() => { /* retried on media events below */ });
+    };
+    tryPlay();
+    el.addEventListener('loadedmetadata', tryPlay);
+    el.addEventListener('canplay', tryPlay);
+    return () => {
+      el.removeEventListener('loadedmetadata', tryPlay);
+      el.removeEventListener('canplay', tryPlay);
+    };
   }, [stream]);
 
   if (isVideo) {
@@ -340,6 +356,19 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [videoLayoutMode, setVideoLayoutMode] = useState('grid');
   const [pinnedPeerId, setPinnedPeerId] = useState(null);
   const [peerMediaStates, setPeerMediaStates] = useState({});
+  // Opt-in "Maximum Encryption": an extra per-frame AES-256-GCM E2EE layer on top
+  // of the transport's DTLS-SRTP for live audio/video. OFF by default so calls are
+  // reliable; when ON it only engages if the OTHER participant enabled it too.
+  const [mediaE2EEEnabled, setMediaE2EEEnabled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    try { return localStorage.getItem('muvlk_media_e2ee') === '1'; } catch { return false; }
+  });
+  const mediaE2EEEnabledRef = useRef(false);
+  const remoteE2EEPrefRef = useRef(new Map()); // peerId -> did that peer opt in
+  useEffect(() => {
+    mediaE2EEEnabledRef.current = mediaE2EEEnabled;
+    try { localStorage.setItem('muvlk_media_e2ee', mediaE2EEEnabled ? '1' : '0'); } catch { /* storage may be blocked */ }
+  }, [mediaE2EEEnabled]);
   const [soundEnabled, setSoundEnabled] = useState(true);
   // Mirror soundEnabled into a ref so the long-lived peer/call callbacks (which
   // capture their closure once) always read the current toggle value instead of
@@ -669,6 +698,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // directions), and is safe to call repeatedly as senders/receivers appear.
   const attachCallE2EE = useCallback((peerConnection, peerId, callId) => {
     if (!peerConnection) return;
+    // Per-frame media E2EE is an OPT-IN extra layer. Only attach it when BOTH this
+    // user and the remote peer asked for it — otherwise one side would encrypt
+    // frames the other can't decrypt, blacking out the video. The condition is
+    // symmetric (each peer ANDs the same two booleans), so either both attach
+    // sender+receiver transforms or neither does, and default calls stay on plain
+    // DTLS-SRTP which renders reliably.
+    if (!mediaE2EEEnabledRef.current || remoteE2EEPrefRef.current.get(peerId) !== true) return;
     const p = peerRef.current;
     const keys = p?.sharedKeys?.get(peerId);
     const sharedKey = keys ? keys.mediaCallRoot : null;
@@ -681,6 +717,15 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       remotePeerId: peerId,
     });
   }, [resolveCallId]);
+
+  // Re-run the E2EE attach for a peer once we learn its opt-in preference (the
+  // call-initiate / call-answered messages carry it, which may arrive slightly
+  // after the media track). Idempotent, so calling it again is safe.
+  const reattachCallE2EE = useCallback((peerId) => {
+    const call = peerRef.current?.mediaConnections?.get(peerId);
+    const pc = call?.peerConnection;
+    if (pc) attachCallE2EE(pc, peerId);
+  }, [attachCallE2EE]);
 
   const addSystemMessage = useCallback((text) => {
     setMessages(prev => {
@@ -815,7 +860,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         const callId = resolveCallId(peerId);
         const conn = peer.connections.get(peerId);
         if (conn && conn.open) {
-          conn.send({ type: 'call-initiate', callType: callStateRef.current, username, callId });
+          conn.send({ type: 'call-initiate', callType: callStateRef.current, username, callId, e2ee: mediaE2EEEnabledRef.current });
         }
 
         const call = peer._createCallObject(peerId, localStreamRef.current, {
@@ -935,6 +980,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
     peer.onCallInitiate = async (peerId, data) => {
       const callType = data.callType;
+      // Record whether the caller opted into per-frame media E2EE so our attach
+      // logic can AND it with our own preference.
+      remoteE2EEPrefRef.current.set(peerId, data.e2ee === true);
+      reattachCallE2EE(peerId);
       const savedCall = typeof window !== 'undefined' ? sessionStorage.getItem(`muvlk_call_active_${roomId}`) : null;
 
       if (callStateRef.current || savedCall) {
@@ -959,7 +1008,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           }
           
           const conn = peerRef.current.connections.get(peerId);
-          if (conn && conn.open) conn.send({ type: 'call-answered', startTime: Date.now() });
+          if (conn && conn.open) conn.send({ type: 'call-answered', startTime: Date.now(), e2ee: mediaE2EEEnabledRef.current });
           
           const call = peerRef.current._createCallObject(peerId, localStreamRef.current, {
             metadata: { type: callType, username: data.username },
@@ -989,6 +1038,9 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     
     peer.onCallAnswered = (peerId, data) => {
       setCallStartTime(data.startTime);
+      // The answerer tells us whether it opted into per-frame media E2EE.
+      remoteE2EEPrefRef.current.set(peerId, data.e2ee === true);
+      reattachCallE2EE(peerId);
     };
 
     peer.onCallStream = (peerId, remote, local) => {
@@ -1515,7 +1567,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         // Send signaling message
         const conn = peerRef.current.connections.get(peerInfo.peerId);
         if (conn && conn.open) {
-          conn.send({ type: 'call-initiate', callType: actualType, username, callId });
+          conn.send({ type: 'call-initiate', callType: actualType, username, callId, e2ee: mediaE2EEEnabledRef.current });
         }
 
         const call = peerRef.current._createCallObject(peerInfo.peerId, rawStream, {
@@ -1566,7 +1618,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       // Broadcast call-answered to sync timers across all peers
       const answerTime = Date.now();
       peerRef.current.connections.forEach(conn => {
-        if (conn.open) conn.send({ type: 'call-answered', startTime: answerTime });
+        if (conn.open) conn.send({ type: 'call-answered', startTime: answerTime, e2ee: mediaE2EEEnabledRef.current });
       });
       setCallStartTime(answerTime);
       
@@ -1595,7 +1647,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             const extraCallId = resolveCallId(p.peerId);
             const conn = peerRef.current.connections.get(p.peerId);
             if (conn && conn.open) {
-              conn.send({ type: 'call-initiate', callType: incomingCall.type, username, callId: extraCallId });
+              conn.send({ type: 'call-initiate', callType: incomingCall.type, username, callId: extraCallId, e2ee: mediaE2EEEnabledRef.current });
             }
             const extraCall = peerRef.current._createCallObject(p.peerId, rawStream, {
               metadata: { type: incomingCall.type, username },
@@ -2280,11 +2332,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 </button>
               )}
 
-{/*
-              <button className="btn-icon" onClick={() => setShowQRModal(true)} title="Show Room QR Code">
-                <QrCodeIcon size={18} />
-              </button>
-*/}
               <button className="btn-icon" onClick={() => startCall('audio')} title="Audio Call">
                 <PhoneIcon size={18} />
               </button>
@@ -3345,6 +3392,43 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </button>
             </div>
 
+            {/* Maximum Encryption — opt-in per-frame media E2EE */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(139, 92, 246, 0.06)', borderRadius: 12, border: '1px solid rgba(139, 92, 246, 0.2)' }}>
+              <div style={{ paddingRight: 12 }}>
+                <div style={{ fontSize: 13, fontWeight: 600, color: '#f1f5f9' }}>Maximum Encryption</div>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                  Adds a per-frame end-to-end layer over your calls. Both people in the call must turn this on.
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setMediaE2EEEnabled(prev => {
+                    const next = !prev;
+                    addToast(
+                      next
+                        ? 'Maximum encryption on — the other participant must enable it too'
+                        : 'Maximum encryption off (calls stay DTLS-SRTP encrypted)',
+                      'info'
+                    );
+                    return next;
+                  });
+                }}
+                style={{
+                  padding: '4px 14px',
+                  borderRadius: 9999,
+                  background: mediaE2EEEnabled ? '#8b5cf6' : 'rgba(255,255,255,0.1)',
+                  color: '#fff',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  border: 'none',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {mediaE2EEEnabled ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
             {/* Video Call Quality Pre-call Selector */}
             <div style={{ padding: '12px 14px', background: 'rgba(255,255,255,0.03)', borderRadius: 12, border: '1px solid rgba(255,255,255,0.06)' }}>
               <div style={{ marginBottom: 10 }}>
@@ -3397,24 +3481,23 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#38bdf8' }}>50-Year Post-Quantum Defense</div>
                 <div style={{ fontSize: 11, color: '#94a3b8' }}>NIST FIPS 203 ML-KEM-768 Lattice</div>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  addToast('Extra 100 Layers activated! Full security enabled.', 'success');
-                }}
+              <span
                 style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
                   padding: '5px 12px',
                   borderRadius: 9999,
-                  background: 'rgba(56, 189, 248, 0.15)',
-                  border: '1px solid rgba(56, 189, 248, 0.4)',
+                  background: 'rgba(56, 189, 248, 0.12)',
+                  border: '1px solid rgba(56, 189, 248, 0.35)',
                   color: '#38bdf8',
                   fontSize: 11.5,
                   fontWeight: 700,
-                  cursor: 'pointer',
                 }}
               >
-                Extra 100 Layers
-              </button>
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 6px #38bdf8' }} />
+                Active
+              </span>
             </div>
 
             <button
