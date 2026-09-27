@@ -133,9 +133,12 @@ export default function VideoCallWidget({ roomId }) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+            <a href="#get-started" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Get Started</a>
             <a href="#embed" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Embed</a>
             <a href="#api" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>REST API</a>
             <a href="#auth" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Auth &amp; Keys</a>
+            <a href="#schemas" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Responses</a>
+            <a href="#errors" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Errors</a>
             <a href="#live-tester" style={{ color: '#a5b4fc', textDecoration: 'none', fontSize: '14px', fontWeight: 600 }}>⚡ Live Tester</a>
             <Link href="/console" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Console</Link>
             <Link href="/status" style={{ color: '#94a3b8', textDecoration: 'none', fontSize: '14px', fontWeight: 500 }}>Status</Link>
@@ -206,6 +209,48 @@ export default function VideoCallWidget({ roomId }) {
             </p>
           </div>
         </div>
+
+        {/* Section 0: Getting Started / Sign-up flow */}
+        <section id="get-started" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(139, 92, 246, 0.28)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Start here</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>Getting Started (Paid — No Free Tier)</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 24px', lineHeight: 1.6 }}>
+            MUVLK developer access is <strong style={{ color: '#e2e8f0' }}>paid only</strong> — there is no free signup.
+            You sign in <em>and</em> pay with <strong style={{ color: '#e2e8f0' }}>Whop</strong> (Whop is both your login and your payment).
+            Your account activates the moment payment clears, and your API key is tied to that subscription.
+          </p>
+
+          <div style={{ display: 'grid', gap: '12px', marginBottom: '24px' }}>
+            {[
+              { n: '1', t: 'Open the developer portal', d: <>Go to <Link href="/developer" style={{ color: '#a5b4fc' }}>/developer</Link>. It explains the paid-only model and lists the plans.</> },
+              { n: '2', t: 'Pick a plan & billing cycle', d: <>Choose <strong>Developer</strong> ($19/mo or $190/yr) or <strong>Business</strong> ($99/mo or $990/yr). Toggle <strong>Monthly / Yearly</strong> — yearly gives you 2 months free.</> },
+              { n: '3', t: 'Pay with Whop', d: <>Enter the email you use on Whop, then click <strong>Get access</strong>. You are sent to Whop&apos;s hosted checkout. Card & other methods are handled by Whop.</> },
+              { n: '4', t: 'Sign in with Whop', d: <>Back on MUVLK, click <strong>Sign in with Whop</strong>. We verify your active membership and drop a signed, http-only session cookie — no password is ever stored.</> },
+              { n: '5', t: 'Open the Console', d: <>You land in the <Link href="/console" style={{ color: '#a5b4fc' }}>/console</Link>. Your email is verified via Whop and locked to your subscription.</> },
+              { n: '6', t: 'Generate an API key', d: <>In <strong>Console → API Keys</strong>, create a key. It is shown <strong>exactly once</strong> (only a SHA-256 hash is stored). Use it in the REST API below.</> },
+            ].map((s) => (
+              <div key={s.n} style={{ display: 'flex', gap: '14px', background: '#0a0a12', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '16px 18px' }}>
+                <div style={{ flexShrink: 0, width: '28px', height: '28px', borderRadius: '8px', background: 'rgba(139,92,246,0.2)', color: '#c4b5fd', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '13px' }}>{s.n}</div>
+                <div>
+                  <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#f1f5f9', marginBottom: '3px' }}>{s.t}</div>
+                  <div style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.55 }}>{s.d}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+            <Link href="/developer" style={{ background: 'linear-gradient(135deg, #7c3aed 0%, #6366f1 100%)', color: '#fff', textDecoration: 'none', padding: '11px 22px', borderRadius: '10px', fontSize: '14px', fontWeight: 700, boxShadow: '0 4px 18px rgba(124,58,237,0.4)' }}>Get access — go to /developer ➔</Link>
+            <Link href="/console" style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.14)', color: '#cbd5e1', textDecoration: 'none', padding: '11px 22px', borderRadius: '10px', fontSize: '14px', fontWeight: 700 }}>Already paid? Open Console</Link>
+          </div>
+
+          <p style={{ fontSize: '12.5px', color: '#64748b', margin: '18px 0 0', lineHeight: 1.6 }}>
+            <strong style={{ color: '#94a3b8' }}>Note:</strong> the room API below does not hard-reject keyless calls — an unauthenticated request runs at the
+            self-hosted <strong>Community</strong> tier. Sending a valid key from a paid plan upgrades that request to your plan tier and quota.
+          </p>
+        </section>
 
         {/* Section 1: Embed Mode */}
         <section id="embed" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
@@ -306,8 +351,9 @@ export default function VideoCallWidget({ roomId }) {
           </div>
           <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>API Keys &amp; Authentication</h2>
           <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
-            Creating a room works without a key (Community tier). To unlock a higher plan tier on your requests, send an API key.
-            Generate and revoke keys in the <Link href="/console" style={{ color: '#a5b4fc' }}>Developer Console</Link>, or call the keys API directly.
+            API keys are issued from a <strong style={{ color: '#e2e8f0' }}>paid plan</strong> — subscribe with Whop first (see <a href="#get-started" style={{ color: '#a5b4fc' }}>Getting Started</a>), then
+            generate and revoke keys in the <Link href="/console" style={{ color: '#a5b4fc' }}>Developer Console</Link> or via the keys API below.
+            A valid key upgrades your request to your plan tier and quota; a request with no key stays on the self-hosted Community tier rather than being rejected.
             Keys look like <code style={{ color: '#a5b4fc', background: 'rgba(99,102,241,0.15)', padding: '2px 6px', borderRadius: '4px' }}>muvlk_sk_…</code> and are shown <strong>exactly once</strong> — only a SHA-256 hash is ever stored, never the raw key.
           </p>
 
@@ -361,25 +407,34 @@ curl -X POST ${baseUrl}/api/v1/rooms \\
           </div>
           <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>Plans, Quotas &amp; Payments</h2>
           <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
-            Plans set your API-key quota. Upgrade from the <Link href="/console" style={{ color: '#34d399' }}>Console → Plans &amp; Billing</Link> tab.
-            Paid plans are billed in USDT through <strong>Binance Pay</strong>; you scan a QR code and the subscription activates only after the payment is verified — orders are never marked paid optimistically.
+            Your plan sets your API-key quota. Signup is <strong style={{ color: '#e2e8f0' }}>paid only</strong> — pick a plan from
+            <Link href="/developer" style={{ color: '#34d399' }}> /developer</Link> or the <Link href="/console" style={{ color: '#34d399' }}>Console → Plans &amp; Billing</Link> tab.
+            Paid plans are billed through <strong>Whop</strong> (Binance Pay in USDT is kept as a fallback provider). Your subscription
+            activates only after the payment provider verifies the charge — orders are never marked paid optimistically.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px', marginBottom: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px', marginBottom: '18px' }}>
             {[
-              { name: 'Community', price: '$0', quota: '1 API key', tone: '#94a3b8' },
-              { name: 'Developer', price: '$19 / mo', quota: '5 API keys', tone: '#a5b4fc' },
-              { name: 'Business', price: '$99 / mo', quota: '50 API keys', tone: '#34d399' },
+              { name: 'Developer', monthly: '$19 / mo', yearly: '$190 / yr', quota: '5 API keys', tone: '#a5b4fc', badge: 'Minimum paid plan' },
+              { name: 'Business', monthly: '$99 / mo', yearly: '$990 / yr', quota: '50 API keys', tone: '#34d399', badge: 'Best for teams' },
             ].map((p) => (
-              <div key={p.name} style={{ background: '#0a0a12', border: `1px solid ${p.tone}33`, borderRadius: '12px', padding: '18px' }}>
-                <div style={{ fontSize: '13px', fontWeight: 700, color: p.tone }}>{p.name}</div>
-                <div style={{ fontSize: '22px', fontWeight: 800, color: '#f1f5f9', margin: '6px 0' }}>{p.price}</div>
+              <div key={p.name} style={{ background: '#0a0a12', border: `1px solid ${p.tone}44`, borderRadius: '12px', padding: '18px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ fontSize: '13px', fontWeight: 700, color: p.tone }}>{p.name}</div>
+                  <div style={{ fontSize: '10px', fontWeight: 700, color: p.tone, background: `${p.tone}1a`, padding: '2px 7px', borderRadius: '9999px' }}>{p.badge}</div>
+                </div>
+                <div style={{ fontSize: '22px', fontWeight: 800, color: '#f1f5f9', margin: '8px 0 2px' }}>{p.monthly}</div>
+                <div style={{ fontSize: '12.5px', color: '#64748b', marginBottom: '8px' }}>or {p.yearly} · 2 months free</div>
                 <div style={{ fontSize: '12.5px', color: '#94a3b8' }}>{p.quota}</div>
               </div>
             ))}
           </div>
+          <p style={{ fontSize: '12.5px', color: '#64748b', margin: '0 0 6px', lineHeight: 1.6 }}>
+            <strong style={{ color: '#94a3b8' }}>Community</strong> is not a purchasable tier — it is the default, unauthenticated self-hosted level
+            (1 key, keyless room creation). It never appears as a signup option.
+          </p>
           <p style={{ fontSize: '12.5px', color: '#64748b', margin: 0, lineHeight: 1.6 }}>
-            Billing endpoints: <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/plans</code>, <code style={{ color: '#a5b4fc' }}>POST /api/v1/billing/checkout</code>, <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/order?id=</code>.
-            Until Binance Pay credentials are configured on the server, checkout for paid plans honestly returns <code style={{ color: '#fca5a5' }}>503</code> rather than faking a success.
+            Billing endpoints: <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/plans</code>, <code style={{ color: '#a5b4fc' }}>POST /api/v1/billing/checkout</code> (body <code style={{ color: '#a5b4fc' }}>{'{ planId, email, interval }'}</code> where <code style={{ color: '#a5b4fc' }}>interval</code> is <code style={{ color: '#a5b4fc' }}>&quot;month&quot;</code> or <code style={{ color: '#a5b4fc' }}>&quot;year&quot;</code>), <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/order?id=</code>.
+            Until a payment provider&apos;s credentials are configured on the server, checkout for paid plans honestly returns <code style={{ color: '#fca5a5' }}>503</code> rather than faking success.
           </p>
         </section>
 
@@ -543,6 +598,256 @@ curl -X DELETE "${baseUrl}/api/v1/rooms?roomId=ABC123" \\
             <li><strong style={{ color: '#f1f5f9' }}>Relay-Only</strong> — forces all media through your TURN relay so the other party never sees your IP. <em>Fail-closed:</em> if TURN is unavailable the connection is refused rather than downgraded.</li>
             <li><strong style={{ color: '#f1f5f9' }}>LAN-Only</strong> — same-network only; no STUN/TURN relays are used (signaling still brokers the initial handshake).</li>
           </ul>
+        </section>
+
+        {/* Section 7: Response Schemas */}
+        <section id="schemas" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#22d3ee', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Reference</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>API Response Schemas</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 24px', lineHeight: 1.6 }}>
+            Exactly what each endpoint returns. All responses are JSON. Timestamps are ISO-8601 strings; prices are in USDT.
+          </p>
+
+          <div style={{ display: 'grid', gap: '20px' }}>
+
+            {/* POST /api/v1/rooms */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#10b981', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>POST</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/rooms</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 201 Created</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.6, fontFamily: 'var(--font-sans)' }}>
+                Body (all optional): <code style={{ color: '#a5b4fc' }}>title</code>, <code style={{ color: '#a5b4fc' }}>password</code>, <code style={{ color: '#a5b4fc' }}>expiresInMinutes</code> (default 120), <code style={{ color: '#a5b4fc' }}>customCode</code> (6 alphanumeric), <code style={{ color: '#a5b4fc' }}>maxParticipants</code> (default 12, clamped 2–50).
+              </p>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "success": true,
+  "roomId": "ABC234",
+  "hostUrl": "${baseUrl}/chat/ABC234?host=true",
+  "roomUrl": "${baseUrl}/chat/ABC234",
+  "embedUrl": "${baseUrl}/chat/ABC234?embed=true",
+  "qrCode": "data:image/png;base64,iVBORw0KGgo…",
+  "title": "Doctor Patient Consultation #104",
+  "authenticated": false,
+  "tier": "Community (unauthenticated · self-hosted)",
+  "manageToken": "e3f1…  (SECRET — required to DELETE this room)",
+  "hasPassword": true,
+  "createdAt": "2026-09-27T10:00:00.000Z",
+  "expiresAt": "2026-09-27T11:00:00.000Z",
+  "expiresInMinutes": 60,
+  "iframeSnippet": "<iframe src=\\"…?embed=true\\" …></iframe>"
+}`}</code></pre>
+              </div>
+              <p style={{ fontSize: '12px', color: '#64748b', margin: '8px 0 0', lineHeight: 1.6 }}>
+                With a valid key, <code style={{ color: '#a5b4fc' }}>authenticated</code> is <code style={{ color: '#a5b4fc' }}>true</code> and <code style={{ color: '#a5b4fc' }}>tier</code> becomes e.g. <code style={{ color: '#a5b4fc' }}>&quot;Developer (verified)&quot;</code>.
+              </p>
+            </div>
+
+            {/* GET /api/v1/rooms */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#34d399', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>GET</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/rooms?roomId=ABC234</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 200 OK</span>
+              </div>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "exists": true,
+  "roomId": "ABC234",
+  "active": true,
+  "isExpired": false,
+  "participantCount": 2,
+  "peers": [
+    { "peerId": "sv_ABC234_x9", "username": "Host", "isHost": true,  "lastSeen": "2026-09-27T10:04:00.000Z" },
+    { "peerId": "sv_ABC234_k2", "username": "Guest","isHost": false, "lastSeen": "2026-09-27T10:04:02.000Z" }
+  ],
+  "metadata": {
+    "title": "Doctor Patient Consultation #104",
+    "hasPassword": true,
+    "createdAt": "2026-09-27T10:00:00.000Z",
+    "expiresAt": "2026-09-27T11:00:00.000Z",
+    "maxParticipants": 12
+  }
+}`}</code></pre>
+              </div>
+              <p style={{ fontSize: '12px', color: '#64748b', margin: '8px 0 0', lineHeight: 1.6 }}>
+                The password is never returned — only the <code style={{ color: '#a5b4fc' }}>hasPassword</code> boolean. Unknown/expired room → <code style={{ color: '#fca5a5' }}>404</code> <code style={{ color: '#a5f3fc' }}>{'{ "exists": false, "error": "Room not found or expired" }'}</code>.
+              </p>
+            </div>
+
+            {/* DELETE /api/v1/rooms */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#fb7185', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>DELETE</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/rooms?roomId=ABC234</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 200 OK</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.6, fontFamily: 'var(--font-sans)' }}>
+                Requires the <code style={{ color: '#a5b4fc' }}>manageToken</code> from the create response, as an <code style={{ color: '#a5b4fc' }}>x-manage-token</code> header or <code style={{ color: '#a5b4fc' }}>?manageToken=</code> query param. Wrong/missing token → <code style={{ color: '#fca5a5' }}>403</code>.
+              </p>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{ "success": true, "message": "Room ABC234 has been deleted." }`}</code></pre>
+              </div>
+            </div>
+
+            {/* POST /api/v1/keys */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#38bdf8', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>POST</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/keys</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 201 Created</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.6, fontFamily: 'var(--font-sans)' }}>
+                Body <code style={{ color: '#a5b4fc' }}>{'{ name, email }'}</code>. The raw <code style={{ color: '#a5b4fc' }}>apiKey</code> is returned <strong>once</strong>. Quota exceeded → <code style={{ color: '#fca5a5' }}>403</code>.
+              </p>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "success": true,
+  "apiKey": "muvlk_sk_9f8a7b…",         // shown ONCE — store it now
+  "key": {
+    "id": "b1e2…-uuid",
+    "name": "My Backend",
+    "email": "you@example.com",
+    "plan": "developer",
+    "active": true,
+    "createdAt": "2026-09-27T10:00:00.000Z",
+    "lastUsedAt": null,
+    "masked": "muvlk_sk_9f8a7b4••••••••"
+  }
+}`}</code></pre>
+              </div>
+            </div>
+
+            {/* GET /api/v1/keys */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#34d399', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>GET</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/keys?email=you@example.com</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 200 OK</span>
+              </div>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "keys": [
+    { "id": "b1e2…-uuid", "name": "My Backend", "email": "you@example.com",
+      "plan": "developer", "active": true, "createdAt": "2026-09-27T10:00:00.000Z",
+      "lastUsedAt": "2026-09-27T10:05:00.000Z", "masked": "muvlk_sk_9f8a7b4••••••••" }
+  ],
+  "plan": "developer",
+  "quota": 5,
+  "used": 1
+}`}</code></pre>
+              </div>
+              <p style={{ fontSize: '12px', color: '#64748b', margin: '8px 0 0', lineHeight: 1.6 }}>
+                Secrets are never returned — only a masked preview. <code style={{ color: '#a5b4fc' }}>DELETE /api/v1/keys?id=&amp;email=</code> revokes a key → <code style={{ color: '#a5f3fc' }}>{'{ "success": true }'}</code> (404 if the id is unknown).
+              </p>
+            </div>
+
+            {/* POST /api/v1/billing/checkout */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#38bdf8', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>POST</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/billing/checkout</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 200 OK</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.6, fontFamily: 'var(--font-sans)' }}>
+                Body <code style={{ color: '#a5b4fc' }}>{'{ planId, email, interval }'}</code>. Redirect the user to <code style={{ color: '#a5b4fc' }}>checkoutUrl</code>. Free/hidden plan → <code style={{ color: '#fca5a5' }}>400</code>; provider not configured → <code style={{ color: '#fca5a5' }}>503</code>.
+              </p>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "orderId": "MV1a2b3c…",
+  "status": "PENDING",
+  "planId": "developer",
+  "interval": "month",
+  "amount": 19,
+  "currency": "USDT",
+  "provider": "whop",
+  "checkoutUrl": "https://whop.com/checkout/…"
+}`}</code></pre>
+              </div>
+            </div>
+
+            {/* GET /api/v1/billing/order */}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px', fontFamily: 'var(--font-mono)', fontSize: '13.5px' }}>
+                <span style={{ background: '#34d399', color: '#000', fontWeight: 800, padding: '2px 8px', borderRadius: '6px', fontSize: '12px' }}>GET</span>
+                <span style={{ color: '#f1f5f9' }}>/api/v1/billing/order?id=MV1a2b3c</span>
+                <span style={{ color: '#34d399', fontSize: '12px' }}>→ 200 OK</span>
+              </div>
+              <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '0 0 10px', lineHeight: 1.6, fontFamily: 'var(--font-sans)' }}>
+                Live status. If still <code style={{ color: '#a5b4fc' }}>PENDING</code>, MUVLK re-queries the provider. <code style={{ color: '#a5b4fc' }}>status</code> is one of <code style={{ color: '#a5b4fc' }}>PENDING · PAID · CANCELED · EXPIRED · REFUNDED · ERROR</code>.
+              </p>
+              <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+                <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`{
+  "orderId": "MV1a2b3c…",
+  "planId": "developer",
+  "amount": 19,
+  "currency": "USDT",
+  "status": "PAID",
+  "provider": "whop",
+  "createdAt": "2026-09-27T10:00:00.000Z",
+  "paidAt": "2026-09-27T10:01:30.000Z"
+}`}</code></pre>
+              </div>
+              <p style={{ fontSize: '12px', color: '#64748b', margin: '8px 0 0', lineHeight: 1.6 }}>
+                <code style={{ color: '#a5b4fc' }}>GET /api/v1/billing/plans</code> returns <code style={{ color: '#a5f3fc' }}>{'{ plans[], providers[], paymentsConfigured, subscription }'}</code> — the plan catalogue (hidden plans excluded) plus which providers are configured.
+              </p>
+            </div>
+
+          </div>
+        </section>
+
+        {/* Section 8: Errors & Rate Limits */}
+        <section id="errors" style={{ background: 'rgba(14, 14, 24, 0.7)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '20px', padding: '32px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '12px' }}>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#fca5a5', textTransform: 'uppercase', letterSpacing: '0.8px' }}>Reference</span>
+          </div>
+          <h2 style={{ fontSize: '26px', fontWeight: 800, margin: '0 0 12px' }}>Error Codes &amp; Rate Limits</h2>
+          <p style={{ color: '#94a3b8', fontSize: '14.5px', margin: '0 0 20px', lineHeight: 1.6 }}>
+            Errors return the matching HTTP status with a JSON body <code style={{ color: '#a5f3fc' }}>{'{ "error": "…" }'}</code> (some also include a <code style={{ color: '#a5b4fc' }}>hint</code>). Handle these codes:
+          </p>
+
+          <div style={{ display: 'grid', gap: '10px', marginBottom: '28px' }}>
+            {[
+              { c: '400', color: '#fbbf24', t: 'Bad Request', d: 'Missing/invalid field — e.g. no roomId, invalid email, customCode not 6 alphanumeric chars, or a free/hidden plan at checkout.' },
+              { c: '403', color: '#fb7185', t: 'Forbidden', d: 'Wrong or missing manageToken on DELETE room, or API-key quota reached when issuing a key.' },
+              { c: '404', color: '#f472b6', t: 'Not Found', d: 'Room, order, or key id does not exist (or the room expired).' },
+              { c: '429', color: '#f59e0b', t: 'Too Many Requests', d: 'Rate limit hit. Body: "Rate limit exceeded — slow down and retry shortly." Respect the Retry-After header.' },
+              { c: '500', color: '#ef4444', t: 'Server Error', d: 'Unexpected failure (e.g. key issuance error). Safe to retry with backoff.' },
+              { c: '503', color: '#fca5a5', t: 'Service Unavailable', d: 'Payments not configured on this server yet — checkout returns this honestly instead of faking success.' },
+            ].map((e) => (
+              <div key={e.c} style={{ display: 'flex', gap: '14px', alignItems: 'flex-start', background: '#0a0a12', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px', padding: '13px 16px' }}>
+                <span style={{ flexShrink: 0, fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: '14px', color: e.color, minWidth: '38px' }}>{e.c}</span>
+                <div>
+                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#f1f5f9' }}>{e.t}</span>
+                  <span style={{ fontSize: '13px', color: '#94a3b8', lineHeight: 1.5 }}> — {e.d}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <h3 style={{ fontSize: '18px', fontWeight: 800, margin: '0 0 10px' }}>Rate Limits</h3>
+          <p style={{ color: '#94a3b8', fontSize: '14px', margin: '0 0 14px', lineHeight: 1.6 }}>
+            Limits are applied per client IP in a fixed 60-second window across the whole <code style={{ color: '#a5b4fc' }}>/api/</code> surface:
+          </p>
+          <ul style={{ color: '#cbd5e1', fontSize: '14px', lineHeight: 1.8, margin: '0 0 14px', paddingLeft: '20px' }}>
+            <li><strong style={{ color: '#f1f5f9' }}>120 requests / min</strong> — general reads (GET room status, list keys, plans, order status).</li>
+            <li><strong style={{ color: '#f1f5f9' }}>20 requests / min</strong> — sensitive writes (create room, issue key, checkout, webhook).</li>
+          </ul>
+          <p style={{ color: '#94a3b8', fontSize: '13px', margin: '0 0 14px', lineHeight: 1.6 }}>
+            A <code style={{ color: '#fca5a5' }}>429</code> response includes <code style={{ color: '#a5b4fc' }}>Retry-After</code>, <code style={{ color: '#a5b4fc' }}>X-RateLimit-Limit</code>, <code style={{ color: '#a5b4fc' }}>X-RateLimit-Remaining</code> and <code style={{ color: '#a5b4fc' }}>X-RateLimit-Reset</code> headers. This is a best-effort, per-edge-instance limiter — it blunts single-source bursts, not a distributed guarantee.
+          </p>
+
+          <div style={{ background: '#0a0a12', borderRadius: '12px', border: '1px solid rgba(255,255,255,0.08)', padding: '18px' }}>
+            <pre style={{ margin: 0, overflowX: 'auto', fontSize: '12.5px', color: '#a5f3fc', fontFamily: 'var(--font-mono)', lineHeight: 1.55 }}><code>{`HTTP/1.1 429 Too Many Requests
+Retry-After: 42
+X-RateLimit-Limit: 20
+X-RateLimit-Remaining: 0
+
+{ "error": "Rate limit exceeded — slow down and retry shortly." }`}</code></pre>
+          </div>
         </section>
 
       </div>
