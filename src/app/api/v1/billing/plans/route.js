@@ -9,7 +9,8 @@ export async function GET(request) {
   const email = searchParams.get('email');
   const providers = listProviders();
   return NextResponse.json({
-    plans: PLANS,
+    // Hidden plans (e.g. the legacy free tier) are never offered for signup.
+    plans: PLANS.filter((p) => !p.hidden),
     providers,
     paymentsConfigured: providers.some((p) => p.configured),
     subscription: email ? getSubscription(email) : null,

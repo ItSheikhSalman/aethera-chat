@@ -15,13 +15,14 @@ export function newOrderId() {
   return `MV${crypto.randomBytes(12).toString('hex')}`.slice(0, 32);
 }
 
-export async function createOrder({ orderId, planId, email, amount, currency, provider }) {
+export async function createOrder({ orderId, planId, email, amount, currency, provider, interval }) {
   const record = {
     orderId,
     planId,
     email: String(email).toLowerCase(),
     amount,
     currency: currency || 'USDT',
+    interval: interval === 'year' ? 'year' : 'month',
     provider,
     status: 'PENDING',
     prepayId: null,
@@ -86,7 +87,43 @@ export async function setOrderStatus(orderId, status) {
   });
 }
 
+/**
+ * Activate (or refresh) a subscription directly by email. Used by providers
+ * whose webhook correlates the buyer by email rather than by our order id
+ * (e.g. Whop). Idempotent — re-activating an already-active plan is a no-op
+ * beyond refreshing the timestamp.
+ */
+export async function markPaidByEmail(email, planId) {
+  const plan = getPlan(planId);
+  if (!plan) return null;
+  const mail = String(email).toLowerCase();
+  return updateStore(STORE, FALLBACK, (data) => {
+    data.subscriptions[mail] = {
+      planId,
+      status: 'active',
+      startedAt: new Date().toISOString(),
+      apiKeyQuota: plan.apiKeyQuota,
+    };
+    return data.subscriptions[mail];
+  });
+}
+
+/** Mark a subscription inactive by email (membership went invalid / refunded). */
+export async function deactivateByEmail(email) {
+  const mail = String(email).toLowerCase();
+  return updateStore(STORE, FALLBACK, (data) => {
+    if (data.subscriptions[mail]) data.subscriptions[mail].status = 'inactive';
+    return data.subscriptions[mail] || null;
+  });
+}
+
 export function getSubscription(email) {
   const data = readStore(STORE, FALLBACK);
   return data.subscriptions[String(email).toLowerCase()] || null;
+}
+
+/** Is there an ACTIVE paid subscription for this email? (paywall gate) */
+export function hasActiveSubscription(email) {
+  const sub = getSubscription(email);
+  return Boolean(sub && sub.status === 'active');
 }

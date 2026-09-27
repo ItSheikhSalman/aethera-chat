@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getPlan } from '@/lib/payments/plans';
+import { getPlan, getPlanPrice } from '@/lib/payments/plans';
 import { getProvider, DEFAULT_PROVIDER } from '@/lib/payments';
 import { newOrderId, createOrder, attachCheckout, markPaid } from '@/lib/server/billing';
 
@@ -9,10 +9,11 @@ function baseUrl(request) {
   return host ? `${proto}://${host}` : 'https://muvlk.vercel.app';
 }
 
-// POST /api/v1/billing/checkout  { planId, email }
+// POST /api/v1/billing/checkout  { planId, email, interval }
 export async function POST(request) {
   try {
-    const { planId, email } = await request.json();
+    const { planId, email, interval: rawInterval } = await request.json();
+    const interval = rawInterval === 'year' ? 'year' : 'month';
 
     if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       return NextResponse.json({ error: 'A valid email is required' }, { status: 400 });
@@ -22,33 +23,37 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Unknown plan' }, { status: 400 });
     }
 
-    // Free plan: activate immediately, no payment.
-    if (plan.priceUsdt <= 0) {
-      const orderId = newOrderId();
-      await createOrder({ orderId, planId, email, amount: 0, currency: 'USDT', provider: 'none' });
-      await markPaid(orderId, 'PAID');
-      return NextResponse.json({ free: true, orderId, status: 'PAID', planId });
+    // Developer access is paid-only: there is no free/zero-price signup path.
+    // A plan that is hidden or free cannot be checked out.
+    const price = getPlanPrice(plan, interval);
+    if (plan.hidden || price <= 0) {
+      return NextResponse.json(
+        { error: 'This plan is not available for purchase. Choose a paid developer plan.' },
+        { status: 400 }
+      );
     }
 
     const provider = getProvider(DEFAULT_PROVIDER);
     if (!provider || !provider.isConfigured()) {
       return NextResponse.json({
         error: 'Payments are not configured on this server yet.',
-        hint: 'Set BINANCE_PAY_API_KEY and BINANCE_PAY_SECRET_KEY, then checkout will work automatically.',
+        hint: `Set the ${provider ? provider.providerName : 'payment provider'} environment variables, then checkout will work automatically.`,
+        provider: provider ? provider.providerId : null,
         configured: false,
       }, { status: 503 });
     }
 
     const orderId = newOrderId();
-    await createOrder({ orderId, planId, email, amount: plan.priceUsdt, currency: 'USDT', provider: provider.providerId });
+    await createOrder({ orderId, planId, email, amount: price, currency: 'USDT', provider: provider.providerId, interval });
 
     const origin = baseUrl(request);
     const data = await provider.createOrder({
       merchantTradeNo: orderId,
-      amount: plan.priceUsdt,
+      amount: price,
       currency: 'USDT',
-      goodsName: `MUVLK ${plan.name} (${plan.interval})`,
+      goodsName: `MUVLK ${plan.name} (${interval === 'year' ? 'yearly' : 'monthly'})`,
       referenceGoodsId: plan.id,
+      interval,
       returnUrl: `${origin}/console?checkout=success&order=${orderId}`,
       cancelUrl: `${origin}/console?checkout=cancelled&order=${orderId}`,
     });
@@ -60,7 +65,8 @@ export async function POST(request) {
       orderId,
       status: 'PENDING',
       planId,
-      amount: plan.priceUsdt,
+      interval,
+      amount: price,
       currency: 'USDT',
       provider: provider.providerId,
       checkoutUrl,

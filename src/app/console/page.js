@@ -23,9 +23,16 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export default function DeveloperConsolePage() {
   const [activeTab, setActiveTab] = useState('overview'); // overview | apikeys | embed | billing
 
-  // Account email — this self-hosted console has no login; keys, billing and
-  // subscription are all scoped to whatever email you enter here. Persisted
-  // locally so you don't retype it.
+  // Whop-verified session. When auth is CONFIGURED on this host, the console is
+  // gated: unauthenticated visitors are bounced to /developer to sign in + pay.
+  // When auth is NOT configured (pure self-hosted), we fall back to the manual
+  // email entry below so the console still works locally.
+  const [session, setSession] = useState(null);
+  const [gateChecked, setGateChecked] = useState(false);
+
+  // Account email — when signed in with Whop this is the verified session email;
+  // otherwise (self-hosted, no auth) keys/billing are scoped to whatever email
+  // you enter here. Persisted locally so you don't retype it.
   const [email, setEmail] = useState('');
   const [emailDraft, setEmailDraft] = useState('');
 
@@ -49,6 +56,7 @@ export default function DeveloperConsolePage() {
   const [paymentsConfigured, setPaymentsConfigured] = useState(false);
   const [billingBusy, setBillingBusy] = useState(false);
   const [billingNotice, setBillingNotice] = useState(null);
+  const [billingInterval, setBillingInterval] = useState('month'); // 'month' | 'year'
   const [checkout, setCheckout] = useState(null); // { orderId, status, checkoutUrl, qrContent, qrcodeLink }
 
   // Iframe embed studio (fully client-side, generates real drop-in snippets)
@@ -130,6 +138,34 @@ export default function DeveloperConsolePage() {
     }
     return false;
   }, [email, loadBilling, loadKeys]);
+
+  // ---- Session gate ---------------------------------------------------------
+  // On mount, ask the server who we are. If Whop auth is configured but we are
+  // not signed in, the console is off-limits → send them to /developer to sign
+  // in and pay. If we ARE signed in, adopt the verified email automatically.
+  const loadSessionGate = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/session', { cache: 'no-store' });
+      const data = await res.json();
+      setSession(data);
+      if (data.authConfigured && !data.authed) {
+        window.location.href = '/developer';
+        return;
+      }
+      if (data.authed && data.email) {
+        const mail = String(data.email).toLowerCase();
+        setEmail(mail);
+        setEmailDraft(mail);
+        try { localStorage.setItem('muvlk_console_email', mail); } catch { /* ignore */ }
+      }
+    } catch {
+      /* offline — fall back to manual email entry */
+    } finally {
+      setGateChecked(true);
+    }
+  }, []);
+
+  useEffect(() => { loadSessionGate(); }, [loadSessionGate]);
 
   // Mount: restore email, origin, handle checkout return params, load telemetry.
   useEffect(() => {
@@ -231,7 +267,7 @@ export default function DeveloperConsolePage() {
       const res = await fetch('/api/v1/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ planId, email }),
+        body: JSON.stringify({ planId, email, interval: billingInterval }),
       });
       const data = await res.json();
       if (res.status === 503) {
@@ -306,6 +342,20 @@ export default function DeveloperConsolePage() {
   const telemetry = status?.telemetry;
   const server = status?.server;
 
+  const authed = Boolean(session?.authed);
+  const authConfigured = Boolean(session?.authConfigured);
+  const redirecting = authConfigured && !authed;
+
+  // While the gate is still checking, or we're bouncing an unauthenticated
+  // visitor to /developer, don't flash the console contents.
+  if (!gateChecked || redirecting) {
+    return (
+      <div style={{ minHeight: '100vh', background: '#090d16', color: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>
+        {redirecting ? 'Redirecting to sign in…' : 'Loading console…'}
+      </div>
+    );
+  }
+
   return (
     <div className="app-container" style={{ display: 'block', minHeight: '100vh', overflowY: 'auto', background: '#090d16' }}>
       {/* Header */}
@@ -334,6 +384,11 @@ export default function DeveloperConsolePage() {
           <Link href="/docs" style={{ fontSize: '13px', color: '#cbd5e1', textDecoration: 'none', padding: '6px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 600 }}>
             API Docs ↗
           </Link>
+          {authed && (
+            <a href="/api/auth/logout" style={{ fontSize: '13px', color: '#cbd5e1', textDecoration: 'none', padding: '6px 12px', borderRadius: '8px', background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', fontWeight: 600 }}>
+              Log out
+            </a>
+          )}
         </div>
       </header>
 
@@ -362,7 +417,13 @@ export default function DeveloperConsolePage() {
           {/* Account email widget */}
           <div style={{ marginTop: '24px', padding: '16px', background: 'rgba(139,92,246,0.1)', border: '1px solid rgba(139,92,246,0.25)', borderRadius: '12px' }}>
             <div style={{ fontSize: '11px', fontWeight: 800, color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '8px' }}>Account</div>
-            {email ? (
+            {authed ? (
+              <>
+                <div style={{ fontSize: '13px', color: '#e2e8f0', fontWeight: 600, wordBreak: 'break-all' }}>{email}</div>
+                <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>Plan: <strong style={{ color: '#34d399' }}>{session?.plan || subscription?.planId || keyQuota.plan}</strong></div>
+                <div style={{ fontSize: '11px', color: '#818cf8', fontWeight: 700, marginTop: '6px' }}>✓ Verified via {session?.provider === 'binance' ? 'Binance' : 'Whop'}</div>
+              </>
+            ) : email ? (
               <>
                 <div style={{ fontSize: '13px', color: '#e2e8f0', fontWeight: 600, wordBreak: 'break-all' }}>{email}</div>
                 <div style={{ fontSize: '12px', color: '#94a3b8', marginTop: '4px' }}>Plan: <strong style={{ color: '#34d399' }}>{subscription?.planId || keyQuota.plan}</strong></div>
@@ -632,6 +693,15 @@ export default function DeveloperConsolePage() {
                 <div style={{ ...cardStyle, marginBottom: '20px', color: '#34d399', fontSize: '13px' }}>{billingNotice}</div>
               )}
 
+              {/* Monthly / Yearly toggle */}
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '20px' }}>
+                <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', padding: '4px', borderRadius: '999px' }}>
+                  {[{ id: 'month', label: 'Monthly' }, { id: 'year', label: 'Yearly · 2 months free' }].map((opt) => (
+                    <button key={opt.id} onClick={() => setBillingInterval(opt.id)} style={{ padding: '7px 16px', borderRadius: '999px', border: 'none', cursor: 'pointer', fontSize: '12.5px', fontWeight: 700, background: billingInterval === opt.id ? 'rgba(139,92,246,0.35)' : 'transparent', color: billingInterval === opt.id ? '#fff' : '#94a3b8' }}>{opt.label}</button>
+                  ))}
+                </div>
+              </div>
+
               {/* Active checkout (Binance Pay) */}
               {checkout && (
                 <div style={{ ...cardStyle, marginBottom: '20px', borderColor: 'rgba(139,92,246,0.35)' }}>
@@ -660,6 +730,7 @@ export default function DeveloperConsolePage() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '16px' }}>
                 {plans.map((plan) => {
                   const current = (subscription?.planId || 'community') === plan.id;
+                  const price = plan.pricing?.[billingInterval]?.priceUsdt ?? plan.priceUsdt;
                   return (
                     <div key={plan.id} style={{ ...cardStyle, borderColor: current ? 'rgba(139,92,246,0.5)' : 'rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -667,8 +738,8 @@ export default function DeveloperConsolePage() {
                         {current && <span style={{ fontSize: '10.5px', fontWeight: 800, color: '#34d399', background: 'rgba(16,185,129,0.15)', padding: '2px 8px', borderRadius: '999px', textTransform: 'uppercase' }}>Current</span>}
                       </div>
                       <div style={{ fontSize: '26px', fontWeight: 800, color: '#a78bfa', marginTop: '8px' }}>
-                        {plan.priceUsdt === 0 ? 'Free' : `$${plan.priceUsdt}`}
-                        {plan.priceUsdt > 0 && <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 600 }}> USDT/{plan.interval}</span>}
+                        {price === 0 ? 'Free' : `$${price}`}
+                        {price > 0 && <span style={{ fontSize: '13px', color: '#94a3b8', fontWeight: 600 }}> USDT/{billingInterval === 'year' ? 'year' : 'month'}</span>}
                       </div>
                       <p style={{ fontSize: '12.5px', color: '#94a3b8', margin: '6px 0 14px 0' }}>{plan.tagline}</p>
                       <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 18px 0', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
@@ -680,15 +751,15 @@ export default function DeveloperConsolePage() {
                       </ul>
                       <button
                         onClick={() => startCheckout(plan.id)}
-                        disabled={current || billingBusy || (plan.priceUsdt > 0 && !paymentsConfigured)}
+                        disabled={current || billingBusy || (price > 0 && !paymentsConfigured)}
                         className={current ? '' : 'btn-primary'}
                         style={{ width: '100%', padding: '10px', borderRadius: '10px', fontSize: '13px', fontWeight: 700, cursor: current ? 'default' : 'pointer',
                           background: current ? 'rgba(255,255,255,0.06)' : undefined,
                           color: current ? '#94a3b8' : undefined,
                           border: current ? '1px solid rgba(255,255,255,0.1)' : undefined,
-                          opacity: (plan.priceUsdt > 0 && !paymentsConfigured && !current) ? 0.5 : 1 }}
+                          opacity: (price > 0 && !paymentsConfigured && !current) ? 0.5 : 1 }}
                       >
-                        {current ? 'Current plan' : plan.priceUsdt === 0 ? 'Activate free' : paymentsConfigured ? `Pay with Binance` : 'Payments not configured'}
+                        {current ? 'Current plan' : price === 0 ? 'Activate free' : paymentsConfigured ? `Pay with ${session?.provider === 'binance' ? 'Binance' : 'Whop'}` : 'Payments not configured'}
                       </button>
                     </div>
                   );

@@ -470,6 +470,17 @@ export class PeerManager {
         this.mediaConnections.set(peerId, call);
       }
       const stream = streams && streams[0] ? streams[0] : new MediaStream([track]);
+      // Diagnostics: confirms the REMOTE track actually reached us. If you see
+      // your own video but not the other user's and this never logs, the track
+      // never arrived (negotiation/ICE) rather than a render problem.
+      try {
+        console.log('[Call] remote track received', {
+          peerId,
+          kind: track?.kind,
+          trackReadyState: track?.readyState,
+          streamTracks: stream.getTracks().map((t) => `${t.kind}:${t.readyState}`),
+        });
+      } catch (e) { /* logging must never break media */ }
       if (call && typeof call._emitStream === 'function') {
         call._emitStream(stream);
       }
@@ -1602,6 +1613,12 @@ export class PeerManager {
 
     const handlers = new Map();
     const self = this;
+    // The remote track can arrive (pc.ontrack -> _emitStream) BEFORE ChatRoom
+    // attaches its call.on('stream') handler — e.g. the caller's offer/tracks
+    // reach us before the local UI wires up. Cache the last emitted stream so a
+    // late-registered 'stream' handler still receives it (the "I see myself but
+    // not the other user" bug when the fast local path wins the race).
+    let lastStream = null;
     const callObj = {
       peer: peerId,
       metadata: options.metadata || {},
@@ -1612,9 +1629,14 @@ export class PeerManager {
       on: (event, cb) => {
         if (!handlers.has(event)) handlers.set(event, []);
         handlers.get(event).push(cb);
+        // Replay a stream that already arrived before this handler existed.
+        if (event === 'stream' && lastStream) {
+          try { cb(lastStream); } catch (e) { console.error('[Call] stream replay error:', e); }
+        }
         return callObj;
       },
       _emitStream: (remoteStream) => {
+        lastStream = remoteStream;
         const streamCbs = handlers.get('stream') || [];
         for (const cb of streamCbs) {
           try { cb(remoteStream); } catch (e) { console.error('[Call] stream cb error:', e); }
