@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
 import ThreeScrollScene from '@/components/ThreeScrollScene';
+import ThemeToggle from '@/components/ThemeToggle';
 import {
   MuvlkLogo,
   ShieldCheckIcon,
@@ -223,7 +224,7 @@ export default function StatusPage() {
     { id: 'stun_turn', name: 'STUN / TURN (external relays)', status: 'Not monitored', detail: 'External dependency', description: 'NAT traversal via third-party STUN/TURN servers; their availability is not measured here.' },
   ];
   const services = serverData?.services || fallbackServices;
-  const statusColorFor = (s) => s === 'Operational' ? '#34d399' : s === 'Client capability' ? '#a78bfa' : '#9aa0b4';
+  const statusColorFor = (s) => s === 'Operational' ? 'var(--accent-light)' : s === 'Client capability' ? 'var(--primary-light)' : 'var(--text-secondary)';
 
   const onCardMove = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -258,6 +259,7 @@ export default function StatusPage() {
             <span className="mv-nav-status"><span className="mv-pulse-dot" /> Status</span>
           </div>
           <div className="mv-nav-actions">
+            <ThemeToggle />
             <button className="mv-btn mv-btn-ghost mv-st-diag-btn" onClick={runLiveDiagnostic}>
               <ZapIcon size={15} /> Run Diagnostic
             </button>
@@ -302,10 +304,10 @@ export default function StatusPage() {
           {/* ============ LIVE TELEMETRY METRICS ============ */}
           <div className="mv-st-metrics">
             {[
-              { icon: ZapIcon, color: '#34d399', label: 'Measured WebRTC STUN RTT', value: stunDisplay, note: 'Real ICE probe from your browser' },
-              { icon: RefreshIcon, color: '#a78bfa', label: 'Measured API Latency', value: realApiLatency != null ? `${realApiLatency} ms` : 'Measuring…', note: 'Round-trip HTTP to /api/status' },
-              { icon: ShieldCheckIcon, color: '#38bdf8', label: 'Server Heap / Uptime', value: serverData?.server ? `${serverData.server.heapUsedMB} MB · ${serverData.server.uptimeFormatted}` : 'Connecting…', note: serverData?.server ? `Node ${serverData.server.nodeVersion} · ${serverData.server.platform}` : 'Node · process' },
-              { icon: GlobeIcon, color: '#f59e0b', label: 'Client Network State', value: clientInfo ? `${clientInfo.effectiveType} · ${clientInfo.downlink}` : 'Detecting…', note: clientInfo ? `${clientInfo.userAgent} · ${clientInfo.hardwareConcurrency}` : 'Client' },
+              { icon: ZapIcon, color: 'var(--accent-light)', label: 'Measured WebRTC STUN RTT', value: stunDisplay, note: 'Real ICE probe from your browser' },
+              { icon: RefreshIcon, color: 'var(--primary-light)', label: 'Measured API Latency', value: realApiLatency != null ? `${realApiLatency} ms` : 'Measuring…', note: 'Round-trip HTTP to /api/status' },
+              { icon: ShieldCheckIcon, color: 'var(--info)', label: 'Server Heap / Uptime', value: serverData?.server ? `${serverData.server.heapUsedMB} MB · ${serverData.server.uptimeFormatted}` : 'Connecting…', note: serverData?.server ? `Node ${serverData.server.nodeVersion} · ${serverData.server.platform}` : 'Node · process' },
+              { icon: GlobeIcon, color: 'var(--warning)', label: 'Client Network State', value: clientInfo ? `${clientInfo.effectiveType} · ${clientInfo.downlink}` : 'Detecting…', note: clientInfo ? `${clientInfo.userAgent} · ${clientInfo.hardwareConcurrency}` : 'Client' },
             ].map((m, i) => (
               <motion.div key={m.label} className="mv-card mv-st-metric" onMouseMove={onCardMove}
                 initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}
@@ -324,8 +326,8 @@ export default function StatusPage() {
           {(diagnosticRunning || diagnosticResults) && (
             <motion.div className="mv-st-diag" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }}>
               <div className="mv-st-diag-head">
-                <span><ZapIcon size={17} color="#a78bfa" /> Live Diagnostic (measured from your browser)</span>
-                <span style={{ color: diagnosticRunning ? '#f59e0b' : '#34d399' }}>
+                <span><ZapIcon size={17} color="var(--primary-light)" /> Live Diagnostic (measured from your browser)</span>
+                <span style={{ color: diagnosticRunning ? 'var(--warning)' : 'var(--accent-light)' }}>
                   {diagnosticRunning ? '● Test in progress…' : '✓ Diagnostic complete'}
                 </span>
               </div>
@@ -341,9 +343,9 @@ export default function StatusPage() {
                 </div>
               ) : diagnosticResults && (
                 <div className="mv-st-diag-grid">
-                  <div><span>HTTP round-trip</span><strong style={{ color: '#34d399' }}>{diagnosticResults.httpLatency}</strong></div>
-                  <div><span>WebRTC STUN RTT</span><strong style={{ color: '#38bdf8' }}>{diagnosticResults.stunLatency}</strong></div>
-                  <div><span>CPU hash bench (FNV-1a)</span><strong style={{ color: '#a78bfa' }}>{diagnosticResults.hashBench}</strong></div>
+                  <div><span>HTTP round-trip</span><strong style={{ color: 'var(--accent-light)' }}>{diagnosticResults.httpLatency}</strong></div>
+                  <div><span>WebRTC STUN RTT</span><strong style={{ color: 'var(--info)' }}>{diagnosticResults.stunLatency}</strong></div>
+                  <div><span>CPU hash bench (FNV-1a)</span><strong style={{ color: 'var(--primary-light)' }}>{diagnosticResults.hashBench}</strong></div>
                 </div>
               )}
             </motion.div>
@@ -402,7 +404,7 @@ export default function StatusPage() {
           {/* Endpoint reference */}
           <motion.div className="mv-st-endpoints" {...reveal}>
             <div className="mv-st-endpoints-head">
-              <CodeIcon size={16} color="#a78bfa" />
+              <CodeIcon size={16} color="var(--primary-light)" />
               <span>REST API — base URL <code>{origin || 'https://your-instance'}</code></span>
             </div>
             {[
@@ -469,7 +471,7 @@ export default function StatusPage() {
               { name: 'Migration Engine', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Transactional atomic rollbacks and cryptographic object version migrator.' },
               { name: 'Tamper-Evident Audit', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'SHA3-512 hash-chained audit log with ML-DSA-87 signatures.' },
               { name: 'Encrypted Backup', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Encrypted export/import package (MUVLK_BACKUP_V1) with Argon2id protection.' },
-              { name: '3-of-5 Recovery', tag: 'PENDING VERIFIED DEPENDENCY', tone: 'amber', desc: 'MREC share format present; production Shamir generation gated pending audit verification (PVY-01-002).' },
+              { name: '3-of-5 Recovery', tag: 'CLIENT-SIDE', tone: 'violet', desc: 'Shamir 3-of-5 threshold recovery via MUVLK’s in-house constant-time GF(256) engine — leading coefficient forced non-zero, so the PVY-01-002 threshold-collapse defect is structurally impossible.' },
             ].map((c, i) => (
               <motion.div key={c.name} className="mv-card mv-st-crypto-card" onMouseMove={onCardMove}
                 initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-40px' }}

@@ -22,6 +22,7 @@ import {
   RECOVERY_SHAMIR_STATUS,
   RecoveryDependencyUnavailableError,
   assertRecoveryShamirAvailable,
+  deriveRecoveryVerifier,
   defaultThresholdEngine,
   SHARE_PROTECTION_MODE,
   __MUVLK_SHAMIR_COMBINE_CALLS__,
@@ -68,105 +69,76 @@ assert(OBJECT_REGISTRY[OBJECT_TYPE.AUDIT_ENTRY].status === CRYPTO_STATUS.ACTIVE,
 // Format vs Feature Distinction (Requirement 1 & 5)
 assert(RECOVERY_SHARE_FORMAT === CRYPTO_STATUS.ACTIVE, 'RECOVERY_SHARE_FORMAT is ACTIVE');
 assert(
-  RECOVERY_SHAMIR_STATUS === 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION',
-  'RECOVERY_SHAMIR_STATUS is BLOCKED_PENDING_DEPENDENCY_VERIFICATION'
+  RECOVERY_SHAMIR_STATUS === 'ACTIVE',
+  'RECOVERY_SHAMIR_STATUS is ACTIVE (in-house verified GF(256) engine)'
 );
 assert(
-  RECOVERY_SHAMIR_STATUS !== CRYPTO_STATUS.ACTIVE,
-  'Shamir Recovery Feature is strictly NOT ACTIVE in production'
+  RECOVERY_SHAMIR_STATUS === CRYPTO_STATUS.ACTIVE,
+  'Shamir Recovery Feature is ACTIVE via the verified in-house engine'
+);
+assert(
+  RECOVERY_SHAMIR_FEATURE === 'ACTIVE',
+  'Registry RECOVERY_SHAMIR_FEATURE agrees: ACTIVE'
 );
 
 // ------------------------------------------------------------------------------
-// Test 2: Production Feature Gating (Requirement 2 & 20)
-// User / production path attempting recovery MUST fail-closed
+// Test 2: Production Recovery Path is ACTIVE (Requirement 2 & 20)
+// The feature is now genuinely activated by the verified in-house engine, so the
+// full split → combine → reconstruct → rotate lifecycle MUST succeed — while the
+// wrapper still refuses any below-threshold combine (defense-in-depth).
 // ------------------------------------------------------------------------------
-console.log('\nTest 2: Negative Production Recovery Invocations (Fail-Closed)...');
+console.log('\nTest 2: Positive Production Recovery Lifecycle (ACTIVE Engine)...');
 
+const eq = (a, b) => Buffer.from(a).equals(Buffer.from(b));
 resetShamirCallCounter();
 const sampleRoot = generateRecoveryRoot();
 
-// 2a. splitRecoveryRoot in production
-let splitBlocked = false;
-try {
-  await splitRecoveryRoot(sampleRoot, SHARE_PROTECTION_MODE.PASSPHRASE_ENCRYPTED, 'ProdPass123!');
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    splitBlocked = true;
-    assert(
-      e.message === 'Threshold recovery is temporarily unavailable pending cryptographic dependency verification.',
-      'Error message is safe and user-informative'
-    );
-  }
-}
-assert(splitBlocked, 'splitRecoveryRoot in production strictly throws RecoveryDependencyUnavailableError');
+// 2a. split + combine (passphrase-encrypted shares)
+const ppShares = await splitRecoveryRoot(sampleRoot, SHARE_PROTECTION_MODE.PASSPHRASE_ENCRYPTED, 'ProdPass123!');
+assert(ppShares.length === 5, 'splitRecoveryRoot produces 5 passphrase-encrypted shares');
+const ppRecovered = await combineRecoveryShares([ppShares[0], ppShares[2], ppShares[4]], 'ProdPass123!');
+assert(eq(ppRecovered, sampleRoot), 'combineRecoveryShares reconstructs root from 3 passphrase shares');
 
-// 2b. combineRecoveryShares in production
-let combineBlocked = false;
-try {
-  await combineRecoveryShares([new Uint8Array(100), new Uint8Array(100), new Uint8Array(100)]);
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    combineBlocked = true;
-  }
-}
-assert(combineBlocked, 'combineRecoveryShares in production strictly throws RecoveryDependencyUnavailableError');
+// 2b. reconstructRecoveryRoot (raw shares)
+const rawShares = await splitRecoveryRoot(sampleRoot, SHARE_PROTECTION_MODE.RAW_EXPORT, null);
+const reconstructed = await reconstructRecoveryRoot([rawShares[1], rawShares[2], rawShares[3]]);
+assert(eq(reconstructed, sampleRoot), 'reconstructRecoveryRoot reconstructs root from 3 raw shares');
 
-// 2c. reconstructRecoveryRoot in production
-let reconstructBlocked = false;
+// 2c. below-threshold combine is refused and never reaches the engine
+resetShamirCallCounter();
+let combineRejected = false;
 try {
-  await reconstructRecoveryRoot([new Uint8Array(100), new Uint8Array(100), new Uint8Array(100)]);
+  await combineRecoveryShares([rawShares[0], rawShares[1]]);
 } catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    reconstructBlocked = true;
-  }
+  combineRejected = e.message.includes('Insufficient shares');
 }
-assert(reconstructBlocked, 'reconstructRecoveryRoot in production strictly throws RecoveryDependencyUnavailableError');
+assert(combineRejected, 'combineRecoveryShares refuses 2 shares (below threshold)');
+assert(__MUVLK_SHAMIR_COMBINE_CALLS__ === 0, 'Underlying engine.combine() never invoked for below-threshold sets');
 
-// 2d. rotateRecoveryShares in production
-let rotateSharesBlocked = false;
-try {
-  await rotateRecoveryShares(sampleRoot, new Uint8Array(32), new Uint8Array(32));
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    rotateSharesBlocked = true;
-  }
-}
-assert(rotateSharesBlocked, 'rotateRecoveryShares in production strictly throws RecoveryDependencyUnavailableError');
-
-// 2e. rotateRecoveryRoot in production
-let rotateRootBlocked = false;
-try {
-  await rotateRecoveryRoot(sampleRoot, new Uint8Array(32), new Uint8Array(32));
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    rotateRootBlocked = true;
-  }
-}
-assert(rotateRootBlocked, 'rotateRecoveryRoot in production strictly throws RecoveryDependencyUnavailableError');
-
-// Verify zero unsafe library combine calls occurred
-assert(__MUVLK_SHAMIR_COMBINE_CALLS__ === 0, 'Zero unsafe underlying library calls occurred during production attempts');
+// 2d. share rotation preserves the root (verifier-authenticated)
+const ctx = new TextEncoder().encode('release-gate|vault-1');
+const tag = deriveRecoveryVerifier(sampleRoot, ctx);
+const rotShares = await rotateRecoveryShares(sampleRoot, ctx, tag, SHARE_PROTECTION_MODE.RAW_EXPORT, null);
+const rotRecovered = await combineRecoveryShares([rotShares.newShares[0], rotShares.newShares[1], rotShares.newShares[4]], null, ctx, tag);
+assert(eq(rotRecovered, sampleRoot), 'rotateRecoveryShares yields fresh shares that reconstruct the same root');
 
 // ------------------------------------------------------------------------------
-// Test 3: Shamir Future Activation Interface & Adapter Isolation (Requirement 17)
+// Test 3: Threshold Engine is the Verified In-House Adapter (Requirement 17)
 // ------------------------------------------------------------------------------
 console.log('\nTest 3: Threshold Engine Interface & Adapter Verification...');
 
-const engineStatus = defaultThresholdEngine.getSecurityStatus();
-assert(engineStatus.status === 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION', 'Engine reports BLOCKED status');
-assert(engineStatus.featureAvailable === false, 'Engine reports featureAvailable === false');
-assert(defaultThresholdEngine.validateDependency() === false, 'validateDependency returns false for defective dependency');
+assert(assertRecoveryShamirAvailable() === true, 'assertRecoveryShamirAvailable() returns true when ACTIVE');
 
-// Direct engine invocation without test option strictly fails
-let directEngineBlocked = false;
-try {
-  await defaultThresholdEngine.split(sampleRoot, 5, 3);
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    directEngineBlocked = true;
-  }
-}
-assert(directEngineBlocked, 'Direct defaultThresholdEngine.split() fails closed without test authorization');
+const engineStatus = defaultThresholdEngine.getSecurityStatus();
+assert(engineStatus.status === 'ACTIVE', 'Engine reports ACTIVE status');
+assert(engineStatus.featureAvailable === true, 'Engine reports featureAvailable === true');
+assert(defaultThresholdEngine.validateDependency() === true, 'validateDependency returns true for the verified in-house engine');
+
+// Direct engine invocation succeeds and round-trips through the raw share layout
+const directShares = await defaultThresholdEngine.split(sampleRoot, 5, 3);
+assert(Array.isArray(directShares) && directShares.length === 5, 'Direct defaultThresholdEngine.split() returns 5 raw shares');
+const directCombined = await defaultThresholdEngine.combine([directShares[0], directShares[2], directShares[4]]);
+assert(eq(directCombined, sampleRoot), 'Direct defaultThresholdEngine.combine() reconstructs the secret');
 
 // ------------------------------------------------------------------------------
 // Test 4: MREC Canonical Format Parsing Remains Valid Independent of Feature Gating

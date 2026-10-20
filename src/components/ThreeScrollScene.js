@@ -23,15 +23,37 @@ export default function ThreeScrollScene() {
       window.matchMedia &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // ---- Brand palette -----------------------------------------------------
-    const VIOLET = new THREE.Color(0x8b5cf6);
-    const GREEN = new THREE.Color(0x10b981);
-    const CYAN = new THREE.Color(0x38bdf8);
-    const BG = 0x030305;
+    // ---- Theme-aware brand palette -----------------------------------------
+    // The landing/status background flips with [data-theme]; this canvas must
+    // flip too or its opaque dark clear color paints over the light page.
+    // Dark = additive blending on near-black. Light = normal blending on a
+    // transparent clear (so the page's light bg shows through) with darker,
+    // saturated node/link colors that read against white.
+    const readTheme = () =>
+      document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+
+    const PALETTES = {
+      dark: {
+        violet: 0x10b981, green: 0x34d399, cyan: 0x52525b,
+        bg: 0x09090b, clearAlpha: 1, blending: THREE.AdditiveBlending,
+        nodeOpacity: 0.8, linkOpacity: 0.3,
+      },
+      light: {
+        violet: 0x059669, green: 0x10b981, cyan: 0x71717a,
+        bg: 0xffffff, clearAlpha: 0, blending: THREE.NormalBlending,
+        nodeOpacity: 0.7, linkOpacity: 0.4,
+      },
+    };
+
+    let theme = readTheme();
+    let pal = PALETTES[theme];
+    const VIOLET = new THREE.Color(pal.violet);
+    const GREEN = new THREE.Color(pal.green);
+    const CYAN = new THREE.Color(pal.cyan);
 
     // ---- Scene / camera / renderer ----------------------------------------
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(BG, 0.022);
+    scene.fog = new THREE.FogExp2(pal.bg, 0.022);
 
     const camera = new THREE.PerspectiveCamera(
       50,
@@ -48,7 +70,7 @@ export default function ThreeScrollScene() {
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setClearColor(BG, 1);
+    renderer.setClearColor(pal.bg, pal.clearAlpha);
     mount.appendChild(renderer.domElement);
 
     // ---- Soft round sprite for glowing points ------------------------------
@@ -82,6 +104,18 @@ export default function ThreeScrollScene() {
     const colors = new Float32Array(NODE_COUNT * 3);
     const tint = new THREE.Color();
 
+    const nodeRoles = []; // per node: { kind: 0 green | 1 cyan | 2 violet→cyan, mix }
+
+    const writeNodeColor = (i) => {
+      const role = nodeRoles[i];
+      if (role.kind === 0) tint.copy(GREEN);
+      else if (role.kind === 1) tint.copy(CYAN);
+      else tint.copy(VIOLET).lerp(CYAN, role.mix);
+      colors[i * 3] = tint.r;
+      colors[i * 3 + 1] = tint.g;
+      colors[i * 3 + 2] = tint.b;
+    };
+
     for (let i = 0; i < NODE_COUNT; i++) {
       const pos = new THREE.Vector3(
         (Math.random() - 0.5) * SPREAD_XY,
@@ -95,12 +129,9 @@ export default function ThreeScrollScene() {
 
       // Mostly violet with green / cyan accents for a few "active" peers.
       const r = Math.random();
-      if (r > 0.86) tint.copy(GREEN);
-      else if (r > 0.72) tint.copy(CYAN);
-      else tint.copy(VIOLET).lerp(CYAN, Math.random() * 0.25);
-      colors[i * 3] = tint.r;
-      colors[i * 3 + 1] = tint.g;
-      colors[i * 3 + 2] = tint.b;
+      const kind = r > 0.86 ? 0 : r > 0.72 ? 1 : 2;
+      nodeRoles.push({ kind, mix: Math.random() * 0.25 });
+      writeNodeColor(i);
     }
 
     const nodeGeo = new THREE.BufferGeometry();
@@ -112,9 +143,9 @@ export default function ThreeScrollScene() {
       map: glowTex,
       vertexColors: true,
       transparent: true,
-      opacity: 0.95,
+      opacity: pal.nodeOpacity,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: pal.blending,
       sizeAttenuation: true,
     });
     const nodePoints = new THREE.Points(nodeGeo, nodeMat);
@@ -131,23 +162,34 @@ export default function ThreeScrollScene() {
     const linkCols = [];
     const linkColor = new THREE.Color();
 
+    // Fills 6 floats (both line endpoints) from a stored edge tint + fade so
+    // links can be recolored in place when the theme flips.
+    const writeLinkColorInto = (arr, offset, mix, fade) => {
+      linkColor.copy(VIOLET).lerp(CYAN, mix);
+      const c = 0.22 + fade * 0.4; // closer = brighter/darker
+      arr[offset] = linkColor.r * c;
+      arr[offset + 1] = linkColor.g * c;
+      arr[offset + 2] = linkColor.b * c;
+      arr[offset + 3] = linkColor.r * c;
+      arr[offset + 4] = linkColor.g * c;
+      arr[offset + 5] = linkColor.b * c;
+    };
+
     for (let i = 0; i < NODE_COUNT; i++) {
       let made = 0;
       for (let j = i + 1; j < NODE_COUNT && made < MAX_LINKS_PER_NODE; j++) {
         const d = nodes[i].pos.distanceTo(nodes[j].pos);
         if (d < LINK_DIST) {
           made++;
-          edges.push({ a: nodes[i].pos, b: nodes[j].pos });
           const fade = 1 - d / LINK_DIST; // closer = brighter
-          linkColor.copy(VIOLET).lerp(CYAN, Math.random() * 0.5);
+          const mix = Math.random() * 0.5;
+          edges.push({ a: nodes[i].pos, b: nodes[j].pos, fade, mix });
           const a = nodes[i].pos;
           const b = nodes[j].pos;
           linkVerts.push(a.x, a.y, a.z, b.x, b.y, b.z);
-          const c = 0.22 + fade * 0.4;
-          linkCols.push(
-            linkColor.r * c, linkColor.g * c, linkColor.b * c,
-            linkColor.r * c, linkColor.g * c, linkColor.b * c
-          );
+          const base = linkCols.length;
+          linkCols.push(0, 0, 0, 0, 0, 0);
+          writeLinkColorInto(linkCols, base, mix, fade);
         }
       }
     }
@@ -158,9 +200,9 @@ export default function ThreeScrollScene() {
     const linkMat = new THREE.LineBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.5,
+      opacity: pal.linkOpacity,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: pal.blending,
     });
     const links = new THREE.LineSegments(linkGeo, linkMat);
     group.add(links);
@@ -185,11 +227,53 @@ export default function ThreeScrollScene() {
       transparent: true,
       opacity: 0.95,
       depthWrite: false,
-      blending: THREE.AdditiveBlending,
+      blending: pal.blending,
       sizeAttenuation: true,
     });
     const pulsePoints = new THREE.Points(pulseGeo, pulseMat);
     if (PULSE_COUNT > 0) group.add(pulsePoints);
+
+    // ---- Theme flips: recolor + reblend in place ---------------------------
+    const recolorNodes = () => {
+      for (let i = 0; i < NODE_COUNT; i++) writeNodeColor(i);
+      nodeGeo.attributes.color.needsUpdate = true;
+    };
+    const linkColorArr = linkGeo.attributes.color.array;
+    const recolorLinks = () => {
+      for (let k = 0; k < edges.length; k++) {
+        writeLinkColorInto(linkColorArr, k * 6, edges[k].mix, edges[k].fade);
+      }
+      linkGeo.attributes.color.needsUpdate = true;
+    };
+
+    const applyTheme = (next) => {
+      theme = next;
+      pal = PALETTES[theme];
+      VIOLET.set(pal.violet);
+      GREEN.set(pal.green);
+      CYAN.set(pal.cyan);
+      renderer.setClearColor(pal.bg, pal.clearAlpha);
+      scene.fog.color.set(pal.bg);
+      nodeMat.blending = pal.blending;
+      nodeMat.needsUpdate = true;
+      linkMat.blending = pal.blending;
+      linkMat.needsUpdate = true;
+      pulseMat.color.copy(GREEN);
+      pulseMat.blending = pal.blending;
+      pulseMat.needsUpdate = true;
+      recolorNodes();
+      recolorLinks();
+      if (reduceMotion) render(0); // no anim loop → repaint the static frame
+    };
+
+    const themeObserver = new MutationObserver(() => {
+      const next = readTheme();
+      if (next !== theme) applyTheme(next);
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
 
     // ---- Interaction: scroll parallax + subtle mouse influence -------------
     let scrollY = 0;
@@ -253,9 +337,9 @@ export default function ThreeScrollScene() {
       camera.position.z = THREE.MathUtils.lerp(42, 30, progress);
       camera.lookAt(0, group.position.y, 0);
 
-      // Nodes gently breathe
-      nodeMat.opacity = 0.8 + Math.sin(elapsed * 1.1) * 0.12;
-      linkMat.opacity = 0.4 + Math.sin(elapsed * 0.7) * 0.12;
+      // Nodes gently breathe (base tracks the active theme's opacity)
+      nodeMat.opacity = pal.nodeOpacity - 0.15 + Math.sin(elapsed * 1.1) * 0.12;
+      linkMat.opacity = pal.linkOpacity - 0.1 + Math.sin(elapsed * 0.7) * 0.12;
 
       // Advance data pulses along their links
       for (let i = 0; i < PULSE_COUNT; i++) {
@@ -295,6 +379,7 @@ export default function ThreeScrollScene() {
     return () => {
       running = false;
       cancelAnimationFrame(animationId);
+      themeObserver.disconnect();
       (scrollEl || window).removeEventListener('scroll', onScroll);
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('resize', onResize);

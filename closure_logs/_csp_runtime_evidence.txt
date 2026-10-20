@@ -1,2 +1,0 @@
-STATIC / : scripts=16 nonced=0 reactRouterReady=false -> 17 script-src CSP block violations (NOT hydrated)
-DYNAMIC /chat/[roomId] : scripts=11 nonced=11 reactRouterReady=true -> hydrated OK (1 style-src violation: fonts.googleapis.com)

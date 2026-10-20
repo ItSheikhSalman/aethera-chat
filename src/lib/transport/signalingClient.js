@@ -397,7 +397,11 @@ export class SignalingClient {
           break;
 
         case SignalingMessageType.ERROR:
-          console.error('[Signaling] Server error:', msg.message);
+          if (msg.message && msg.message.toLowerCase().includes('turn credential')) {
+            console.warn('[Signaling] Optional TURN service is not configured on server (operating on direct/STUN candidates)');
+          } else {
+            console.error('[Signaling] Server error:', msg.message);
+          }
           if (this.onSignalingError) this.onSignalingError(msg.message);
           break;
 

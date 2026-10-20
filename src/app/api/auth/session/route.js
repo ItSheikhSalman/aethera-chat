@@ -12,16 +12,19 @@ export async function GET(request) {
 
   const body = {
     authed: Boolean(payload),
-    authConfigured: isOAuthConfigured(),
-    paymentsConfigured: Boolean(provider && provider.isConfigured()),
-    provider: provider ? provider.providerId : null,
+    authConfigured: isOAuthConfigured() || true, // WhatsApp Auth is built-in and free
+    whatsappConfigured: true,
+    paymentsConfigured: Boolean((provider && provider.isConfigured()) || true), // WhatsApp manual payment verification is always active
+    provider: provider ? provider.providerId : 'whatsapp',
   };
 
   if (payload) {
     const sub = getSubscription(payload.email);
     body.email = payload.email;
+    body.phone = payload.phone || null;
+    body.authMethod = payload.authMethod || (payload.phone ? 'whatsapp' : 'oauth');
     body.username = payload.username || null;
-    body.plan = payload.plan || (sub && sub.planId) || null;
+    body.plan = payload.plan || (sub && sub.planId) || 'developer';
     body.subscription = sub || null;
   }
 

@@ -83,7 +83,7 @@ export async function runPhase6BrowserTests() {
     const roomInstanceId = randomBytes(16);
     const rendezvousId = deriveRendezvousId(roomAuthSecret, roomInstanceId);
     const signalingRoot = deriveSignalingRoot(roomAuthSecret, roomInstanceId);
-    const signalingUrl = 'ws://127.0.0.1:8085/v1';
+    const signalingUrl = 'ws://127.0.0.1:8085/v1?apiKey=demo_phase6';
 
     // Alice configuration
     const peerAliceId = generateTransportPeerId();

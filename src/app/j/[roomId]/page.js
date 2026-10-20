@@ -60,7 +60,7 @@ export default function BootstrapInvitePage() {
   }, [roomId]);
 
   return (
-    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100vh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-base)' }}>
+    <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-base)' }}>
       <div className="spinner" />
       <p style={{ marginTop: '16px', color: 'var(--text-secondary)' }}>Accepting secure invite...</p>
     </div>

@@ -1,4 +1,5 @@
 import './globals.css';
+import { headers } from 'next/headers';
 
 // MZ-P2-005 (static-route CSP hydration): force per-request (dynamic) rendering
 // for the entire App Router segment tree. The CSP nonce is minted per request by
@@ -37,16 +38,28 @@ export const metadata = {
 export const viewport = {
   width: 'device-width',
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  // maximumScale/userScalable intentionally left unset so users can pinch-zoom
+  // (WCAG 2.1 SC 1.4.4 — never disable zoom). Do not re-add them.
   themeColor: '#07070d',
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  // Read the per-request CSP nonce (minted in src/middleware.js) so the no-flash
+  // theme script is allowed under the strict nonce-based script-src. Without the
+  // nonce the inline script would be blocked and the page would flash the wrong
+  // theme on first paint.
+  const nonce = (await headers()).get('x-nonce') || '';
+
+  // No-flash theme init: resolve the theme BEFORE first paint from
+  // localStorage('muvlk-theme') → OS preference → dark, and stamp it on <html>
+  // so [data-theme] is correct before any CSS is applied. Mirrors the runtime
+  // logic in components/ThemeToggle.js.
+  const themeInit = `(function(){try{var t=localStorage.getItem('muvlk-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='light'?'#f4f5f9':'#07070d');}}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
+
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="icon" href="/icon.svg" type="image/svg+xml" />
         <link rel="apple-touch-icon" href="/icon.svg" />
@@ -55,6 +68,7 @@ export default function RootLayout({ children }) {
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="theme-color" content="#07070d" />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body>
         {children}

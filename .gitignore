@@ -46,3 +46,8 @@ next-env.d.ts
 .max/
 .windsurf/
 
+# whatsapp bot session
+/services/whatsapp-bot/auth_session/
+*.session
+
+

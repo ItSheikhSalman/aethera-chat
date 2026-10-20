@@ -41,7 +41,11 @@ export const OBJECT_TYPE = Object.freeze({
 });
 
 export const RECOVERY_SHARE_FORMAT = CRYPTO_STATUS.ACTIVE;
-export const RECOVERY_SHAMIR_FEATURE = 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION';
+// PVY-01-002 RESOLVED: the defective external `shamir-secret-sharing@0.0.4`
+// (zero leading coefficient → threshold collapse) has been removed from the
+// execution path and replaced by the in-house, constant-time, structurally
+// verified GF(256) engine (see shamirEngine.js). The feature is now ACTIVE.
+export const RECOVERY_SHAMIR_FEATURE = 'ACTIVE';
 export const RECOVERY_SHAMIR_STATUS = RECOVERY_SHAMIR_FEATURE;
 
 /**
@@ -71,8 +75,8 @@ export const OBJECT_REGISTRY = Object.freeze({
     minWriteVersion: 1,
     status: CRYPTO_STATUS.ACTIVE,
     formatStatus: 'ACTIVE',
-    featureStatus: 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION',
-    description: 'Canonical binary MREC recovery share envelope format (Shamir engine blocked)',
+    featureStatus: 'ACTIVE',
+    description: 'Canonical binary MREC recovery share envelope format (in-house verified GF(256) Shamir engine ACTIVE)',
   },
   [OBJECT_TYPE.RECOVERY_WRAPPER]: {
     objectType: OBJECT_TYPE.RECOVERY_WRAPPER,

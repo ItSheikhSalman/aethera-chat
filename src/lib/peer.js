@@ -231,20 +231,28 @@ export class PeerManager {
   /**
    * MZ-P1-001: resolve the canonical room auth secret as a hex string.
    *
-   * `this.password` carries the `#s=` invite-fragment value: for created and
-   * invited rooms it is a 32-byte CSPRNG secret (optionally with a mixed-in
-   * password); for a manual join it is the human password. It is used as the
-   * canonical secret source. When it is empty (a manual join with neither an
-   * invite link nor a password), resolveRoomAuthSecret() FAILS CLOSED — the
-   * former public default-secret fallback constant no longer exists.
+   * Two independent capability sources feed the derivation, and callers set
+   * exactly one per room type:
+   *   * `this.inviteSecret` — the CSPRNG invite capability carried in the `#`
+   *     invite fragment. Used by no-password rooms. A code-only join lacks it
+   *     and therefore fails closed (cannot reach the host's rendezvous).
+   *   * `this.password` — a human room password. Used by password rooms so that
+   *     BOTH an invite-link holder (password embedded in the link) AND a
+   *     code+password joiner derive the SAME rendezvous. A blank/wrong password
+   *     derives a different rendezvous and never connects (fails closed).
+   *
+   * Host and every legitimate guest of a room pass the same pair, so they all
+   * converge on one rendezvous. When neither is present (a bare code-only join
+   * of a no-password room) resolveRoomAuthSecret() FAILS CLOSED — the former
+   * public default-secret fallback constant no longer exists.
    *
    * @returns {string} 128-char hex of the 64-byte derived auth secret.
    */
   _resolveRoomAuthSecretHex() {
     const secretBytes = resolveRoomAuthSecret({
       roomId: this.roomId,
-      inviteSecret: this.password || '',
-      password: '',
+      inviteSecret: this.inviteSecret || '',
+      password: this.password || '',
     });
     return Array.from(secretBytes)
       .map((b) => b.toString(16).padStart(2, '0'))
@@ -263,6 +271,10 @@ export class PeerManager {
     // Set configurations
     this.isPrivate = options.isPrivate || false;
     this.password = options.password || '';
+    // CSPRNG invite capability for no-password rooms (empty for password rooms,
+    // which derive their rendezvous from `this.password` instead). Kept distinct
+    // so the two admission models never collide in the derivation.
+    this.inviteSecret = options.inviteSecret || '';
     this.requiresApproval = options.requiresApproval || false;
     // Must be a ConnectionMode enum value ('DIRECT'|'RELAY_ONLY'|'LAN_ONLY'|'MANUAL').
     // getIceConfig() switches on the exact string with no normalization, so a
@@ -2804,6 +2816,10 @@ export class PeerManager {
       }
 
       // 2. Re-derive from the NEW secret and re-point the signaling client.
+      //    Rotation issues a fresh CSPRNG invite capability, so it lands in the
+      //    invite-secret slot (NOT this.password) — this leaves any room
+      //    password-wrap key untouched and revokes only the old invite link.
+      this.inviteSecret = newInviteSecret;
       this.password = newInviteSecret;
       this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
       const newRendezvous = await this._deriveSignalingRendezvous(this.roomAuthSecretHex);

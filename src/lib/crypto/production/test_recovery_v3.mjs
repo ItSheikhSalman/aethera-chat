@@ -53,35 +53,37 @@ console.log('MUVLK PROTOCOL V3: RECOVERY ADVERSARIAL TEST SUITE');
 console.log('============================================================\n');
 
 // ------------------------------------------------------------------------------
-// Test 0: Production Feature Gate Rejection (Requirements 2 & 20)
+// Test 0: Production Feature Gate is ACTIVE (Requirements 2 & 20)
+// The verified in-house engine activates the feature, so the production path
+// must SUCCEED with no environment override.
 // ------------------------------------------------------------------------------
-console.log('Test 0: Production Feature Gate Rejection (Fail-Closed)...');
+console.log('Test 0: Production Feature Gate is ACTIVE (in-house verified engine)...');
 
 const root0 = generateRecoveryRoot();
 delete process.env.MUVLK_ALLOW_TEST_SHAMIR;
 
-let prodSplitBlocked = false;
-try {
-  await splitRecoveryRoot(root0, SHARE_PROTECTION_MODE.RAW_EXPORT);
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError && e.message.includes('temporarily unavailable')) {
-    prodSplitBlocked = true;
-  }
-}
-assert(prodSplitBlocked, 'splitRecoveryRoot in production strictly throws RecoveryDependencyUnavailableError');
+assert(assertRecoveryShamirAvailable() === true, 'assertRecoveryShamirAvailable() returns true (ACTIVE)');
 
-let prodCombineBlocked = false;
+let prodSplitOk = false;
+let prodShares0;
 try {
-  await combineRecoveryShares([new Uint8Array(41 + 32 + 32), new Uint8Array(41 + 32 + 32), new Uint8Array(41 + 32 + 32)]);
-} catch (e) {
-  if (e instanceof RecoveryDependencyUnavailableError) {
-    prodCombineBlocked = true;
-  }
+  prodShares0 = await splitRecoveryRoot(root0, SHARE_PROTECTION_MODE.RAW_EXPORT, null);
+  prodSplitOk = Array.isArray(prodShares0) && prodShares0.length === 5;
+} catch (_) {
+  prodSplitOk = false;
 }
-assert(prodCombineBlocked, 'combineRecoveryShares in production strictly throws RecoveryDependencyUnavailableError');
+assert(prodSplitOk, 'splitRecoveryRoot succeeds on the production path (no override needed)');
 
-// Enable explicit test harness access for remaining adversarial & format tests
-process.env.MUVLK_ALLOW_TEST_SHAMIR = '1';
+let prodCombineOk = false;
+try {
+  const rec = await combineRecoveryShares([prodShares0[0], prodShares0[1], prodShares0[2]]);
+  prodCombineOk = constantTimeEqual(rec, root0);
+} catch (_) {
+  prodCombineOk = false;
+}
+assert(prodCombineOk, 'combineRecoveryShares reconstructs the root on the production path');
+
+// Remaining adversarial & format tests run identically; no escape hatch required.
 
 // ------------------------------------------------------------------------------
 // Test 1: Generate 5 Shares & Reconstruct All 10 3-of-5 Combinations (TEST-ONLY)

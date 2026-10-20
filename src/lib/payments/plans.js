@@ -65,7 +65,12 @@ export const PLANS = [
 ];
 
 export function getPlan(id) {
-  return PLANS.find((p) => p.id === id) || null;
+  if (!id) return null;
+  const cleanId = String(id).toLowerCase();
+  if (cleanId === 'team' || cleanId === 'enterprise') {
+    return PLANS.find((p) => p.id === 'business') || null;
+  }
+  return PLANS.find((p) => p.id === cleanId) || null;
 }
 
 /** Resolve the price for a plan at a given billing interval ('month'|'year'). */

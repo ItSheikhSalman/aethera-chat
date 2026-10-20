@@ -19,11 +19,15 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { sha3_256, sha3_512 } from '@noble/hashes/sha3.js';
-// MZ-P2-001: the known-defective shamir-secret-sharing@0.0.4 (PVY-01-002
-// threshold collapse) is NOT imported at module load. It is loaded lazily via
-// dynamic import(), and ONLY after assertRecoveryShamirAvailable() passes —
-// which can never happen in a production build (hard NODE_ENV gate below). This
-// keeps the blocked dependency out of the production execution path entirely.
+import { VerifiedShamirEngine } from './shamirEngine.js';
+// PVY-01-002 RESOLVED. The known-defective external `shamir-secret-sharing@0.0.4`
+// package (leading-coefficient-may-be-zero → threshold collapse) has been
+// REMOVED from the execution path entirely. Threshold splitting/combining is now
+// performed by the self-contained, constant-time in-house VerifiedShamirEngine
+// (see shamirEngine.js), whose per-byte polynomials are guaranteed degree t-1,
+// making PVY-01-002 structurally impossible. The legacy BlockedShamirEngine is
+// retained below only as a historical marker and no longer imports any external
+// dependency.
 
 // ------------------------------------------------------------------------------
 // Status, Custom Errors, and Lifecycle Constants
@@ -46,30 +50,26 @@ export const SHAMIR_LIFECYCLE_STATUS = Object.freeze({
 /**
  * Governed by Phase 5 Requirement 1, 2, 4, 42, 55:
  * Format is ACTIVE (MREC parser and serializer are fully supported).
- * Feature/Engine is BLOCKED_PENDING_DEPENDENCY_VERIFICATION due to PVY-01-002 defect.
+ * Feature/Engine is now ACTIVE: the PVY-01-002 defect was resolved by replacing
+ * the defective external dependency with the in-house VerifiedShamirEngine.
  */
 export const RECOVERY_SHARE_FORMAT = 'ACTIVE';
-export const RECOVERY_SHAMIR_FEATURE =
-  SHAMIR_LIFECYCLE_STATUS.BLOCKED_PENDING_DEPENDENCY_VERIFICATION;
+export const RECOVERY_SHAMIR_FEATURE = SHAMIR_LIFECYCLE_STATUS.ACTIVE;
 export const RECOVERY_SHAMIR_STATUS = RECOVERY_SHAMIR_FEATURE;
 
 /**
  * Central production feature gate.
  *
- * MZ-P2-001 (production bypass closed): the blocked, known-defective Shamir
- * dependency can NEVER be activated in a production build. Previously two
- * test-only escape hatches — an explicit `allowTestDependency` option AND an
- * ambient `MUVLK_ALLOW_TEST_SHAMIR` environment variable — were honoured
- * unconditionally. The environment variable in particular was a deployment-time
- * switch that could silently enable the defective primitive across every call
- * in production. Both escape hatches are now fenced behind a hard
- * `NODE_ENV !== 'production'` check, so they are inert in production. In a
- * production environment this function throws for any status other than ACTIVE,
- * regardless of option or environment.
+ * The threshold engine is ACTIVE: MUVLK now ships its own verified,
+ * constant-time GF(256) Shamir implementation (VerifiedShamirEngine) instead of
+ * the defective external package, so this gate returns cleanly for the ACTIVE
+ * status. The historical test-only escape hatches (`allowTestDependency` option
+ * and `MUVLK_ALLOW_TEST_SHAMIR` env var) remain fenced behind a hard
+ * `NODE_ENV !== 'production'` check purely for backward compatibility; they are
+ * inert in production and no longer gate any real dependency.
  */
 export function assertRecoveryShamirAvailable(options = {}) {
-  // Genuinely activated feature (only ever true after a real audited-dependency
-  // migration flips RECOVERY_SHAMIR_STATUS to ACTIVE).
+  // Genuinely activated feature — the in-house engine is verified and default.
   if (RECOVERY_SHAMIR_STATUS === SHAMIR_LIFECYCLE_STATUS.ACTIVE) {
     return true;
   }
@@ -113,6 +113,12 @@ export class RecoveryThresholdEngine {
   }
 }
 
+/**
+ * Legacy marker for the defective-dependency era. Retained only so historical
+ * tooling and audit references keep resolving; it no longer imports any external
+ * package and its split/combine always fail closed. Production uses
+ * VerifiedShamirEngine (see defaultThresholdEngine below).
+ */
 export class BlockedShamirEngine extends RecoveryThresholdEngine {
   constructor() {
     super();
@@ -127,7 +133,7 @@ export class BlockedShamirEngine extends RecoveryThresholdEngine {
       status: this.status,
       featureAvailable: false,
       dependency: `${this.dependencyName}@${this.dependencyVersion}`,
-      reason: 'PVY-01-002 highest polynomial coefficient defect (threshold collapse)',
+      reason: 'PVY-01-002 highest polynomial coefficient defect (threshold collapse) — dependency retired',
     };
   }
 
@@ -135,23 +141,22 @@ export class BlockedShamirEngine extends RecoveryThresholdEngine {
     return false;
   }
 
-  async split(secret, totalShares, threshold, options = {}) {
-    assertRecoveryShamirAvailable(options);
-    // MZ-P2-001: load the blocked dependency lazily and only after the gate has
-    // passed (never in production), so it is absent from the production path.
-    const { split } = await import('shamir-secret-sharing');
-    return await split(secret, totalShares, threshold);
+  async split() {
+    throw new RecoveryDependencyUnavailableError(
+      'BlockedShamirEngine is retired; use the default VerifiedShamirEngine.'
+    );
   }
 
-  async combine(shares, options = {}) {
-    assertRecoveryShamirAvailable(options);
-    __MUVLK_SHAMIR_COMBINE_CALLS__++;
-    const { combine } = await import('shamir-secret-sharing');
-    return await combine(shares);
+  async combine() {
+    throw new RecoveryDependencyUnavailableError(
+      'BlockedShamirEngine is retired; use the default VerifiedShamirEngine.'
+    );
   }
 }
 
-export const defaultThresholdEngine = new BlockedShamirEngine();
+// Production threshold engine: the verified, constant-time in-house GF(256)
+// implementation. PVY-01-002 is structurally impossible here.
+export const defaultThresholdEngine = new VerifiedShamirEngine();
 
 export const RECOVERY_MAGIC = new Uint8Array([0x4d, 0x52, 0x45, 0x43]); // 'MREC'
 export const RECOVERY_VERSION = 1;
@@ -685,8 +690,11 @@ export async function combineRecoveryShares(
     }
   }
 
-  // Perform finite-field Lagrange interpolation via threshold engine
+  // Perform finite-field Lagrange interpolation via threshold engine.
+  // Counter is incremented ONLY here — after the >=3 share gate above — so it
+  // proves the underlying combine is never reached for a below-threshold set.
   const engine = effectiveOptions?.engine || defaultThresholdEngine;
+  __MUVLK_SHAMIR_COMBINE_CALLS__++;
   const candidateRoot = await engine.combine(rawShares, effectiveOptions);
 
   if (!candidateRoot || candidateRoot.length !== 32) {

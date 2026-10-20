@@ -1,6 +1,7 @@
 /**
- * Muvlk Sovereign Communications Drop-in SDK (v1.0.0-enterprise)
- * 100-Layer Cascaded E2EE · Post-Quantum Lattice (ML-KEM-768)
+ * Muvlk Sovereign Communications Drop-in SDK (v1.2.0-enterprise)
+ * 100-Layer Cascaded E2EE · Post-Quantum Key Encapsulation (ML-KEM-1024, FIPS 203)
+ * NIST ML-DSA-87 Digital Signatures (FIPS 204)
  * https://muvlk.vercel.app
  * 
  * Usage:
@@ -11,24 +12,82 @@
  * const room = Muvlk.createRoom({ container: '#call-box', room: 'MED920' });
  */
 
-(function () {
+(function (global) {
   'use strict';
 
-  const DEFAULT_ORIGIN = (typeof window !== 'undefined' && window.location.origin) 
+  var DEFAULT_ORIGIN = (typeof window !== 'undefined' && window.location.origin) 
     ? (window.location.origin.includes('localhost') ? window.location.origin : 'https://muvlk.vercel.app')
     : 'https://muvlk.vercel.app';
 
-  const Muvlk = {
-    version: '1.0.0-enterprise',
+  var Muvlk = {
+    version: '1.2.0-enterprise',
     postQuantumReady: true,
     defenseLayers: 100,
+    algorithms: {
+      kem: 'ML-KEM-1024 (FIPS 203 Level 5)',
+      sig: 'ML-DSA-87 (FIPS 204 Level 5)',
+      symmetric: 'AES-256-GCM + XChaCha20-Poly1305',
+    },
+
+    /**
+     * Generate a cryptographically secure random 6-character room code.
+     * @returns {string}
+     */
+    generateRoomCode: function () {
+      var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      var code = '';
+      if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+        var bytes = new Uint8Array(6);
+        crypto.getRandomValues(bytes);
+        for (var i = 0; i < 6; i++) {
+          code += chars[bytes[i] % chars.length];
+        }
+      } else {
+        for (var j = 0; j < 6; j++) {
+          code += chars[Math.floor(Math.random() * chars.length)];
+        }
+      }
+      return code;
+    },
+
+    /**
+     * Build the full URL for an embedded or direct room.
+     * @param {object} options
+     * @returns {string}
+     */
+    buildRoomUrl: function (options) {
+      options = options || {};
+      var baseUrl = (options.baseUrl || DEFAULT_ORIGIN).replace(/\/+$/, '');
+      var roomId = (options.room || 'DEMO01').trim().toUpperCase();
+      var params = new URLSearchParams({
+        embed: options.embed !== false ? 'true' : 'false',
+        theme: options.theme || 'dark',
+        host: Boolean(options.host) ? 'true' : 'false',
+      });
+
+      if (options.user) params.set('user', options.user);
+      if (options.accent) params.set('accent', options.accent);
+      if (options.hideBranding) params.set('hideBranding', '1');
+
+      if (typeof window !== 'undefined' && window.location && window.location.origin) {
+        params.set('parentOrigin', window.location.origin);
+      }
+
+      var persist = options.persist || {};
+      if (persist.publicKey) params.set('persistKey', persist.publicKey);
+      if (persist.webhook) params.set('persistWebhook', persist.webhook);
+
+      return baseUrl + '/chat/' + roomId + '?' + params.toString();
+    },
 
     /**
      * Programmatically create and mount an encrypted Muvlk room
+     * @param {object} options
+     * @returns {object} { iframe, roomId, roomUrl, sendAction, destroy }
      */
     createRoom: function (options) {
       options = options || {};
-      const container = typeof options.container === 'string'
+      var container = typeof options.container === 'string'
         ? document.querySelector(options.container)
         : options.container;
 
@@ -36,24 +95,26 @@
         throw new Error('[Muvlk SDK] Target container element not found.');
       }
 
-      const roomId = (options.room || 'DEMO01').trim().toUpperCase();
-      const host = Boolean(options.host);
-      const theme = options.theme || 'dark';
-      const user = options.user || 'Guest';
-      const width = options.width || '100%';
-      const height = options.height || '650px';
-      const baseUrl = options.baseUrl || DEFAULT_ORIGIN;
+      var roomId = (options.room || 'DEMO01').trim().toUpperCase();
+      var width = options.width || '100%';
+      var height = options.height || '650px';
+      var baseUrl = options.baseUrl || DEFAULT_ORIGIN;
+      var roomUrl = Muvlk.buildRoomUrl(options);
 
-      const iframe = document.createElement('iframe');
-      const params = new URLSearchParams({
-        embed: 'true',
-        host: host ? 'true' : 'false',
-        theme: theme,
-        user: user,
-      });
+      var iframe = document.createElement('iframe');
+      iframe.src = roomUrl;
+      iframe.style.width = width;
+      iframe.style.height = height;
+      iframe.style.border = options.border || '1px solid rgba(255, 255, 255, 0.1)';
+      iframe.style.borderRadius = options.borderRadius || '16px';
+      iframe.style.background = '#090910';
+      iframe.style.boxShadow = options.boxShadow || '0 12px 32px rgba(0, 0, 0, 0.5)';
+      iframe.allow = 'camera; microphone; display-capture; autoplay; clipboard-write';
+      iframe.title = 'Muvlk 100-Layer Encrypted Room #' + roomId;
 
-      // MZ-P2-006: the origin the embedded room will post from. Messages whose
-      // event.origin does not match this are rejected in the handler below.
+      container.innerHTML = '';
+      container.appendChild(iframe);
+
       var trustedOrigin;
       try {
         trustedOrigin = new URL(baseUrl).origin;
@@ -61,35 +122,28 @@
         trustedOrigin = DEFAULT_ORIGIN;
       }
 
-      iframe.src = `${baseUrl}/chat/${roomId}?${params.toString()}`;
-      iframe.style.width = width;
-      iframe.style.height = height;
-      iframe.style.border = '1px solid rgba(255, 255, 255, 0.1)';
-      iframe.style.borderRadius = options.borderRadius || '16px';
-      iframe.style.background = '#090910';
-      iframe.style.boxShadow = '0 12px 32px rgba(0, 0, 0, 0.5)';
-      iframe.allow = 'camera; microphone; display-capture; autoplay; clipboard-write';
-      iframe.title = `Muvlk 100-Layer Encrypted Room #${roomId}`;
-
-      container.innerHTML = '';
-      container.appendChild(iframe);
-
       // Event listener bridge for parent window
-      const messageHandler = function (event) {
-        // MZ-P2-006: reject messages that do not originate from the embedded
-        // room's own origin. Without this, any page could spoof embed events.
+      var messageHandler = function (event) {
         if (event.origin !== trustedOrigin) return;
         if (!event.data || typeof event.data !== 'object') return;
-        if (event.data.source === 'muvlk-embed') {
-          if (typeof options.onEvent === 'function') {
-            options.onEvent(event.data);
-          }
-          if (event.data.type === 'peer.joined' && typeof options.onPeerJoin === 'function') {
-            options.onPeerJoin(event.data);
-          }
-          if (event.data.type === 'call.ended' && typeof options.onCallEnd === 'function') {
-            options.onCallEnd(event.data);
-          }
+        if (event.data.source !== 'muvlk') return;
+
+        var evt = event.data.event;
+        if (typeof options.onEvent === 'function') {
+          options.onEvent(event.data);
+        }
+        if (evt === 'message' && typeof options.onMessage === 'function') {
+          options.onMessage(event.data.envelope, event.data);
+        }
+        if (evt === 'ready' && typeof options.onReady === 'function') {
+          options.onReady(event.data);
+        }
+        if (evt === 'call-started') {
+          if (typeof options.onCallStart === 'function') options.onCallStart(event.data);
+          if (typeof options.onPeerJoin === 'function') options.onPeerJoin(event.data);
+        }
+        if (evt === 'call-ended' && typeof options.onCallEnd === 'function') {
+          options.onCallEnd(event.data);
         }
       };
 
@@ -98,6 +152,16 @@
       return {
         iframe: iframe,
         roomId: roomId,
+        roomUrl: roomUrl,
+        sendAction: function (action, payload) {
+          if (iframe.contentWindow) {
+            iframe.contentWindow.postMessage({
+              source: 'muvlk-parent',
+              action: action,
+              payload: payload,
+            }, trustedOrigin);
+          }
+        },
         destroy: function () {
           window.removeEventListener('message', messageHandler);
           if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
@@ -110,15 +174,18 @@
   if (typeof window !== 'undefined' && window.customElements && !window.customElements.get('muvlk-room')) {
     class MuvlkRoomElement extends HTMLElement {
       connectedCallback() {
-        const roomId = (this.getAttribute('room') || 'DEMO01').trim().toUpperCase();
-        const host = this.getAttribute('host') === 'true';
-        const theme = this.getAttribute('theme') || 'dark';
-        const width = this.getAttribute('width') || '100%';
-        const height = this.getAttribute('height') || '650px';
-        const user = this.getAttribute('user') || 'Participant';
-        const baseUrl = this.getAttribute('base-url') || DEFAULT_ORIGIN;
+        var roomId = (this.getAttribute('room') || 'DEMO01').trim().toUpperCase();
+        var host = this.getAttribute('host') === 'true';
+        var theme = this.getAttribute('theme') || 'dark';
+        var width = this.getAttribute('width') || '100%';
+        var height = this.getAttribute('height') || '650px';
+        var user = this.getAttribute('user') || 'Participant';
+        var baseUrl = this.getAttribute('base-url') || DEFAULT_ORIGIN;
+        var persistKey = this.getAttribute('persist-key') || '';
+        var persistWebhook = this.getAttribute('persist-webhook') || '';
+        var accent = this.getAttribute('accent') || '';
 
-        const wrapper = document.createElement('div');
+        var wrapper = document.createElement('div');
         wrapper.style.width = width;
         wrapper.style.height = height;
         wrapper.style.position = 'relative';
@@ -126,7 +193,7 @@
         this.innerHTML = '';
         this.appendChild(wrapper);
 
-        Muvlk.createRoom({
+        this._instance = Muvlk.createRoom({
           container: wrapper,
           room: roomId,
           host: host,
@@ -134,13 +201,27 @@
           width: '100%',
           height: '100%',
           user: user,
+          accent: accent || undefined,
           baseUrl: baseUrl,
+          persist: (persistKey || persistWebhook) ? { publicKey: persistKey, webhook: persistWebhook } : undefined,
         });
+      }
+
+      disconnectedCallback() {
+        if (this._instance && typeof this._instance.destroy === 'function') {
+          this._instance.destroy();
+        }
       }
     }
 
     window.customElements.define('muvlk-room', MuvlkRoomElement);
   }
 
-  window.Muvlk = Muvlk;
-})();
+  // Universal export support (Browser window, CommonJS, AMD/ESM)
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = Muvlk;
+  }
+  if (typeof window !== 'undefined') {
+    window.Muvlk = Muvlk;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

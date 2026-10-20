@@ -425,11 +425,11 @@ export async function runAllBrowserTests() {
     await browserVault.unlockWithRecoveryRoot(browserRecoveryRoot);
     assertBrowser(!browserVault.isLocked, 'Unlocked SecureVault using independent RecoveryRoot in browser');
 
-    // Requirement 4: Browser assertions for feature gating
-    assertBrowser(RECOVERY_SHAMIR_STATUS !== 'ACTIVE', 'RECOVERY_SHAMIR_STATUS is strictly not ACTIVE');
+    // Requirement 4: Browser assertions for feature status (now ACTIVE)
+    assertBrowser(RECOVERY_SHAMIR_STATUS === 'ACTIVE', 'RECOVERY_SHAMIR_STATUS is ACTIVE');
     assertBrowser(
-      RECOVERY_SHAMIR_STATUS === 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION',
-      'RECOVERY_SHAMIR_STATUS is BLOCKED_PENDING_DEPENDENCY_VERIFICATION'
+      RECOVERY_SHAMIR_STATUS !== 'BLOCKED_PENDING_DEPENDENCY_VERIFICATION',
+      'RECOVERY_SHAMIR_STATUS is no longer BLOCKED (in-house verified engine)'
     );
 
     const recoveryProfile = {
@@ -445,21 +445,20 @@ export async function runAllBrowserTests() {
       maxTimeAllowed: 10,
     };
 
-    // Requirement 4: Production recovery action rejected
-    let prodActionBlocked = false;
+    // Requirement 4: Production recovery action now SUCCEEDS (feature ACTIVE)
+    let prodActionOk = false;
     try {
-      await splitRecoveryRoot(
+      const prodShares = await splitRecoveryRoot(
         browserRecoveryRoot,
         SHARE_PROTECTION_MODE.PASSPHRASE_ENCRYPTED,
         'Share-Password-2026!',
         recoveryProfile
       );
+      prodActionOk = Array.isArray(prodShares) && prodShares.length === 5;
     } catch (err) {
-      if (err instanceof RecoveryDependencyUnavailableError || err.name === 'RecoveryDependencyUnavailableError') {
-        prodActionBlocked = true;
-      }
+      prodActionOk = false;
     }
-    assertBrowser(prodActionBlocked, 'Production recovery action strictly rejected with RecoveryDependencyUnavailableError');
+    assertBrowser(prodActionOk, 'Production recovery action succeeds via verified in-house engine (5 shares)');
 
     // Requirement 4: TEST-ONLY DEPENDENCY VALIDATION (Explicit opt-in)
     logToDom('TEST-ONLY DEPENDENCY VALIDATION: exercising threshold secret sharing wrapper...', 'info');

@@ -36,23 +36,40 @@ export async function POST(request) {
   let body = {};
   try { body = JSON.parse(raw); } catch { body = {}; }
 
+  const sentReplies = [];
   try {
-    const messages = provider?.parseIncoming?.(body) || [];
+    let messages = provider?.parseIncoming?.(body) || [];
+    // Also accept direct Baileys / Yuxli format: { from, text, name }
+    if (messages.length === 0 && (body.from || body.sender || body.text)) {
+      messages = [{
+        from: body.from || body.sender || '',
+        text: body.text || body.message || '',
+        name: body.name || 'Developer',
+      }];
+    }
+
     for (const m of messages) {
+      if (!m.from || !m.text) continue;
       const replies = await handleMessage({
-        providerId: provider.providerId,
+        providerId: provider?.providerId || 'whatsapp-cloud',
         from: m.from,
         text: m.text,
         name: m.name,
       });
       for (const r of replies) {
-        try { await provider.sendText(m.from, r); }
-        catch (e) { console.error('[wa] send failed:', e.message); }
+        sentReplies.push({ to: m.from, text: r });
+        try {
+          if (provider && provider.isConfigured?.()) {
+            await provider.sendText(m.from, r);
+          }
+        } catch (e) {
+          console.log('[wa] Meta send notice:', e.message);
+        }
       }
     }
   } catch (err) {
     console.error('[wa webhook] processing error:', err.message);
   }
-  // Always ack 200 so Meta does not retry-storm us.
-  return NextResponse.json({ ok: true });
+  // Return ok and replies for direct Baileys bridge or HTTP callers
+  return NextResponse.json({ ok: true, replies: sentReplies });
 }

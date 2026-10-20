@@ -62,7 +62,35 @@ export async function POST(request) {
       expiresInMinutes = 120,
       customCode = '',
       maxParticipants = 12,
+      persistence = null,
     } = body;
+
+    // Optional encrypted-archive binding. A developer may bind their X25519
+    // archive PUBLIC key (+ optional https webhook) to the room so a room opened
+    // by code self-configures sealed persistence. These are NOT secrets (a
+    // public key + a URL), so keeping them in RAM is consistent with the
+    // zero-knowledge model — MUVLK still never sees the secret key or any
+    // plaintext, and stores no messages. Validate strictly, drop on any doubt.
+    let persistPublicKey = '';
+    let persistWebhook = '';
+    if (persistence && typeof persistence === 'object') {
+      const pk = typeof persistence.publicKey === 'string' ? persistence.publicKey.trim() : '';
+      const wh = typeof persistence.webhookUrl === 'string' ? persistence.webhookUrl.trim() : '';
+      // Public key must decode to exactly 32 bytes (X25519).
+      if (pk) {
+        try {
+          const decoded = Buffer.from(pk, 'base64');
+          if (decoded.length === 32) persistPublicKey = pk;
+        } catch { /* invalid base64 → ignore */ }
+      }
+      // Webhook must be a syntactically valid https URL (opaque ciphertext only
+      // is ever POSTed there; never plaintext).
+      if (wh) {
+        try {
+          if (new URL(wh).protocol === 'https:') persistWebhook = wh;
+        } catch { /* invalid URL → ignore */ }
+      }
+    }
 
     // Validate or generate room code
     let roomId = customCode ? customCode.trim().toUpperCase() : generateRoomCode();
@@ -104,11 +132,19 @@ export async function POST(request) {
       createdAt: new Date(now).toISOString(),
       expiresAt: new Date(expiresAt).toISOString(),
       maxParticipants: Math.min(Math.max(Number(maxParticipants) || 12, 2), 50),
+      persistPublicKey, // non-secret X25519 archive public key (may be '')
+      persistWebhook,   // non-secret https webhook URL (may be '')
     });
+
+    // When archive persistence is bound, propagate the (non-secret) config into
+    // the embed/iframe URLs so a room opened purely by code self-configures.
+    const persistQuery = persistPublicKey
+      ? `&persistKey=${encodeURIComponent(persistPublicKey)}${persistWebhook ? `&persistWebhook=${encodeURIComponent(persistWebhook)}` : ''}`
+      : '';
 
     const hostUrl = `${origin}/chat/${roomId}?host=true`;
     const roomUrl = `${origin}/chat/${roomId}`;
-    const embedUrl = `${origin}/chat/${roomId}?embed=true`;
+    const embedUrl = `${origin}/chat/${roomId}?embed=true${persistQuery}`;
 
     // Generate high-resolution QR code
     let qrCode = '';
@@ -136,6 +172,9 @@ export async function POST(request) {
         tier: credentialTier,
         manageToken, // keep this secret — required to DELETE the room
         hasPassword: Boolean(password),
+        persistence: persistPublicKey
+          ? { enabled: true, publicKey: persistPublicKey, webhookUrl: persistWebhook || null }
+          : { enabled: false },
         createdAt: new Date(now).toISOString(),
         expiresAt: new Date(expiresAt).toISOString(),
         expiresInMinutes: Number(expiresInMinutes) || 120,
@@ -208,6 +247,9 @@ export async function GET(request) {
             createdAt: meta.createdAt,
             expiresAt: meta.expiresAt,
             maxParticipants: meta.maxParticipants,
+            persistence: meta.persistPublicKey
+              ? { enabled: true, publicKey: meta.persistPublicKey, webhookUrl: meta.persistWebhook || null }
+              : { enabled: false },
           }
           : null,
       },

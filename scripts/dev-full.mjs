@@ -83,8 +83,16 @@ process.on('SIGTERM', () => shutdown(0));
 
 console.log('Starting MUVLK local stack: signaling (:8080) + Next.js (:3000). Ctrl+C to stop.\n');
 
+const withBot = process.argv.includes('--with-bot') || process.env.WITH_BOT === '1';
+
 // 1) Signaling server — plain node (no shell; handles a node path with spaces).
 run('signaling', process.execPath, ['services/signaling-server/server.js'], '\x1b[36m', false);
 
 // 2) Next.js dev — via npm. On Windows the npm shim needs a shell to resolve.
 run('next', isWin ? 'npm.cmd' : 'npm', ['run', 'dev:next'], '\x1b[35m', isWin);
+
+// 3) Optional WhatsApp Bot service — runs if --with-bot flag is provided
+if (withBot) {
+  run('wa-bot', process.execPath, ['services/whatsapp-bot/server.mjs'], '\x1b[32m', false);
+}
+
