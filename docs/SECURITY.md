@@ -21,8 +21,10 @@ algorithms does not make the JavaScript implementation a FIPS-validated cryptogr
 - **Media** is protected by WebRTC's DTLS-SRTP and, where the browser supports Insertable Streams,
   an additional per-frame AES-256-GCM end-to-end layer with per-direction keying and a replay window.
   The extra layer defaults ON for supported browsers unless a saved preference explicitly disables it.
-  It attaches only when both participants enable it. One-sided enablement uses DTLS-SRTP alone.
+  When enabled, transforms attach before media is exposed, including while the peer's authenticated
+  preference is pending. A one-sided setting mismatch blocks the call rather than disabling the layer.
   Replacement RTP senders share a counter allocator within their call worker to avoid nonce reuse.
+  Failed worker/context replacement leaves blocking transforms in place; it cannot resume as plaintext.
 
 Key establishment is a **hybrid post-quantum handshake**: X25519 (classical) combined with ML-KEM-768/1024
 (post-quantum, FIPS 203). Breaking either primitive alone does not compromise the session, so recorded
@@ -146,7 +148,7 @@ In production the app serves a strict, per-request **nonce-based CSP** (`strict-
   provide high entropy; the CSPRNG invite secret is the strong source. Share the full invite link.
 - **Loss of end-to-end frame media encryption on unsupported browsers.** If Insertable Streams are
   unavailable, media falls back to WebRTC transport encryption (DTLS-SRTP) without the extra per-frame
-  E2EE layer. The same applies when either participant explicitly disables extra frame encryption.
+  E2EE layer when both participants use the OFF setting. An ON/OFF mismatch blocks the call.
 
 ## Reproducible internal checks
 

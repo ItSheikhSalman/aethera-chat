@@ -470,6 +470,7 @@ export class PeerManager {
       this._handleData(fromPeerId, data, conn);
     };
 
+    this.transport.onMediaEndpointReady = (peerId, pc) => this.onMediaEndpointReady?.(pc, peerId);
     this.transport.onTrack = (peerId, track, streams) => {
       let call = this.mediaConnections.get(peerId);
       if (!call) {

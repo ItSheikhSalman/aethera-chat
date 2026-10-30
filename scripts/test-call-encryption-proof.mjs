@@ -92,6 +92,13 @@ try {
     connections.push(...pcs);
     const attachAlice = attachFor('alice', 'bob', aliceOn, bobOn, root);
     const attachBob = attachFor('bob', 'alice', bobOn, aliceOn, root);
+    if (aliceOn !== bobOn) {
+      assert.throws(() => attachAlice(pcs[0], 'bob', 'proof-call'));
+      assert.throws(() => attachBob(pcs[1], 'alice', 'proof-call'));
+      check(`Alice ${aliceOn ? 'ON' : 'OFF'}, Bob ${bobOn ? 'ON' : 'OFF'}: mismatched call is rejected`, true);
+      report.combinations.push({ aliceOn, bobOn, rejected: true });
+      continue;
+    }
     attachAlice(pcs[0], 'bob', 'proof-call');
     attachBob(pcs[1], 'alice', 'proof-call');
     const endpoints = pcs.flatMap(pc => [...pc.getSenders(), ...pc.getReceivers()]);
@@ -121,7 +128,18 @@ try {
     }
     workers.at(-1).onerror();
     check('Worker failure disables outgoing media and keeps transforms attached', pcs[1].getSenders().every(sender => !sender.track.enabled && sender.transform));
+    assert.throws(() => attachBob(pcs[1], 'alice', 'proof-call'));
+    check('A failed worker cannot silently resume the encrypted call', true);
   }
+  const pending = connection(); connections.push(pending);
+  attachFor('alice', 'bob', true, undefined, root)(pending, 'bob', 'pending-call');
+  check('Encryption attaches while the authenticated remote preference is still pending', pending.getSenders().every(sender => sender.transform?.options.operation === 'encrypt'));
+  const goodWorker = globalThis.Worker;
+  globalThis.Worker = class { constructor() { throw new Error('Injected worker creation failure'); } };
+  try {
+    assert.throws(() => attachPeerConnectionE2EE(pending, root, { callId: 'replacement-context', localPeerId: 'alice', remotePeerId: 'bob' }));
+    check('Failed context replacement preserves blocking transforms instead of exposing plaintext', pending.getSenders().every(sender => sender.transform));
+  } finally { globalThis.Worker = goodWorker; }
   report.passed = true;
 } catch (error) {
   report.passed = false;

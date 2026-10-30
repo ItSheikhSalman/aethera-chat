@@ -77,8 +77,8 @@ Callbacks only accept events from the mounted iframe and its expected origin. Th
 Protocol V3 selects its cryptographic suite according to room policy. V3 uses hybrid X25519 and ML-KEM key establishment; the negotiated suite determines the ML-KEM variant and identity signatures. Message protection uses a hybrid ratchet and authenticated encryption. Host moderation uses ECDSA P-256 signatures.
 
 Calls have WebRTC transport encryption. Extra per-frame AES-256-GCM encryption defaults ON in supported
-browsers unless explicitly disabled, and requires both participants to enable it. If either side is OFF
-or unsupported, the call uses DTLS-SRTP alone. Verify safety numbers through an independent channel when
+browsers unless explicitly disabled. An ON/OFF mismatch blocks the call. Calls use DTLS-SRTP alone only
+when both sides use OFF (including unsupported browsers). Verify safety numbers through an independent channel when
 confirming identity. Files use independent random encryption keys and nonce prefixes per recipient.
 
 To archive encrypted messages, send a base64 32-byte X25519 public key as `persistence.publicKey` and an HTTPS URL as `persistence.webhookUrl` during API creation. The returned embed URL carries these options. Keep archive private keys in your own trusted backend.
@@ -94,5 +94,6 @@ To archive encrypted messages, send a base64 32-byte X25519 public key as `persi
 - Keep a random persistent `SESSION_SECRET` of at least 32 characters. An optional independent `MUVLK_STORAGE_SECRET` encrypts account/room files. Retain these secrets separately from exported data backups.
 - Keep bot auth sessions/settings private and durable. The bot folder has its own dependencies, tests and Dockerfile.
 - Use shared storage before scaling to multiple Next.js instances.
+- Room password derivation accepts at most four concurrent jobs and rejects excess work before scrypt starts.
 
 See [SELF_HOSTING.md](SELF_HOSTING.md) for transport deployment.

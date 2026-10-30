@@ -5,7 +5,7 @@
     "type":  "module",
     "scripts":  {
                     "start":  "node server.mjs",
-                    "test":  "node test.mjs"
+                    "test":  "node --test test.mjs control.test.mjs"
                 },
     "dependencies":  {
                          "qrcode":  "1.5.4",

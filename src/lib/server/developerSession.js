@@ -15,6 +15,7 @@ export function requestOrigin(request) {
       const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0].trim();
       if (forwarded === 'http' || forwarded === 'https') protocol = forwarded + ':';
     }
+    if (host.length > 260 || !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d{1,5})?$/i.test(host)) throw new Error('Invalid request host.');
     const parsed = new URL(protocol + '//' + host);
     if (parsed.username || parsed.password || parsed.pathname !== '/' || parsed.search || parsed.hash || parsed.host.toLowerCase() !== host.toLowerCase()) throw new Error('Invalid request host.');
     return parsed.origin;

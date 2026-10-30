@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { readStore, writeStore, updateStore } from './store.js';
 const scrypt = promisify(crypto.scrypt);
+let passwordJobs = 0;
+async function passwordDigest(password, salt) {
+  if (passwordJobs >= 4) throw new Error('Room password verification is busy. Please retry shortly.');
+  passwordJobs++;
+  try { return await scrypt(password, salt, 32); }
+  finally { passwordJobs--; }
+}
 const rooms = globalThis.__muvlkDirectory ||= new Map();
 const attempts = globalThis.__muvlkRoomAttempts ||= new Map();
 const limits = globalThis.__muvlkDirectoryLimits ||= new Map();
@@ -50,7 +57,7 @@ export async function registerRoom({ title = 'Private room', password = '', requ
   if (roomId && liveRoom(roomId)) throw new Error('This room code is already in use.');
   if (!roomId) do { roomId = Array.from(crypto.randomBytes(6), n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join(''); } while (rooms.has(roomId));
   const salt = crypto.randomBytes(16).toString('hex');
-  const room = { roomId, title: String(title).slice(0, 100), requiresApproval: Boolean(requiresApproval), hostPub, secret: crypto.randomBytes(32).toString('hex'), manageToken: crypto.randomBytes(32).toString('hex'), salt, passwordHash: password ? (await scrypt(password, salt, 32)).toString('hex') : null, locked: false, expiresAt: Date.now() + Math.min(1440, Math.max(5, Number(expiresInMinutes) || 240)) * 60000 };
+  const room = { roomId, title: String(title).slice(0, 100), requiresApproval: Boolean(requiresApproval), hostPub, secret: crypto.randomBytes(32).toString('hex'), manageToken: crypto.randomBytes(32).toString('hex'), salt, passwordHash: password ? (await passwordDigest(password, salt)).toString('hex') : null, locked: false, expiresAt: Date.now() + Math.min(1440, Math.max(5, Number(expiresInMinutes) || 240)) * 60000 };
   if (liveRoom(roomId)) throw new Error('This room code is already in use.');
   await updateStore('rooms', EMPTY, data => {
     data.rooms = data.rooms.filter(value => value.expiresAt > Date.now());
@@ -67,13 +74,14 @@ export async function joinDirectoryRoom({ roomId, password = '', client = 'local
   const key = client + ':' + room.roomId;
   const now = Date.now();
   for (const [id, value] of attempts) if (value.until <= now) attempts.delete(id);
+  if (!attempts.has(key) && attempts.size >= 20000) throw new Error('Room access is busy. Please retry shortly.');
   const entry = attempts.get(key) || { count: 0, until: now + 60000 };
   if (entry.count >= 5) throw new Error('Too many incorrect passwords. Try again in one minute.');
   if (room.passwordHash) {
     const expectedHash = room.passwordHash;
     if (typeof password !== 'string' || !password || password.length > 128) throw new Error('Enter the room password.');
     entry.count++; attempts.set(key, entry);
-    const actual = await scrypt(password, room.salt, 32);
+    const actual = await passwordDigest(password, room.salt);
     if (!crypto.timingSafeEqual(actual, Buffer.from(expectedHash, 'hex'))) throw new Error('Incorrect room password. Please try again.');
   }
   const current = liveRoom(roomId);
@@ -85,7 +93,7 @@ export async function joinDirectoryRoom({ roomId, password = '', client = 'local
 }
 export async function manageDirectoryRoom(id, token, changes) {
   const room = liveRoom(id);
-  if (!room || typeof token !== 'string' || token.length !== room.manageToken.length || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(room.manageToken))) throw new Error('Invalid room management credentials.');
+  if (!room || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(room.manageToken))) throw new Error('Invalid room management credentials.');
   if (changes.end) return updateStore('rooms', EMPTY, data => {
     const current = data.rooms.find(value => value.roomId === room.roomId);
     if (!current || current.manageToken !== token) throw new Error('Invalid room management credentials.');
@@ -96,7 +104,7 @@ export async function manageDirectoryRoom(id, token, changes) {
   let nextHash;
   if (Object.hasOwn(changes, 'password')) {
     if (typeof changes.password !== 'string' || changes.password.length > 128) throw new Error('Password must be at most 128 characters.');
-    nextHash = changes.password ? (await scrypt(changes.password, room.salt, 32)).toString('hex') : null;
+    nextHash = changes.password ? (await passwordDigest(changes.password, room.salt)).toString('hex') : null;
   }
   await updateStore('rooms', EMPTY, data => {
     const current = data.rooms.find(value => value.roomId === room.roomId && value.expiresAt > Date.now());

@@ -19,6 +19,8 @@ const { sameOrigin, requestOrigin } = await import('../src/lib/server/developerS
 const { issueKey, verifyKey, revokeKey } = await import('../src/lib/server/apiKeys.js');
 const { PeerManager } = await import('../src/lib/peer.js');
 const { SignalingClient } = await import('../src/lib/transport/signalingClient.js');
+const { NativeWebRTCTransport } = await import('../src/lib/transport/nativeWebRTC.js');
+const { registerRoom, joinDirectoryRoom, manageDirectoryRoom } = await import('../src/lib/server/roomDirectory.js');
 const { parseEnvelopeFromWire } = await import('../src/lib/crypto/production/messageEnvelope.js');
 const { initRatchetSession, ratchetEncrypt } = await import('../src/lib/crypto/production/ratchet.js');
 const { sendFileToPeers, decryptChunk } = await import('../src/lib/crypto/production/fileTransfer.js');
@@ -40,6 +42,23 @@ check('Cross-site credential mutations are rejected', !sameOrigin(new Request('h
 check('Missing-origin same-site browser mutations are rejected', !sameOrigin(new Request('https://service.test/api/v1/keys', { headers: { 'Sec-Fetch-Site': 'same-site' } })));
 assert.throws(() => requestOrigin(new Request('https://service.test/api', { headers: { Host: 'attacker@service.test' } })));
 check('Malformed Host cannot influence private API URLs', true);
+assert.throws(() => requestOrigin(new Request('https://service.test/api', { headers: { Host: 'bad".test' } })));
+check('Quoted Host cannot inject an API-generated embed URL', true);
+
+const protectedRoom = await registerRoom({ hostPub: '04' + '11'.repeat(64), password: 'Isolated-room-password' });
+const passwordBurst = await Promise.allSettled(Array.from({ length: 12 }, (_, i) => joinDirectoryRoom({ roomId: protectedRoom.roomId, password: 'Isolated-room-password', client: 'test-' + i })));
+check('Password derivation concurrency is bounded before expensive work', passwordBurst.filter(item => item.status === 'fulfilled').length === 4 && passwordBurst.filter(item => item.status === 'rejected' && /busy/.test(item.reason.message)).length === 8);
+check('Normal room access recovers after a bounded password burst', (await joinDirectoryRoom({ roomId: protectedRoom.roomId, password: 'Isolated-room-password' })).roomId === protectedRoom.roomId);
+await assert.rejects(manageDirectoryRoom(protectedRoom.roomId, '\u00e9'.repeat(64), {}), /Invalid room management credentials/);
+check('Malformed management tokens fail without timingSafeEqual length errors', true);
+
+const transport = Object.create(NativeWebRTCTransport.prototype), senders = [], order = [];
+const pc = { signalingState: 'stable', getSenders: () => senders, getTransceivers: () => [], addTrack(track) { order.push('add'); const sender = { track }; senders.push(sender); return sender; }, removeTrack(sender) { sender.track = null; } };
+transport.peers = new Map([['bob', { peerIdHex: 'bob', pc, mediaSenders: new Map() }]]);
+transport.onMediaEndpointReady = () => { order.push('protect'); if (senders.length) throw new Error('Injected transform failure'); };
+assert.throws(() => transport.startCall('bob', { getTracks: () => [{ kind: 'video', readyState: 'live' }] }), /Injected transform failure/);
+check('Media is gated before initial sender creation', order[0] === 'protect');
+check('Transform failure immediately removes the newly added outgoing track', senders.length === 1 && senders[0].track === null);
 
 writeStore('billing', { orders: [], subscriptions: { [mail]: { status: 'active', planId: 'developer', expiresAt: new Date(Date.now() + 60000).toISOString() } } });
 const issued = await issueKey({ name: 'Isolated test', email: mail });

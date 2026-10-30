@@ -243,9 +243,21 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   // ---- Media ----
 
+  _secureMediaEndpoints(state) {
+    try { this.onMediaEndpointReady?.(state.peerIdHex, state.pc); }
+    catch (error) {
+      for (const sender of state.pc.getSenders()) {
+        try { state.pc.removeTrack(sender); } catch { /* Already closed. */ }
+      }
+      throw error;
+    }
+  }
+
   startCall(peerIdHex, localStream, metadata = {}) {
     const state = this.peers.get(peerIdHex);
     if (!state || state.pc.signalingState === 'closed') throw new Error('Participant is disconnected');
+
+    this._secureMediaEndpoints(state);
 
     this.localStream = localStream;
     const updates = [];
@@ -258,6 +270,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
         (!t.sender.track || t.sender.track.kind === track.kind)
       );
       if (reusable) {
+        this._secureMediaEndpoints(state);
         reusable.direction = 'sendrecv';
         updates.push(reusable.sender.replaceTrack(track));
         reusable.sender.setStreams?.(localStream);
@@ -266,6 +279,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       }
       const sender = state.pc.addTrack(track, localStream);
       state.mediaSenders.set(track.kind, sender);
+      this._secureMediaEndpoints(state);
     }
     return Promise.all(updates);
   }
@@ -293,6 +307,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     for (const sender of state.pc.getSenders()) {
       if (sender.track === oldTrack || (oldTrack && sender.track?.kind === oldTrack.kind)) {
+        this._secureMediaEndpoints(state);
         await sender.replaceTrack(newTrack);
         if (newTrack) {
           state.mediaSenders.set(newTrack.kind, sender);
@@ -306,6 +321,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     const state = this.peers.get(peerIdHex);
     if (!state) throw new Error('Participant is disconnected');
     const transceiver = state.pc.getTransceivers().find(t => !t.stopped && t.receiver.track.kind === 'video');
+    this._secureMediaEndpoints(state);
     if (transceiver) {
       await transceiver.sender.replaceTrack(track);
       transceiver.direction = track ? 'sendrecv' : 'recvonly';
@@ -313,6 +329,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       state.mediaSenders.set('video', transceiver.sender);
     } else if (track) {
       state.mediaSenders.set('video', state.pc.addTrack(track, stream));
+      this._secureMediaEndpoints(state);
     }
   }
 
@@ -489,6 +506,11 @@ export class NativeWebRTCTransport extends TransportAdapter {
     // ---- Media Track Handling ----
 
     pc.ontrack = (event) => {
+      try { this._secureMediaEndpoints(state); }
+      catch {
+        event.track.stop();
+        return;
+      }
       if (this.onTrack) {
         this.onTrack(remotePeerHex, event.track, event.streams);
       }

@@ -148,6 +148,21 @@ try {
   await remoteVideo(guest, 1);
   await leave();
   console.log('PASS: repeated call, screen sharing from audio-only and camera upgrade.');
+  if (encryptedMedia) {
+    const captureCount = await guest.evaluate(() => window.__testCapturedTracks.length);
+    await guest.getByTitle('User settings').click();
+    await guest.getByRole('switch', { name: 'Additional call encryption', exact: true }).click();
+    await expect(guest.getByRole('switch', { name: 'Additional call encryption', exact: true })).toHaveAttribute('aria-checked', 'false');
+    await guest.getByRole('button', { name: 'Close settings' }).click();
+    await host.getByTitle('Video Call', { exact: true }).click();
+    await expect(host.getByRole('dialog', { name: 'Meeting', exact: true })).toHaveCount(0, { timeout: 20000 });
+    await expect(guest.getByRole('dialog', { name: 'Meeting', exact: true })).toHaveCount(0);
+    expect(await guest.evaluate(() => window.__testCapturedTracks.length)).toBe(captureCount);
+    await guest.getByTitle('User settings').click();
+    await guest.getByRole('switch', { name: 'Additional call encryption', exact: true }).click();
+    await guest.getByRole('button', { name: 'Close settings' }).click();
+    console.log('PASS: a real ON/OFF encryption mismatch rejects the call before recipient capture.');
+  }
   await guest.evaluate(() => { window.__denyCapture = true; });
   await host.getByTitle('Video Call', { exact: true }).click();
   await guest.getByRole('button', { name: /Accept|Answer/ }).click({ timeout: 20000 });

@@ -24,8 +24,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + '/chat/ABC234');
-  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
+  await page.goto(base + '/chat/ABC234', { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible({ timeout: 30000 });
   const card = await page.locator('.room-entry-card').boundingBox();
   expect(card.x).toBeGreaterThan(600); expect(card.x + card.width).toBeLessThan(1441);
   await page.screenshot({ path: path.join(folder, 'missing-room-desktop.png') });
@@ -49,6 +49,13 @@ try {
   const code = await new Promise(resolve => access.on('exit', resolve));
   if (code !== 0) throw new Error('Room access browser checks failed: ' + output);
   console.log(output);
+  if (process.env.TEST_ROOM_CALLS === '1') {
+    const calls = spawn(process.execPath, ['scripts/test-room-browser.mjs'], { env: { ...env, TEST_BASE_URL: base, TEST_MEDIA_E2EE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let callOutput = ''; for (const stream of [calls.stdout, calls.stderr]) stream.on('data', data => { callOutput = (callOutput + data).slice(-16000); });
+    const callCode = await new Promise(resolve => calls.on('exit', resolve));
+    if (callCode !== 0) throw new Error('Encrypted call browser checks failed: ' + callOutput);
+    console.log(callOutput);
+  }
   await fs.writeFile(path.join(folder, 'result.json'), JSON.stringify({ passed: true, joining: true, responsiveLayout: true, privateMessages: true }));
 } catch (error) {
   await fs.writeFile(path.join(folder, 'failure.txt'), error.stack + '\n' + logs); throw error;

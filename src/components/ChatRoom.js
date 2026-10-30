@@ -674,18 +674,16 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // directions), and is safe to call repeatedly as senders/receivers appear.
   const attachCallE2EE = useCallback((peerConnection, peerId, callId) => {
     if (!peerConnection) return;
-    // Per-frame media E2EE is an OPT-IN extra layer. Only attach it when BOTH this
-    // user and the remote peer asked for it — otherwise one side would encrypt
-    // frames the other can't decrypt, blacking out the video. The condition is
-    // symmetric (each peer ANDs the same two booleans), so either both attach
-    // sender+receiver transforms or neither does, and default calls stay on plain
-    // DTLS-SRTP which renders reliably.
-    if (!mediaE2EEEnabledRef.current || remoteE2EEPrefRef.current.get(peerId) !== true) return;
+    // Install encryption before exposing media, including while the peer's
+    // authenticated preference is pending. A mismatch never disables it.
+    const remotePreference = remoteE2EEPrefRef.current.get(peerId);
+    if (remotePreference !== undefined && remotePreference !== mediaE2EEEnabledRef.current) throw new Error('Both participants must use the same call encryption setting.');
+    if (!mediaE2EEEnabledRef.current) return;
     const p = peerRef.current;
     const keys = p?.sharedKeys?.get(peerId);
     const sharedKey = keys ? keys.mediaCallRoot : null;
     const localPeerId = p?.peer?.id;
-    if (!sharedKey || !localPeerId) return;
+    if (!sharedKey || !localPeerId) throw new Error('Secure media keys are not ready.');
     const id = resolveCallId(peerId, callId);
     attachPeerConnectionE2EE(peerConnection, sharedKey, {
       callId: id,
@@ -811,6 +809,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
     const peer = new PeerManager();
     peerRef.current = peer;
+    peer.onMediaEndpointReady = attachCallE2EE;
 
     const fileReceiver = new FileReceiver();
     fileReceiverRef.current = fileReceiver;
@@ -990,6 +989,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       // Record whether the caller opted into per-frame media E2EE so our attach
       // logic can AND it with our own preference.
       remoteE2EEPrefRef.current.set(peerId, data.e2ee === true);
+      if ((data.e2ee === true) !== mediaE2EEEnabledRef.current) {
+        peer.connections.get(peerId)?.send({ type: 'call-end' });
+        peer.mediaConnections.get(peerId)?.close();
+        peer.mediaConnections.delete(peerId);
+        addToast('Call blocked: both participants must use the same encryption setting.', 'warning');
+        return;
+      }
       reattachCallE2EE(peerId);
 
       if (callStateRef.current && localStreamRef.current) {
@@ -1046,6 +1052,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setCallStartTime(data.startTime);
       // The answerer tells us whether it opted into per-frame media E2EE.
       remoteE2EEPrefRef.current.set(peerId, data.e2ee === true);
+      if ((data.e2ee === true) !== mediaE2EEEnabledRef.current) {
+        peer.connections.get(peerId)?.send({ type: 'call-end' });
+        peer.mediaConnections.get(peerId)?.close();
+        peer.onCallEnd(peerId);
+        addToast('Call blocked: the other participant must enable additional encryption.', 'warning');
+        return;
+      }
       reattachCallE2EE(peerId);
     };
 
@@ -2995,7 +3008,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <div style={{ paddingRight: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Additional call encryption</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                  Adds a per-frame end-to-end layer over your calls. Both people in the call must turn this on.
+                  Encrypts every call frame. When ON, calls are blocked if the other participant has it OFF.
                 </div>
               </div>
               <button
@@ -3445,7 +3458,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             <dl className="security-facts">
               <div><dt>Messages</dt><dd>{peers.length ? 'Encrypted session established' : 'Waiting for a participant'}</dd></div>
               <div><dt>Media transport</dt><dd>WebRTC encryption</dd></div>
-              <div><dt>Extra media encryption</dt><dd>{mediaE2EEEnabled ? 'Enabled when both participants opt in' : 'Off'}</dd></div>
+              <div><dt>Extra media encryption</dt><dd>{mediaE2EEEnabled ? 'Required; mismatched calls are blocked' : 'Off'}</dd></div>
               <div><dt>Room access</dt><dd>{joinApprovalEnabled ? 'Host approval required' : 'Automatic admission'}{directoryHasPassword ? ' / Password protected' : ''}</dd></div>
             </dl>
             <p className="security-description">

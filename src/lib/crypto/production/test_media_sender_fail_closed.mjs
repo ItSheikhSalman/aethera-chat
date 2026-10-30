@@ -16,7 +16,7 @@
 //   (1) controller.enqueue is NEVER called for a frame whose encryption failed
 //       (nothing reaches the writable / downstream transport);
 //   (2) the original plaintext bytes are never emitted downstream;
-//   (3) the failure is warned exactly once (fail-closed, not silent-forever spam);
+//   (3) private media details are not written to console warnings;
 //   (4) CONTROL: with real crypto, the same frame IS enqueued, and what is emitted
 //       is header+ciphertext (protocol byte 2), NOT the plaintext — proving the
 //       test would catch a regression that leaks plaintext on the success path too.
@@ -171,10 +171,7 @@ async function main() {
     failResult.emitted.length === 0);
   check('FAIL-CLOSED: original plaintext frame never forwarded downstream',
     !anyEmittedContainsPlaintext(failResult.emitted, plaintext));
-  check('failure is surfaced via a warning (fail-closed, observable)',
-    warnCalls.some((w) => /encryption failed/i.test(w) && /fail-closed|no plaintext/i.test(w)));
-  check('warning emitted exactly once across 3 failing frames in one sender (warn-once guard)',
-    warnCalls.filter((w) => /frame encryption failed/i.test(w)).length === 1);
+  check('private media failures produce no console warnings', warnCalls.length === 0);
 
   // ---------- CASE 2 (CONTROL): real crypto -> frame IS encrypted & enqueued ----------
   const okResult = await runFrames([plaintext]);

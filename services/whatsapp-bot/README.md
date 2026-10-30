@@ -2,6 +2,11 @@
 
 This folder is a standalone Node.js service and administrator control panel. Customers never receive the panel password or access to settings. The bot talks to the Muvlk website through an authenticated HTTP bridge.
 
+Private control/bridge endpoints authenticate before reading request bodies. The panel rejects
+cross-site/malformed-host requests, bounds JSON by bytes, and applies request and connection limits.
+Administrator sessions keep token hashes in memory; logout and an administrator password change revoke
+old cookies. Sessions reset on a bot restart. `npm test` includes isolated control-API attack checks.
+
 ## Run and control
 
 From the project root, run `npm run bot`. For a separate copy of this folder, run `npm install` and then `npm start` here. Node.js 24 is recommended. Open **http://127.0.0.1:3001**.
