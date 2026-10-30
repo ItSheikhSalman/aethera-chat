@@ -285,10 +285,10 @@ function handleRoomJoin(ws, state, msg, clientIp) {
   // Leave previous room if any
   if (state.rendezvousId && state.peerId) {
     roomManager.leaveRoom(state.rendezvousId, state.peerId);
+    rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
   }
-
-  state.rendezvousId = msg.rendezvousId;
-  state.peerId = msg.peerId;
+  state.rendezvousId = null;
+  state.peerId = null;
 
   const result = roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
 
@@ -296,6 +296,8 @@ function handleRoomJoin(ws, state, msg, clientIp) {
     sendError(ws, result.error);
     return;
   }
+  state.rendezvousId = msg.rendezvousId;
+  state.peerId = msg.peerId;
 
   // Send peer list to the joining peer
   sendJson(ws, {
@@ -483,9 +485,7 @@ function handleTurnCredentialRequest(ws, state, clientIp) {
 // ---- Helpers ----
 
 function sendJson(ws, obj) {
-  if (ws.readyState === 1) {
-    try { ws.send(JSON.stringify(obj)); } catch (e) { /* ignore */ }
-  }
+  roomManager._send(ws, JSON.stringify(obj));
 }
 
 function sendError(ws, message) {
@@ -522,8 +522,8 @@ httpServer.listen(config.port, config.host, () => {
 // ---- Self-Ping Keep-Alive (free-tier anti-sleep) ----
 // Render's free tier stops the instance after ~15 min without inbound HTTP,
 // and a cold start then takes ~30–60s during which no room can rendezvous.
-// While the instance IS running, a periodic request to its own PUBLIC URL
-// counts as inbound traffic and resets that idle timer, so it never sleeps.
+// A running process can request its public health URL. This cannot repair a
+// failed deployment, wake a stopped process, or bypass provider usage limits.
 // (Waking a STOPPED instance still needs an external hit — that is the
 // .github/workflows/keep-alive.yml cron; a stopped instance cannot ping
 // itself.) Disabled locally: it only arms when a public base URL is known,
@@ -532,14 +532,13 @@ const selfPingBase = process.env.SELF_PING_URL || process.env.RENDER_EXTERNAL_UR
 if (selfPingBase && typeof fetch === 'function') {
   const healthUrl = `${selfPingBase.replace(/\/+$/, '')}/healthz`;
   // 5 min < Render's ~15 min idle window, with margin for a missed tick.
-  const SELF_PING_INTERVAL_MS = parseInt(process.env.SELF_PING_INTERVAL_MS || '300000', 10);
+  const configuredPingInterval = Number(process.env.SELF_PING_INTERVAL_MS || '300000');
+  const SELF_PING_INTERVAL_MS = Number.isInteger(configuredPingInterval) && configuredPingInterval >= 60000 && configuredPingInterval <= 2147483647 ? configuredPingInterval : 300000;
   console.log(`[KeepAlive] Self-ping enabled → ${healthUrl} every ${Math.round(SELF_PING_INTERVAL_MS / 1000)}s`);
   const timer = setInterval(async () => {
     try {
-      const controller = new AbortController();
-      const t = setTimeout(() => controller.abort(), 30000);
-      const res = await fetch(healthUrl, { signal: controller.signal, headers: { 'user-agent': 'muvlk-self-ping' } });
-      clearTimeout(t);
+      const res = await fetch(healthUrl, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'muvlk-self-ping' } });
+      await res.arrayBuffer();
       if (!res.ok) console.warn(`[KeepAlive] Self-ping got HTTP ${res.status}`);
     } catch (err) {
       // Never let a transient failure crash the process — just log and retry

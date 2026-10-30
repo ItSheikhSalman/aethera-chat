@@ -143,6 +143,7 @@ export const SignalingSizeLimits = Object.freeze({
 export const TRANSPORT_CHUNK_FALLBACK_SIZE = 16384; // 16 KiB safe default
 export const TRANSPORT_SEND_QUEUE_HIGH_WATERMARK = 1048576;  // 1 MiB
 export const TRANSPORT_SEND_QUEUE_LOW_WATERMARK  = 262144;   // 256 KiB
+export const TRANSPORT_SEND_QUEUE_MAX_BYTES = 4 * 1024 * 1024;
 
 // ---- ICE / Connection Constants ----
 export const MAX_ICE_RESTARTS = 3;

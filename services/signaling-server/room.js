@@ -77,6 +77,9 @@ class RoomManager {
 
     // Track room creation per IP
     this.ipRoomCount = new Map(); // ip -> count
+    this.socketMemberships = new WeakMap();
+    this.activeSocketCount = 0;
+    this.maxBufferedBytes = config.maxBufferedBytes || 1024 * 1024;
 
     // Cleanup timer
     this._cleanupInterval = setInterval(() => this._cleanup(), 60000);
@@ -91,6 +94,7 @@ class RoomManager {
    * @returns {{ ok?: boolean, error?: string, peers?: string[] }}
    */
   joinRoom(rendezvousIdHex, peerIdHex, ws, clientIp) {
+    if (this.socketMemberships.has(ws)) return { error: 'Socket already joined a room' };
     let room = this.rooms.get(rendezvousIdHex);
 
     if (!room) {
@@ -106,7 +110,12 @@ class RoomManager {
     }
 
     const result = room.addPeer(peerIdHex, ws);
-    if (result.error) return result;
+    if (result.error) {
+      if (room.isEmpty()) this._removeRoom(rendezvousIdHex);
+      return result;
+    }
+    this.socketMemberships.set(ws, { rendezvousIdHex, peerIdHex });
+    this.activeSocketCount++;
 
     // Return existing peer list (excluding the joining peer)
     const peers = room.getPeerIds().filter(id => id !== peerIdHex);
@@ -122,6 +131,11 @@ class RoomManager {
     const room = this.rooms.get(rendezvousIdHex);
     if (!room) return;
 
+    const departing = room.peers.get(peerIdHex);
+    if (!departing) return;
+    this.socketMemberships.delete(departing.ws);
+    this.activeSocketCount--;
+
     room.removePeer(peerIdHex);
 
     // Notify remaining peers
@@ -129,12 +143,7 @@ class RoomManager {
       type: 'ROOM_LEAVE',
       peerId: peerIdHex,
     });
-    for (const remainingId of room.getPeerIds()) {
-      const ws = room.getPeerSocket(remainingId);
-      if (ws && ws.readyState === 1) { // WebSocket.OPEN
-        try { ws.send(notification); } catch (e) { /* ignore */ }
-      }
-    }
+    for (const { ws } of room.peers.values()) this._send(ws, notification);
 
     // Quick cleanup if empty
     if (room.isEmpty()) {
@@ -151,6 +160,8 @@ class RoomManager {
   _removeRoom(rendezvousIdHex) {
     const room = this.rooms.get(rendezvousIdHex);
     if (!room) return;
+    for (const { ws } of room.peers.values()) this.socketMemberships.delete(ws);
+    this.activeSocketCount -= room.peers.size;
     this.rooms.delete(rendezvousIdHex);
     if (room.creatorIp) {
       const remaining = (this.ipRoomCount.get(room.creatorIp) || 0) - 1;
@@ -181,12 +192,7 @@ class RoomManager {
     if (!ws || ws.readyState !== 1) return false;
 
     room.updateActivity(fromPeerHex);
-    try {
-      ws.send(message);
-      return true;
-    } catch (e) {
-      return false;
-    }
+    return this._send(ws, message);
   }
 
   /**
@@ -199,12 +205,9 @@ class RoomManager {
     const room = this.rooms.get(rendezvousIdHex);
     if (!room) return;
 
-    for (const peerId of room.getPeerIds()) {
+    for (const [peerId, { ws }] of room.peers) {
       if (peerId !== fromPeerHex) {
-        const ws = room.getPeerSocket(peerId);
-        if (ws && ws.readyState === 1) {
-          try { ws.send(message); } catch (e) { /* ignore */ }
-        }
+        this._send(ws, message);
       }
     }
   }
@@ -214,14 +217,18 @@ class RoomManager {
    * @param {WebSocket} ws
    */
   removePeerBySocket(ws) {
-    for (const [rendezvousId, room] of this.rooms) {
-      for (const [peerId, peerData] of room.peers) {
-        if (peerData.ws === ws) {
-          this.leaveRoom(rendezvousId, peerId);
-          return;
-        }
-      }
+    const member = this.socketMemberships.get(ws);
+    if (member) this.leaveRoom(member.rendezvousIdHex, member.peerIdHex);
+  }
+
+  _send(ws, message) {
+    if (!ws || ws.readyState !== 1) return false;
+    const bytes = typeof message === 'string' ? Buffer.byteLength(message) : message.byteLength;
+    if ((ws.bufferedAmount || 0) + bytes > this.maxBufferedBytes) {
+      try { ws.close(1013, 'Signaling receiver is too slow; reconnect.'); } catch {}
+      return false;
     }
+    try { ws.send(message); return true; } catch { return false; }
   }
 
   /**
@@ -230,7 +237,7 @@ class RoomManager {
   getStats() {
     return {
       activeRooms: this.rooms.size,
-      activeSockets: Array.from(this.rooms.values()).reduce((sum, r) => sum + r.peers.size, 0),
+      activeSockets: this.activeSocketCount,
     };
   }
 
@@ -263,6 +270,8 @@ class RoomManager {
     }
     this.rooms.clear();
     this.ipRoomCount.clear();
+    this.socketMemberships = new WeakMap();
+    this.activeSocketCount = 0;
   }
 }
 

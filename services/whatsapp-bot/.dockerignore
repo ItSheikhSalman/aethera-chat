@@ -8,5 +8,7 @@ auth_session
 auth_session.backup-*
 .env
 .env.local
+.env.*
+state
 *.log
 .git

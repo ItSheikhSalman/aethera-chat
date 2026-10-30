@@ -9,7 +9,9 @@ old cookies. Sessions reset on a bot restart. `npm test` includes isolated contr
 
 ## Run and control
 
-From the project root, run `npm run bot`. For a separate copy of this folder, run `npm install` and then `npm start` here. Node.js 24 is recommended. Open **http://127.0.0.1:3001**.
+In the standalone bot repository, run `npm ci` and then `npm start`. Inside the
+website repository you can also run `npm run bot` from its root. Node.js 24 is
+recommended. Open **http://127.0.0.1:3001**.
 
 The first start creates `settings.json` and `admin-password.txt` in this folder. Open the password file to sign in to the panel. Both files and the WhatsApp session are excluded from Git. Do not commit or share them.
 
@@ -42,14 +44,35 @@ The website stores the order and pending notifications together. The bot polls t
 
 ## Separate deployment
 
+The bot requires a long-running Node.js process for its WhatsApp WebSocket.
+It cannot run continuously inside Vercel request functions. The website can
+stay on Vercel and talk to this separate bot through the HTTPS bridge.
+
+No database service is required by the bot. Authentication is stored in
+encrypted local files; settings and delivery acknowledgements also use local
+files. Without persistent disk, redeploys/restarts can lose pairing and pending
+acknowledgements. A five-minute HTTP health check does not make disk persistent.
+
+Hosted platforms' `PORT` takes precedence over `WHATSAPP_PORT`. Set
+`WHATSAPP_HOST=0.0.0.0` when hosting. `GET /healthz` and `HEAD /healthz` return
+only process liveness without exposing a QR, phone number or configuration.
+`WHATSAPP_CONTROL_ORIGIN` is required for the public panel; on Render it falls
+back to the platform's `RENDER_EXTERNAL_URL`. This keeps origin checks and
+Secure administrator cookies enabled.
+
 Copy this folder into its own repository or hosting directory. It has its own `package.json`, Dockerfile, static panel and tests. Run `npm test` to check the bridge parsing without sending WhatsApp messages.
 
-The same repository can host the website, signaling and bot as separate services. For Render, apply
-the root `render-bot.yaml` blueprint separately and set `WHATSAPP_CONTROL_ORIGIN` to the bot's HTTPS
-admin URL, `MUVLK_API_URL` to the website's HTTPS URL, and the matching website/bot bridge secret.
-The blueprint uses a paid Starter instance with persistent `/state` storage; applying it creates
-hosting resources. Open the panel with its generated environment password and complete the number,
-payment and QR setup. Repository publication alone does not deploy or pair the bot.
+The website, signaling and bot can be separate services. The standalone bot
+repository includes an optional `render.yaml` for a free, ephemeral bot instance;
+it has no disk or database service. Re-pairing can be necessary after a restart.
+The website repository's separate `render-bot.yaml` is the optional paid Starter
+variant with persistent `/state` storage. Applying either blueprint creates
+hosting resources and is not part of publishing source to GitHub.
+
+Set `MUVLK_API_URL` to the website's HTTPS URL and use the same
+`WHATSAPP_BRIDGE_SECRET` in the bot and website environments. Open the panel
+with the generated environment password and complete the number, payment and
+QR setup. Repository publication alone does not deploy or pair the bot.
 
 For a separate host, set the API URL to your HTTPS Muvlk server. Configure the website's environment with the matching `WHATSAPP_BRIDGE_SECRET` from `settings.json`, plus `WHATSAPP_BOT_NUMBER`, `WHATSAPP_ADMIN_NUMBERS`, `MANUAL_PAYMENT_METHODS`, and a durable `SESSION_SECRET`. These are server settings, never `NEXT_PUBLIC_*` values. `MANUAL_PAYMENT_METHODS` is a JSON array of `{ "id": "...", "name": "...", "instructions": "..." }`.
 

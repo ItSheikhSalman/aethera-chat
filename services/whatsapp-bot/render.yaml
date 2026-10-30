@@ -1,0 +1,21 @@
+# Optional free bot host. The website and signaling are separate deployments.
+# Free instances have ephemeral files: restarting can require a new QR pairing.
+services:
+  - type: web
+    name: aethera-whatsapp-bot
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: WHATSAPP_HOST
+        value: 0.0.0.0
+      - key: WHATSAPP_CONTROL_PASSWORD
+        generateValue: true
+      - key: WHATSAPP_STATE_SECRET
+        generateValue: true
+      - key: MUVLK_API_URL
+        sync: false
+      - key: WHATSAPP_BRIDGE_SECRET
+        sync: false

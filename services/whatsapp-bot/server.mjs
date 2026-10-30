@@ -8,6 +8,8 @@ import { eventFromMessage, isBotCommand, sendEvent } from './bridge.mjs';
 import { createWhatsAppConnection } from './connection.mjs';
 import { createNotificationDelivery } from './delivery.mjs';
 import { useEncryptedAuthState } from './authState.mjs';
+import { runtimeConfig } from './runtimeConfig.mjs';
+const { port, host } = runtimeConfig();
 const config = () => {
   const saved = loadSettings();
   return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret };
@@ -78,8 +80,6 @@ function flushNotifications() { return delivery.pump().then(() => {
 }).catch(error => { deliveryError = error.message; connection.setError(deliveryError); }); }
 const deliveryTimer = setInterval(() => { void flushNotifications(); }, 1000);
 const server = createControlServer(connection);
-const port = Number(process.env.WHATSAPP_PORT || 3001);
-const host = process.env.WHATSAPP_HOST || '127.0.0.1';
 server.listen(port, host, () => {
   console.log(`[Muvlk bot] Admin control: http://${host}:${port}`);
   console.log(process.env.WHATSAPP_CONTROL_PASSWORD ? '[Muvlk bot] Administrator password is managed through the environment.' : '[Muvlk bot] Administrator password file: ' + passwordFile);

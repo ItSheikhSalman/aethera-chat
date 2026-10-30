@@ -4,17 +4,23 @@
 //   1. 1,000 sequential transport frames encode/decode without bit-flip corruption
 //   2. 500 + 500 bidirectional message processing
 //   3. Boundary chunking: 1-byte, 16 KiB boundary, 64 KiB large payload
-//   4. High-throughput framing performance (>10,000 ops/sec)
-//   5. Reassembly of multi-chunk payloads under stress
+//   4. Bounded queues, congestion recovery and retry ordering
+//   5. Production chunking/reassembly with negotiated SCTP limits
+// These use simulated channels; they do not certify live user capacity.
 // ============================================================
 
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from '@noble/hashes/utils.js';
+import strictAssert from 'node:assert/strict';
+import { NativeWebRTCTransport } from '../nativeWebRTC.js';
 import {
   TransportFrameType,
   encodeTransportFrame,
   decodeTransportFrame,
   TRANSPORT_CHUNK_FALLBACK_SIZE,
+  TRANSPORT_FRAME_HEADER_SIZE_V2,
+  TRANSPORT_SEND_QUEUE_HIGH_WATERMARK,
+  TRANSPORT_SEND_QUEUE_MAX_BYTES,
 } from '../transportTypes.js';
 
 let passed = 0;
@@ -31,6 +37,8 @@ function assert(name, condition, extra = '') {
 }
 
 export async function runTransportStressTests() {
+  passed = 0;
+  failed = 0;
   console.log('=== MUVLK Phase 6 Transport Stress Suite ===\n');
 
   // Test 1: 1,000 sequential frames encode/decode without corruption
@@ -105,6 +113,103 @@ export async function runTransportStressTests() {
   }
   assert('64 KiB payload split across 4 chunks reassembles bit-for-bit',
     Buffer.from(reassembled).equals(Buffer.from(p64k)));
+
+  const transport = Object.create(NativeWebRTCTransport.prototype);
+  const states = [];
+  const channelState = (maxMessageSize = TRANSPORT_CHUNK_FALLBACK_SIZE) => {
+    const sent = [];
+    const state = {
+      peerIdHex: 'simulated-peer', pc: { sctp: { maxMessageSize } },
+      dataChannel: { readyState: 'open', bufferedAmount: 0, send(buffer) { sent.push(new Uint8Array(buffer).slice()); } },
+      sendQueue: [], sendQueueHead: 0, sendQueueBytes: 0, sendPaused: false, sendRetryTimer: null,
+      nextFrameId: 0n, transportSessionId: randomBytes(16),
+      activeReassemblies: new Map(), activeReassemblyBytes: 0,
+      receivedFrameIds: new Set(), receivedFrameIdLimit: 10000,
+    };
+    states.push(state);
+    return { state, sent };
+  };
+  try {
+    const { state, sent } = channelState();
+    state.dataChannel.bufferedAmount = TRANSPORT_SEND_QUEUE_HIGH_WATERMARK;
+    for (let i = 0; i < 2000; i++) {
+      transport._sendWithFlowControl(state, new Uint8Array([i >> 8, i & 255]), TransportFrameType.CONTROL);
+    }
+    assert('Congestion retains 2,000 messages without sending past the high watermark',
+      sent.length === 0 && state.sendQueueBytes === 2000 * (2 + TRANSPORT_FRAME_HEADER_SIZE_V2));
+    const before = { bytes: state.sendQueueBytes, length: state.sendQueue.length, id: state.nextFrameId };
+    strictAssert.throws(() => transport._sendWithFlowControl(state,
+      new Uint8Array(TRANSPORT_SEND_QUEUE_MAX_BYTES), TransportFrameType.CONTROL), /queue is full/);
+    assert('An oversized enqueue changes neither the queue nor its frame counter',
+      state.sendQueueBytes === before.bytes && state.sendQueue.length === before.length && state.nextFrameId === before.id);
+
+    const send = state.dataChannel.send;
+    state.dataChannel.send = buffer => {
+      send(buffer);
+      if (sent.length === 1200) state.dataChannel.bufferedAmount = TRANSPORT_SEND_QUEUE_HIGH_WATERMARK;
+    };
+    state.dataChannel.bufferedAmount = 0;
+    transport._drainSendQueue(state);
+    assert('A partial drain compacts consumed queue entries and retains pending bytes',
+      sent.length === 1200 && state.sendQueueHead === 0 && state.sendQueue.length === 800 &&
+      state.sendQueueBytes === 800 * (2 + TRANSPORT_FRAME_HEADER_SIZE_V2));
+    transport._sendWithFlowControl(state, new Uint8Array([2000 >> 8, 2000 & 255]), TransportFrameType.CONTROL);
+    state.dataChannel.bufferedAmount = 0;
+    transport._drainSendQueue(state);
+    assert('Recovery preserves every message in FIFO order, including later arrivals',
+      sent.length === 2001 && sent.every((bytes, i) => {
+        const frame = decodeTransportFrame(bytes);
+        return frame.frameId === BigInt(i) && frame.payload[0] === (i >> 8) && frame.payload[1] === (i & 255);
+      }));
+    assert('Recovery releases pending buffers and cancels the retry timer',
+      state.sendQueueBytes === 0 && state.sendQueue.length === 0 && !state.sendPaused && state.sendRetryTimer === null);
+
+    const retry = channelState();
+    let firstAttempt;
+    retry.state.dataChannel.send = buffer => {
+      const bytes = new Uint8Array(buffer).slice();
+      if (!firstAttempt) { firstAttempt = bytes; throw new Error('Simulated temporary send failure'); }
+      retry.sent.push(bytes);
+    };
+    transport._sendWithFlowControl(retry.state, new Uint8Array([241, 242]), TransportFrameType.CONTROL);
+    const retryDone = await new Promise(resolve => {
+      const deadline = Date.now() + 2000;
+      const poll = () => {
+        if (retry.sent.length || Date.now() > deadline) resolve(retry.sent.length === 1);
+        else setTimeout(poll, 10);
+      };
+      poll();
+    });
+    assert('A temporary send failure automatically retries identical envelope bytes once',
+      retryDone && Buffer.from(firstAttempt).equals(Buffer.from(retry.sent[0])) && retry.state.nextFrameId === 1n && retry.state.sendQueueBytes === 0);
+
+    for (const max of [TRANSPORT_CHUNK_FALLBACK_SIZE, 256]) {
+      const chunked = channelState(max), payload = randomBytes(65536), delivered = [];
+      transport.onMessage = (_peer, data) => delivered.push(data);
+      transport._sendWithFlowControl(chunked.state, payload, TransportFrameType.FILE_CHUNK);
+      // Exercise the receiver with out-of-order chunks and identical duplicates.
+      for (const bytes of [...chunked.sent].reverse()) {
+        transport._handleDataChannelMessage(chunked.state, bytes.buffer);
+        transport._handleDataChannelMessage(chunked.state, bytes.buffer);
+      }
+      assert(`Production chunking respects the ${max}-byte SCTP limit including headers`,
+        chunked.sent.length > 1 && chunked.sent.every(bytes => bytes.length <= max));
+      assert(`Production reassembly delivers one intact payload at SCTP limit ${max}`,
+        delivered.length === 1 && Buffer.from(delivered[0]).equals(Buffer.from(payload)) &&
+        chunked.state.activeReassemblies.size === 0 && chunked.state.activeReassemblyBytes === 0);
+    }
+
+    const tooSmall = channelState(TRANSPORT_FRAME_HEADER_SIZE_V2);
+    strictAssert.throws(() => transport._sendWithFlowControl(tooSmall.state, new Uint8Array([1]), TransportFrameType.CONTROL), /too small/);
+    assert('An unusable SCTP limit fails before any frame is accepted',
+      tooSmall.sent.length === 0 && tooSmall.state.sendQueueBytes === 0 && tooSmall.state.nextFrameId === 0n);
+    const empty = channelState();
+    transport._sendWithFlowControl(empty.state, new Uint8Array(), TransportFrameType.CONTROL);
+    assert('An empty payload emits one valid transport frame',
+      empty.sent.length === 1 && decodeTransportFrame(empty.sent[0]).totalChunks === 1 && decodeTransportFrame(empty.sent[0]).payload.length === 0);
+  } finally {
+    for (const state of states) if (state.sendRetryTimer) clearTimeout(state.sendRetryTimer);
+  }
 
   console.log(`\nTransport Stress Results: ${passed} passed, ${failed} failed`);
   return { passed, failed };

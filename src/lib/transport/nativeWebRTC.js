@@ -23,6 +23,7 @@ import {
   TRANSPORT_CHUNK_FALLBACK_SIZE,
   TRANSPORT_SEND_QUEUE_HIGH_WATERMARK,
   TRANSPORT_SEND_QUEUE_LOW_WATERMARK,
+  TRANSPORT_SEND_QUEUE_MAX_BYTES,
   MAX_ICE_RESTARTS,
   ICE_RESTART_BACKOFF_BASE_MS,
   DISCONNECTED_RECOVERY_WINDOW_MS,
@@ -71,6 +72,8 @@ class PeerConnectionState {
 
     // Send queue with flow control (Correction #6)
     this.sendQueue = [];
+    this.sendQueueHead = 0;
+    this.sendRetryTimer = null;
     this.sendQueueBytes = 0;
     this.sendPaused = false;
 
@@ -93,10 +96,14 @@ class PeerConnectionState {
   }
 
   destroy() {
+    if (this.sendRetryTimer) clearTimeout(this.sendRetryTimer);
+    this.sendRetryTimer = null;
     if (this.iceRestartTimer) clearTimeout(this.iceRestartTimer);
     if (this.disconnectedTimer) clearTimeout(this.disconnectedTimer);
     this.sendQueue = [];
+    this.sendQueueHead = 0;
     this.sendQueueBytes = 0;
+    this.sendPaused = false;
     this.pendingCandidates = [];
     this.receivedFrameIds.clear();
     this.activeReassemblies.clear();
@@ -544,6 +551,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     dc.onopen = () => {
       privacyLog.log(`[NativeWebRTC] DataChannel open with ${state.peerIdHex}`);
       this._detectMaxMessageSize(state);
+      this._drainSendQueue(state);
       // Flush any pending candidates
       this._flushCandidateQueue(state);
       // Transport is connected — but crypto is NOT yet verified (Correction #10)
@@ -557,6 +565,8 @@ export class NativeWebRTCTransport extends TransportAdapter {
     };
 
     dc.onclose = () => {
+      if (state.sendRetryTimer) clearTimeout(state.sendRetryTimer);
+      state.sendRetryTimer = null;
       privacyLog.log(`[NativeWebRTC] DataChannel closed with ${state.peerIdHex}`);
     };
 
@@ -595,14 +605,20 @@ export class NativeWebRTCTransport extends TransportAdapter {
    * Point 17: Uses min(safe fallback, pc.sctp.maxMessageSize).
    */
   _sendWithFlowControl(state, payload, frameType) {
-    const frameId = state.nextFrameId++;
     const maxSctp = (state.pc?.sctp?.maxMessageSize && state.pc.sctp.maxMessageSize > 0)
       ? state.pc.sctp.maxMessageSize
       : TRANSPORT_CHUNK_FALLBACK_SIZE;
     const safeMax = Math.min(TRANSPORT_CHUNK_FALLBACK_SIZE, maxSctp);
-    const chunkSize = Math.max(1024, safeMax - TRANSPORT_FRAME_HEADER_SIZE_V2);
+    const chunkSize = Math.floor(safeMax) - TRANSPORT_FRAME_HEADER_SIZE_V2;
+    if (chunkSize < 1) throw new Error('SCTP message limit is too small for a transport frame.');
 
-    const totalChunks = Math.ceil(payload.length / chunkSize);
+    const totalChunks = Math.max(1, Math.ceil(payload.length / chunkSize));
+    if (payload.length > MAX_LOGICAL_FRAME_BYTES || totalChunks > MAX_TOTAL_CHUNKS) {
+      throw new Error('Message exceeds transport reassembly limits.');
+    }
+    const wireBytes = payload.length + totalChunks * TRANSPORT_FRAME_HEADER_SIZE_V2;
+    if (state.sendQueueBytes + wireBytes > TRANSPORT_SEND_QUEUE_MAX_BYTES) throw new Error('Participant message queue is full. Wait for delivery before retrying.');
+    const frameId = state.nextFrameId++;
 
     for (let i = 0; i < totalChunks; i++) {
       const start = i * chunkSize;
@@ -617,42 +633,43 @@ export class NativeWebRTCTransport extends TransportAdapter {
         state.transportSessionId
       );
 
-      if (state.sendPaused || state.sendQueueBytes > 0) {
-        state.sendQueue.push(frame);
-        state.sendQueueBytes += frame.length;
-
-        if (state.sendQueueBytes > TRANSPORT_SEND_QUEUE_HIGH_WATERMARK) {
-          state.sendPaused = true;
-        }
-      } else {
-        this._sendFrame(state, frame);
-      }
+      state.sendQueue.push(frame);
+      state.sendQueueBytes += frame.length;
     }
+    this._drainSendQueue(state);
   }
 
   _sendFrame(state, frame) {
-    if (!state.dataChannel || state.dataChannel.readyState !== 'open') return;
+    if (!state.dataChannel || state.dataChannel.readyState !== 'open') return false;
 
     try {
-      if (state.dataChannel.bufferedAmount > TRANSPORT_SEND_QUEUE_HIGH_WATERMARK) {
-        state.sendPaused = true;
-        state.sendQueue.unshift(frame);
-        state.sendQueueBytes += frame.length;
-        return;
+      if (state.dataChannel.bufferedAmount + frame.length > TRANSPORT_SEND_QUEUE_HIGH_WATERMARK) {
+        return false;
       }
       state.dataChannel.send(frame.buffer);
+      return true;
     } catch (err) {
       privacyLog.error('[NativeWebRTC] Send error:', err);
-      state.sendQueue.push(frame);
-      state.sendQueueBytes += frame.length;
+      return false;
     }
   }
 
   _drainSendQueue(state) {
-    while (state.sendQueue.length > 0 && !state.sendPaused) {
-      const frame = state.sendQueue.shift();
+    if (state.sendRetryTimer) { clearTimeout(state.sendRetryTimer); state.sendRetryTimer = null; }
+    while (state.sendQueueHead < state.sendQueue.length) {
+      const frame = state.sendQueue[state.sendQueueHead];
+      if (!this._sendFrame(state, frame)) {
+        state.sendPaused = true;
+        if (state.dataChannel?.readyState === 'open') state.sendRetryTimer = setTimeout(() => this._drainSendQueue(state), 50);
+        break;
+      }
+      state.sendQueue[state.sendQueueHead++] = null;
       state.sendQueueBytes -= frame.length;
-      this._sendFrame(state, frame);
+    }
+    if (state.sendQueueHead === state.sendQueue.length) {
+      state.sendQueue = []; state.sendQueueHead = 0; state.sendPaused = false;
+    } else if (state.sendQueueHead >= 1024 && state.sendQueueHead * 2 >= state.sendQueue.length) {
+      state.sendQueue = state.sendQueue.slice(state.sendQueueHead); state.sendQueueHead = 0;
     }
   }
 

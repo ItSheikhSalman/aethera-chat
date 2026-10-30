@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { root, loadSettings, controlPassword, saveSettings, safeSettings, phoneNumber } from './settings.mjs';
-import { privateEndpoint } from './security.mjs';
+import { runtimeConfig } from './runtimeConfig.mjs';
 
 const equal = (a, b) => {
   const left = Buffer.from(String(a || '')), right = Buffer.from(String(b || ''));
@@ -27,7 +27,7 @@ async function readJSON(request) {
 }
 export function createControlServer(runtime) {
   const sessions = new Map(), attempts = new Map(), requests = new Map();
-  const publicOrigin = process.env.WHATSAPP_CONTROL_ORIGIN ? new URL(privateEndpoint(process.env.WHATSAPP_CONTROL_ORIGIN)).origin : null;
+  const { publicOrigin } = runtimeConfig();
   const secureCookie = publicOrigin?.startsWith('https:') ? '; Secure' : '';
   const server = http.createServer(async (request, response) => {
     response.setHeader('X-Content-Type-Options', 'nosniff');
@@ -44,6 +44,11 @@ export function createControlServer(runtime) {
       if (host.length > 260 || !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d{1,5})?$/i.test(host)) return json({ error: 'Invalid host.' }, 403);
       const url = new URL(request.url, 'http://' + host);
       if (!request.url.startsWith('/') || request.url.startsWith('//') || url.host.toLowerCase() !== host.toLowerCase()) return json({ error: 'Invalid host.' }, 403);
+      // Probes reveal process liveness only; all panel and bridge checks remain below.
+      if (url.pathname === '/healthz' && ['GET', 'HEAD'].includes(request.method)) {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        return response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ status: 'ok' }));
+      }
       if (!['localhost', '127.0.0.1', '[::1]', ...(publicOrigin ? [new URL(publicOrigin).hostname] : [])].includes(url.hostname)) return json({ error: 'Invalid host.' }, 403);
       const fetchSite = request.headers['sec-fetch-site'];
       if (fetchSite === 'cross-site' || (request.method !== 'GET' && !request.headers.origin && fetchSite && fetchSite !== 'same-origin')) return json({ error: 'Invalid origin.' }, 403);
