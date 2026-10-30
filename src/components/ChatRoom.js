@@ -1,6 +1,10 @@
 'use client';
+import { privacyLog } from '../lib/privacyLog.js';
 
-import DOMPurify from 'dompurify';
+
+import { purgeRoomStorage } from '@/lib/sessionPrivacy';
+import useDialogFocus from '@/lib/useDialogFocus';
+import ProductIcon from './ProductIcon';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -25,9 +29,8 @@ import {
 } from '@/lib/sounds';
 import EmojiPicker from './EmojiPicker';
 import AnimatedSticker from './AnimatedSticker';
-import { SECURITY_LAYERS_100 } from '@/lib/crypto/production/encryption';
 import { secureMemoryWipe, sanitizeSessionRAM } from '@/lib/memorySanitizer';
-import { attachPeerConnectionE2EE, generateCallSAS } from '@/lib/crypto/production/mediaEncryption';
+import { attachPeerConnectionE2EE, generateCallSAS, isInsertableStreamsSupported } from '@/lib/crypto/production/mediaEncryption';
 import { sealToPublicKey } from '@/lib/crypto/production/archiveEnvelope';
 
 import {
@@ -76,52 +79,8 @@ import {
 import QRCodeModal from './QRCodeModal';
 import QuantumProofModal from './QuantumProofModal';
 import ThemeToggle from '@/components/ThemeToggle';
+import MeetingPanel from './MeetingPanel';
 
-
-// IndexedDB File Storage Helper
-const openDB = () => {
-  return new Promise((resolve, reject) => {
-    if (typeof window === 'undefined') { reject(new Error('Browser only')); return; }
-    const request = indexedDB.open('muvlk_files_db', 1);
-    request.onupgradeneeded = (e) => {
-      const db = e.target.result;
-      if (!db.objectStoreNames.contains('files')) {
-        db.createObjectStore('files');
-      }
-    };
-    request.onsuccess = (e) => resolve(e.target.result);
-    request.onerror = (e) => reject(e.target.error);
-  });
-};
-
-const storeFileBlob = async (id, blob) => {
-  try {
-    const db = await openDB();
-    const tx = db.transaction('files', 'readwrite');
-    const store = tx.objectStore('files');
-    store.put(blob, id);
-    return new Promise((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch (e) { console.error('Failed to store blob in IndexedDB:', e); }
-};
-
-const getFileBlob = async (id) => {
-  try {
-    const db = await openDB();
-    const tx = db.transaction('files', 'readonly');
-    const store = tx.objectStore('files');
-    const request = store.get(id);
-    return new Promise((resolve, reject) => {
-      request.onsuccess = () => resolve(request.result);
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch (e) {
-    console.error('Failed to retrieve blob from IndexedDB:', e);
-    return null;
-  }
-};
 
 // Voice Message Player with Interactive Audio Waveform
 function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
@@ -188,7 +147,7 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
       audio.play().then(() => {
         setIsPlaying(true);
       }).catch(err => {
-        console.error('Audio play failed:', err);
+        privacyLog.error('Audio play failed:', err);
         setIsPlaying(false);
       });
     }
@@ -326,35 +285,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // Core State
   const [messages, setMessages] = useState([]);
   
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      const saved = sessionStorage.getItem(`muvlk:chat:${roomId}`);
-      if (saved) {
-        try {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed)) setMessages(parsed);
-        } catch(e) {}
-      }
-    }
-  }, [roomId]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !roomId) return;
-    try {
-      if (messages.length > 0) {
-        const saveable = messages.map(m => {
-          if (m.type === 'file' && m.fileUrl) return { ...m, fileUrl: null, fileReady: false };
-          return m;
-        });
-        sessionStorage.setItem(`muvlk:chat:${roomId}`, JSON.stringify(saveable));
-      } else {
-        // When all messages are cleared (burn-after-read expiry, "delete for
-        // everyone"), remove the stale persisted copy so it doesn't resurrect on
-        // reload. The previous guard only wrote when length > 0.
-        sessionStorage.removeItem(`muvlk:chat:${roomId}`);
-      }
-    } catch (e) { /* storage may be unavailable */ }
-  }, [messages, roomId]);
+  useEffect(() => { purgeRoomStorage(roomId, { allLegacy: true }); }, [roomId]);
 
   const [inputText, setInputText] = useState('');
   const [peers, setPeers] = useState([]);
@@ -379,11 +310,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [pinnedPeerId, setPinnedPeerId] = useState(null);
   const [peerMediaStates, setPeerMediaStates] = useState({});
   // Opt-in "Maximum Encryption": an extra per-frame AES-256-GCM E2EE layer on top
-  // of the transport's DTLS-SRTP for live audio/video. OFF by default so calls are
-  // reliable; when ON it only engages if the OTHER participant enabled it too.
+  // of the transport's DTLS-SRTP for live audio/video. Enabled by default where
+  // supported; a saved opt-out is respected, and both participants must opt in.
   const [mediaE2EEEnabled, setMediaE2EEEnabled] = useState(() => {
     if (typeof window === 'undefined') return false;
-    try { return localStorage.getItem('muvlk_media_e2ee') === '1'; } catch { return false; }
+    try { return isInsertableStreamsSupported() && localStorage.getItem('muvlk_media_e2ee') !== '0'; } catch { return isInsertableStreamsSupported(); }
   });
   const mediaE2EEEnabledRef = useRef(false);
   const remoteE2EEPrefRef = useRef(new Map()); // peerId -> did that peer opt in
@@ -411,6 +342,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [missingSecretError, setMissingSecretError] = useState(false);
   const [showQRModal, setShowQRModal] = useState(false);
   const [showSecurityModal, setShowSecurityModal] = useState(false);
+  useDialogFocus(showSettingsModal, '.settings-modal-panel', () => setShowSettingsModal(false));
+  useDialogFocus(showSecurityModal, '.security-modal', () => setShowSecurityModal(false));
   const [showQuantumProof, setShowQuantumProof] = useState(false);
 
   const [burnTimer, setBurnTimer] = useState(0); // 0 = off, 30, 60, 300, 3600
@@ -425,7 +358,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // P0 Security Hardening: Host approval lobby
   const [lobbyGuests, setLobbyGuests] = useState([]);
-  const [joinApprovalEnabled, setJoinApprovalEnabled] = useState(true);
+  const [joinApprovalEnabled, setJoinApprovalEnabled] = useState(Boolean(options.requiresApproval));
+  const [accessPassword, setAccessPassword] = useState('');
+  const [directoryHasPassword, setDirectoryHasPassword] = useState(Boolean(options.hasPassword));
+  const [accessBusy, setAccessBusy] = useState(false);
   // Guest-side: true while parked in the host's approval lobby. The handshake
   // may briefly fire onPeerConnected before the host's `lobby-waiting` arrives
   // (either handshake role can complete first), so this flag gates the guest's
@@ -531,6 +467,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [callSAS, setCallSAS] = useState(null);
   const callStateRef = useRef(null);
   const localStreamRef = useRef(null);
+  const pendingCaptureStreams = useRef(new Set());
 
   useEffect(() => { callStateRef.current = callState; }, [callState]);
   useEffect(() => { localStreamRef.current = localStream; }, [localStream]);
@@ -540,20 +477,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     if (callState && peerRef.current?.sharedKeys?.size > 0) {
       const firstKey = peerRef.current.sharedKeys.values().next().value;
       if (firstKey) {
-        generateCallSAS(firstKey).then(sas => setCallSAS(sas)).catch(() => { });
+        generateCallSAS(firstKey.mediaCallRoot).then(sas => setCallSAS(sas)).catch(() => { });
       }
     } else if (!callState) {
       setCallSAS(null);
     }
   }, [callState, peers]);
-
-  // Call persistence
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      if (callState) sessionStorage.setItem(`muvlk_call_active_${roomId}`, callState);
-      else sessionStorage.removeItem(`muvlk_call_active_${roomId}`);
-    }
-  }, [callState, roomId]);
 
   // Prevent accidental refresh during call
   useEffect(() => {
@@ -568,6 +497,22 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [callStartTime, setCallStartTime] = useState(null);
   const [isMuted, setIsMuted] = useState(false);
   const [isCameraOff, setIsCameraOff] = useState(false);
+  useEffect(() => {
+    if (!localStream) return;
+    const tracks = new Set();
+    const cameraEnded = () => {
+      if (!callStateRef.current) return;
+      setIsCameraOff(true);
+      peerRef.current?.broadcastCallState({ isCameraOff: true });
+      addToast('Your camera stopped. Use Turn Camera On to reconnect it.', 'warning');
+    };
+    const bind = () => localStream.getVideoTracks().forEach(track => {
+      if (!tracks.has(track)) { tracks.add(track); track.addEventListener('ended', cameraEnded); }
+    });
+    bind();
+    localStream.addEventListener('addtrack', bind);
+    return () => { localStream.removeEventListener('addtrack', bind); tracks.forEach(track => track.removeEventListener('ended', cameraEnded)); };
+  }, [localStream]);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isSwapped, setIsSwapped] = useState(false); // PiP view swap
   const rawStreamRef = useRef(null);
@@ -607,7 +552,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       });
       addToast(`Video quality: ${preset.label}`, 'success');
     } catch (err) {
-      console.warn('[Quality] Could not apply constraints:', err);
+      privacyLog.warn('[Quality] Could not apply constraints:', err);
       addToast(`${preset.label} not supported by camera`, 'warning');
     }
   };
@@ -616,36 +561,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const [messageReactions, setMessageReactions] = useState({});
   const [myReactions, setMyReactions] = useState({});
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      try {
-        const saved = localStorage.getItem(`muvlk_reactions_${roomId}`);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed && typeof parsed === 'object') setMessageReactions(parsed);
-        }
-        const savedMy = localStorage.getItem(`muvlk_myreactions_${roomId}`);
-        if (savedMy) {
-          const parsed = JSON.parse(savedMy);
-          if (parsed && typeof parsed === 'object') setMyReactions(parsed);
-        }
-      } catch (e) { console.error('Failed to load reactions:', e); }
-    }
-  }, [roomId]);
-
-  // Message editing state
   const [editingMsgId, setEditingMsgId] = useState(null);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined' && roomId) {
-      if (Object.keys(messageReactions).length > 0) {
-        localStorage.setItem(`muvlk_reactions_${roomId}`, JSON.stringify(messageReactions));
-      }
-      if (Object.keys(myReactions).length > 0) {
-        localStorage.setItem(`muvlk_myreactions_${roomId}`, JSON.stringify(myReactions));
-      }
-    }
-  }, [messageReactions, myReactions, roomId]);
 
   const [hoveredMsgId, setHoveredMsgId] = useState(null);
   const [reactingMsgId, setReactingMsgId] = useState(null);
@@ -810,12 +726,37 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   // password. The raw human password is NEVER embedded outside that marker.
   const buildInviteLink = (ttlMinutes = 60) => {
     const base = `${window.location.origin}/j/${roomId}`;
+    if (options.directoryRoom) return base;
     let secret = currentInviteSecret || optInviteToken || optInviteSecret;
     if (secret && ttlMinutes > 0) {
       const expiresAt = Date.now() + ttlMinutes * 60_000;
       secret = `${secret}_exp${expiresAt}`;
     }
     return secret ? `${base}#${secret}` : base;
+  };
+
+  const changeRoomAccess = async (changes) => {
+    if (!isHost || accessBusy) return;
+    setAccessBusy(true);
+    try {
+      if (options.directoryToken) {
+        const response = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'manage', roomId, token: options.directoryToken, ...changes }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error);
+        setDirectoryHasPassword(Boolean(data.hasPassword));
+        if (Object.hasOwn(changes, 'password')) setAccessPassword('');
+      }
+      if (typeof changes.requiresApproval === 'boolean') {
+        peerRef.current?.setApprovalMode(changes.requiresApproval);
+        setJoinApprovalEnabled(changes.requiresApproval);
+      }
+      if (typeof changes.locked === 'boolean') {
+        peerRef.current?.lockRoom(changes.locked);
+        setIsRoomLocked(changes.locked);
+      }
+      addToast('Room access updated', 'success');
+    } catch (error) { addToast(error.message || 'Could not update room access.', 'error'); }
+    finally { setAccessBusy(false); }
   };
 
   // P0: Invite rotation (§8-§11) — generate a fresh CSPRNG secret and re-point
@@ -853,7 +794,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     // Keep this tab's stored capability in sync so a reload reconnects with the
     // secret the host is actually listening on.
     if (typeof window !== 'undefined') {
-      sessionStorage.setItem(`muvlk:room:${roomId}:auth`, newSecret);
+      purgeRoomStorage(roomId);
     }
     addSystemMessage(`Invite rotated (generation ${newEpoch}). Old invite links can no longer authorize new participants. Existing secure sessions remain connected.`);
     addToast('Invite rotated — old links revoked', 'success');
@@ -879,7 +820,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
 
     peer.onPeerError = (err) => {
-      console.error('Peer error:', err);
+      privacyLog.error('Peer error:', err);
       if (err.type === 'peer-unavailable') {
         setConnectionStatus('error');
         setInvalidRoomError(true);
@@ -968,7 +909,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       peer.sendSeenReceipt(message.id, message.timestamp || Date.now());
 
       const resolvedExpiresAt = message.expiresAt || (message.burnTimer ? Date.now() + message.burnTimer * 1000 : null);
-      const incomingMsg = { ...message, expiresAt: resolvedExpiresAt };
+      const incomingMsg = { ...message, senderPeerId: peerId, sender: peer.peerPublicKeys.get(peerId)?.username || 'Participant', expiresAt: resolvedExpiresAt };
 
       setMessages(prev => {
         const existingIdx = prev.findIndex(m => m.id === message.id);
@@ -1015,7 +956,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       if (result?.type === 'file-progress') {
         setTransferProgress(prev => ({ ...prev, [result.fileId]: result.progress }));
       } else if (result?.type === 'file-complete') {
-        if (result.messageId && result.url) storeFileBlob(result.messageId, result.url);
         setTransferProgress(prev => { const next = { ...prev }; delete next[result.fileId]; return next; });
         setMessages(prev => {
           const exists = prev.some(msg => msg.id === result.messageId);
@@ -1051,9 +991,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       // logic can AND it with our own preference.
       remoteE2EEPrefRef.current.set(peerId, data.e2ee === true);
       reattachCallE2EE(peerId);
-      const savedCall = typeof window !== 'undefined' ? sessionStorage.getItem(`muvlk_call_active_${roomId}`) : null;
 
-      if (callStateRef.current || savedCall) {
+      if (callStateRef.current && localStreamRef.current) {
         try {
           if (!localStreamRef.current) {
             setCallState(callType);
@@ -1093,7 +1032,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             peer.mediaConnections.set(peerId, call);
           });
           call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId)));
-        } catch (err) { console.error('Auto-answer failed:', err); }
+        } catch (err) { privacyLog.error('Auto-answer failed:', err); }
       } else {
         playRingtone();
         const shim = peerRef.current._createCallObject(peerId, null, {
@@ -1111,33 +1050,26 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     };
 
     peer.onCallStream = (peerId, remote, local) => {
+      if (!callStateRef.current) return;
       setRemoteStreams(prev => {
         const filtered = prev.filter(s => s.peerId !== peerId);
         const peerInfo = peer.peerPublicKeys.get(peerId);
         return [...filtered, { peerId, username: peerInfo?.username || 'Guest', stream: remote }];
       });
-      setLocalStream(local);
+      if (local) setLocalStream(local);
     };
 
     peer.onCallEnd = (peerId) => {
       if (peerRef.current) {
         peerRef.current.mediaConnections.delete(peerId);
       }
-      setRemoteStreams(prev => {
-        const remaining = prev.filter(s => s.peerId !== peerId);
-        if (remaining.length === 0) {
-          setTimeout(() => {
-            addToast('Call ended.', 'info');
-            handleCallEnd();
-          }, 0);
-        }
-        return remaining;
-      });
+      setRemoteStreams(prev => prev.filter(s => s.peerId !== peerId));
+      if (callStateRef.current && peer.mediaConnections.size === 0) handleCallEnd();
     };
 
     peer.onScreenShareEnded = () => {
       setIsScreenSharing(false);
-      peerRef.current?.broadcastCallState({ isMuted, isCameraOff, isScreenSharing: false });
+      peerRef.current?.broadcastCallState({ isScreenSharing: false });
     };
 
     peer.onCallEndedByHost = () => {
@@ -1212,7 +1144,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         timestamp: Date.now(),
         dismissed: false,
       }]);
-      addSystemMessage(`⚠️ IDENTITY CHANGED: The cryptographic identity for a participant does not match their previously verified identity.`);
+      addSystemMessage(` IDENTITY CHANGED: The cryptographic identity for a participant does not match their previously verified identity.`);
       addToast('Participant identity changed — verify before continuing', 'warning');
     };
 
@@ -1244,19 +1176,45 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       }
     };
     peer.onMessageEdit = (peerId, id, newText) => {
-      setMessages(prev => prev.map(m => m.id === id ? { ...m, text: newText, edited: true } : m));
+      setMessages(prev => prev.map(m => m.id === id && m.senderPeerId === peerId && typeof newText === 'string' && newText.length <= 16000 ? { ...m, text: newText, edited: true } : m));
     };
 
     peer.onMessageDelete = (peerId, id) => {
-      setMessages(prev => prev.filter(m => m.id !== id));
+      setMessages(prev => prev.filter(m => m.id !== id || m.senderPeerId !== peerId));
       addToast('A message was deleted', 'info');
     };
 
-    peer.onRemoteMute = () => { };
-    peer.onRemoteCamOff = () => { };
+    peer.onRemoteMute = () => {
+      localStreamRef.current?.getAudioTracks().forEach(track => { track.enabled = false; });
+      setIsMuted(true);
+      peer.broadcastCallState({ isMuted: true });
+      addToast('The host muted your microphone. You can unmute when ready.', 'info');
+    };
+    peer.onRemoteCamOff = () => {
+      localStreamRef.current?.getVideoTracks().forEach(track => { track.enabled = false; });
+      setIsCameraOff(true);
+      peer.broadcastCallState({ isCameraOff: true });
+      addToast('The host turned off your camera.', 'info');
+    };
     peer.onKicked = () => {
       addToast('You have been removed from this room by the host.', 'error');
       setTimeout(() => router.push('/'), 2000);
+    };
+
+    peer.onRoomEnded = () => {
+      purgeRoomStorage(roomId);
+      setMessages([]);
+      setSelectedFiles([]);
+      setFilePreviewUrls([]);
+      setMessageReactions({});
+      setMyReactions({});
+      setInputText('');
+      setReplyTo(null);
+      setLocalStream(null);
+      setRemoteStreams([]);
+      setIncomingCall(null);
+      setCallState(null);
+      router.replace('/');
     };
 
     peer.init(roomId, confirmedUsername, isHost, {
@@ -1269,7 +1227,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       connectionMode: options.connectionMode || undefined,
       roomTtlMinutes: isHost ? roomTtlMinutes : undefined,
     }).catch(err => {
-      console.error('Failed to init peer:', err);
+      privacyLog.error('Failed to init peer:', err);
       // Fail-closed room-auth error (no invite secret / password): surface an
       // actionable message instead of a bare "connection failed" banner.
       if (err && (err.code === 'MISSING_ROOM_SECRET' || err.name === 'MissingRoomSecretError')) {
@@ -1278,12 +1236,25 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setConnectionStatus('error');
     });
 
-    return () => {
+    const disposeRoom = () => {
+      pendingCaptureStreams.current.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+      pendingCaptureStreams.current.clear();
+      if (isHost && options.directoryToken) fetch('/api/rooms', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'manage', roomId, token: options.directoryToken, end: true }) }).catch(() => {});
+      purgeRoomStorage(roomId);
+      fileReceiver.files.clear();
+      if (mediaRecorderRef.current?.state === 'recording') mediaRecorderRef.current.stop();
+      clearInterval(recordingTimerRef.current);
+      audioChunksRef.current = [];
       if (rawStreamRef.current) {
         rawStreamRef.current.getTracks().forEach(track => track.stop());
         rawStreamRef.current = null;
       }
       peer.destroy();
+    };
+    window.addEventListener('pagehide', disposeRoom);
+    return () => {
+      window.removeEventListener('pagehide', disposeRoom);
+      disposeRoom();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId, username, isHost, optPrivate, optPassword, optApproval]);
@@ -1351,6 +1322,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Send message
   const sendMessage = async () => {
+    if (waitingForApproval || peers.length === 0) return;
     // If editing an existing message:
     if (editingMsgId) {
       const trimmed = inputText.trim();
@@ -1385,7 +1357,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       for (const file of selectedFiles) {
         const fileMessageId = generateMessageId();
         const fileDataUrl = await fileToDataUrl(file);
-        storeFileBlob(fileMessageId, fileDataUrl);
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
@@ -1426,6 +1397,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Send Animated Sticker
   const sendSticker = async (sticker) => {
+    if (waitingForApproval || peers.length === 0) return;
     const stickerId = typeof sticker === 'object' ? (sticker.id || sticker.emoji) : sticker;
     const stickerName = typeof sticker === 'object' ? (sticker.name || '') : '';
 
@@ -1454,6 +1426,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Voice recording
   const startRecording = async () => {
+    if (waitingForApproval || peers.length === 0) return;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
@@ -1484,7 +1457,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         stream.getTracks().forEach(track => track.stop());
         const fileMessageId = generateMessageId();
         const fileDataUrl = await fileToDataUrl(file);
-        storeFileBlob(fileMessageId, fileDataUrl);
         const fileMessage = {
           id: fileMessageId, type: 'file', text: '', sender: username,
           color: getUserColor(username), timestamp: Date.now(),
@@ -1514,7 +1486,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setRecordingTime(0);
       recordingTimerRef.current = setInterval(() => setRecordingTime(prev => prev + 1), 1000);
     } catch (err) {
-      console.error('Recording failed:', err);
+      privacyLog.error('Recording failed:', err);
       addToast('Microphone access required for voice messages', 'error');
     }
   };
@@ -1583,7 +1555,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         return;
       }
     } catch (e) {
-      console.error('Download conversion failed, falling back:', e);
+      privacyLog.error('Download conversion failed, falling back:', e);
     }
 
     const a = document.createElement('a');
@@ -1597,26 +1569,31 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Call functions
   const getUserMediaSafe = async (constraints) => {
-    try {
-      return await navigator.mediaDevices.getUserMedia(constraints);
-    } catch (err) {
-      if (constraints.video && typeof constraints.video === 'object') {
-        try { return await navigator.mediaDevices.getUserMedia({ video: true, audio: constraints.audio }); }
-        catch (e) { /* fallthrough */ }
+    if (!constraints.video) return navigator.mediaDevices.getUserMedia(constraints);
+    for (const video of [constraints.video, { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 20 } }]) {
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ ...constraints, video });
+        pendingCaptureStreams.current.add(stream);
+        // Some capture drivers resolve getUserMedia with an already-ended track.
+        await new Promise(resolve => setTimeout(resolve, 200));
+        if (!callStateRef.current) { stream.getTracks().forEach(track => track.stop()); throw new DOMException('Call ended during capture', 'AbortError'); }
+        if (stream.getVideoTracks().some(track => track.readyState === 'live')) return stream;
+      } catch (error) {
+        if (['NotAllowedError', 'SecurityError', 'AbortError'].includes(error.name)) throw error;
       }
-      if (constraints.video) {
-        addToast('Camera unavailable. Audio only.', 'warning');
-        try { return await navigator.mediaDevices.getUserMedia({ video: false, audio: constraints.audio }); }
-        catch (e) { /* fallthrough */ }
-      }
-      throw err;
+      stream?.getTracks().forEach(track => track.stop());
+      pendingCaptureStreams.current.delete(stream);
     }
+    addToast('Camera unavailable. Joining with audio; use Turn Camera On to retry.', 'warning');
+    return navigator.mediaDevices.getUserMedia({ ...constraints, video: false });
   };
 
   const startCall = async (type) => {
     const peerList = peerRef.current?.getConnectedPeers();
-    if (!peerList?.length) { addToast('No one else is in the room', 'warning'); return; }
+    if (callStateRef.current) return;
     try {
+      callStateRef.current = type;
       setCallState(type);
       const preset = VIDEO_QUALITY_PRESETS[videoQuality] || VIDEO_QUALITY_PRESETS.auto;
       const rawStream = await getUserMediaSafe({
@@ -1628,15 +1605,22 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         } : false,
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
+      if (!callStateRef.current || peerRef.current?._destroyed) {
+        rawStream.getTracks().forEach(track => track.stop());
+        return;
+      }
       rawStreamRef.current = rawStream;
-      const hasVideo = rawStream.getVideoTracks().length > 0;
+      const hasVideo = rawStream.getVideoTracks().some(track => track.readyState === 'live');
       const actualType = hasVideo ? 'video' : 'audio';
+      callStateRef.current = actualType;
+      setIsCameraOff(!hasVideo);
       if (actualType === 'audio' && type === 'video') setCallState('audio');
 
+      localStreamRef.current = rawStream;
       setLocalStream(rawStream);
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
-      peerList.forEach(peerInfo => {
+      for (const peerInfo of peerList || []) {
         const callId = resolveCallId(peerInfo.peerId);
         // Send signaling message
         const conn = peerRef.current.connections.get(peerInfo.peerId);
@@ -1647,6 +1631,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         const call = peerRef.current._createCallObject(peerInfo.peerId, rawStream, {
           metadata: { type: actualType, username },
         });
+        await call.ready;
         attachCallE2EE(call?.peerConnection, peerInfo.peerId, callId);
         call.on('stream', (remote) => {
           attachCallE2EE(call?.peerConnection, peerInfo.peerId, callId);
@@ -1657,11 +1642,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           peerRef.current.mediaConnections.set(peerInfo.peerId, call);
         });
         call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== peerInfo.peerId)));
-      });
-      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
+      }
+      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: !hasVideo, isScreenSharing: false });
       postToParent('call-started', { type: actualType });
     } catch (err) {
-      console.error('Call failed:', err);
+      privacyLog.error('Call failed:', err);
+      handleCallEnd();
       addToast('Failed to start call. Check permissions.', 'error');
       setCallState(null);
     }
@@ -1670,6 +1656,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   const answerCall = async () => {
     if (!incomingCall) return;
     try {
+      callStateRef.current = incomingCall.type;
       setCallState(incomingCall.type);
       const rawStream = await getUserMediaSafe({
         video: incomingCall.type === 'video' ? {
@@ -1681,13 +1668,21 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       });
       rawStreamRef.current = rawStream;
-      const hasVideo = rawStream.getVideoTracks().length > 0;
+      const hasVideo = rawStream.getVideoTracks().some(track => track.readyState === 'live');
       if (!hasVideo && incomingCall.type === 'video') setCallState('audio');
+      if (!callStateRef.current || peerRef.current?._destroyed) {
+        rawStream.getTracks().forEach(track => track.stop());
+        rawStreamRef.current = null;
+        return;
+      }
+      callStateRef.current = hasVideo ? 'video' : 'audio';
+      setIsCameraOff(!hasVideo);
 
+      localStreamRef.current = rawStream;
       setLocalStream(rawStream);
       if (peerRef.current) peerRef.current.localStream = rawStream;
 
-      incomingCall.call.answer(rawStream);
+      await incomingCall.call.answer(rawStream);
       
       // Broadcast call-answered to sync timers across all peers
       const answerTime = Date.now();
@@ -1710,7 +1705,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       });
       incomingCall.call.on('close', () => setRemoteStreams(prev => prev.filter(s => s.peerId !== incomingCall.call.peer)));
       setIncomingCall(null);
-      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: false, isScreenSharing: false });
+      peerRef.current?.broadcastCallState({ isMuted: false, isCameraOff: !hasVideo, isScreenSharing: false });
       postToParent('call-started', { type: incomingCall.type });
 
       // Multi-peer mesh coordination: connect to other peers in room
@@ -1740,16 +1735,26 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         }
       });
     } catch (err) {
-      console.error('Answer failed:', err);
+      privacyLog.error('Answer failed:', err);
+      handleCallEnd();
       addToast('Failed to answer call', 'error');
       setCallState(null);
       setIncomingCall(null);
     }
   };
 
-  const rejectCall = () => { if (incomingCall) { incomingCall.call.close(); setIncomingCall(null); } };
+  const rejectCall = () => {
+    if (!incomingCall) return;
+    peerRef.current?.connections.get(incomingCall.call.peer)?.send({ type: 'call-end' });
+    incomingCall.call.close();
+    peerRef.current?.mediaConnections.delete(incomingCall.call.peer);
+    setIncomingCall(null);
+  };
 
   const handleCallEnd = () => {
+    callStateRef.current = null;
+    pendingCaptureStreams.current.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+    pendingCaptureStreams.current.clear();
     peerRef.current?.endCall();
     if (rawStreamRef.current) {
       rawStreamRef.current.getTracks().forEach(track => track.stop());
@@ -1758,6 +1763,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     if (localStream) {
       localStream.getTracks().forEach(track => track.stop());
     }
+    callStateRef.current = null;
+    localStreamRef.current = null;
+    setIncomingCall(null);
+    setPeerMediaStates({});
     setCallState(null);
     setCallStartTime(null);
     setLocalStream(null);
@@ -1770,10 +1779,11 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     // (the per-session media root is reused, so a repeated callId would repeat
     // the keystream).
     callIdsRef.current.clear();
+    remoteE2EEPrefRef.current.clear();
     playCallEndSound();
     postToParent('call-ended');
-    addSystemMessage('📞 Call ended');
-    if (typeof window !== 'undefined' && roomId) sessionStorage.removeItem(`muvlk_call_active_${roomId}`);
+    addSystemMessage(' Call ended');
+    purgeRoomStorage(roomId);
   };
 
   const handleAddReaction = (msgId, emoji) => {
@@ -1864,12 +1874,28 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     peerRef.current?.broadcastCallState({ isMuted: next, isCameraOff, isScreenSharing });
   };
 
-  const toggleCamera = () => {
-    const next = !isCameraOff;
-    if (rawStreamRef.current) rawStreamRef.current.getVideoTracks().forEach(t => t.enabled = !next);
-    if (localStream) localStream.getVideoTracks().forEach(t => t.enabled = !next);
-    setIsCameraOff(next);
-    peerRef.current?.broadcastCallState({ isMuted, isCameraOff: next, isScreenSharing });
+  const toggleCamera = async () => {
+    const peer = peerRef.current;
+    const stream = localStreamRef.current;
+    if (!peer || !stream) return;
+    try {
+      let track = stream.getVideoTracks().find(t => t.readyState === 'live');
+      const next = track ? !isCameraOff : false;
+      if (!track) {
+        const camera = await getUserMediaSafe({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        if (localStreamRef.current !== stream || !callStateRef.current) {
+          camera.getTracks().forEach(t => t.stop());
+          return;
+        }
+        track = camera.getVideoTracks()[0];
+        stream.getVideoTracks().filter(t => t.readyState === 'ended').forEach(t => stream.removeTrack(t));
+        stream.addTrack(track);
+        if (!isScreenSharing) await Promise.all([...peer.mediaConnections.keys()].map(id => peer.transport.setVideoTrack(id, track, stream)));
+      }
+      track.enabled = !next;
+      setIsCameraOff(next);
+      peer.broadcastCallState({ isMuted, isCameraOff: next, isScreenSharing });
+    } catch { addToast('Could not access your camera. Check browser permissions.', 'error'); }
   };
 
   const toggleScreenShare = async () => {
@@ -1880,6 +1906,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     } else {
       try {
         await peerRef.current?.startScreenShare();
+        if (!callStateRef.current) { await peerRef.current?.stopScreenShare(); return; }
         setIsScreenSharing(true);
         peerRef.current?.broadcastCallState({ isMuted, isCameraOff, isScreenSharing: true });
       } catch (err) {
@@ -1888,17 +1915,27 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     }
   };
 
-  const copyRoomCode = () => {
-    navigator.clipboard.writeText(roomId);
+  const copyToClipboard = async (text, success = 'Copied to clipboard') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      addToast(success, 'success');
+      return true;
+    } catch {
+      addToast('Clipboard unavailable. Select the text and copy it manually.', 'error');
+      return false;
+    }
+  };
+
+  const copyRoomCode = async () => {
+    if (!await copyToClipboard(roomId, 'Room code copied')) return;
     setCopied(true);
-    addToast('Room code copied!', 'success');
     setTimeout(() => setCopied(false), 2000);
   };
 
   // Render message
   const renderMessage = (msg) => {
     if (msg.type === 'system') {
-      return <div key={msg.id} className="system-message">{DOMPurify.sanitize(msg.text)}</div>;
+      return <div key={msg.id} className="system-message">{msg.text}</div>;
     }
 
     const isSent = msg.isMe === true || (msg.received !== true && msg.sender === username);
@@ -1920,13 +1957,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         {activeMenuMsgId === msg.id && (
           <div className={`message-action-sheet ${menuDirection === 'down' ? 'open-down' : 'open-up'}`} onClick={(e) => e.stopPropagation()}>
             <div className="action-sheet-reactions">
-              {['👍', '❤️', '😂', '🔥', '👏', '🚀'].map(emoji => (
+              {[['like', 'thumb', 'Like'], ['love', 'heart', 'Love'], ['smile', 'laugh', 'Smile'], ['celebrate', 'star', 'Celebrate'], ['applause', 'clap', 'Applaud'], ['launch', 'rocket', 'Launch']].map(([reaction, icon, label]) => (
                 <button
-                  key={emoji}
-                  onClick={() => handleAddReaction(msg.id, emoji)}
-                  title={`React ${emoji}`}
+                  key={reaction}
+                  onClick={() => handleAddReaction(msg.id, reaction)}
+                  title={label}
                 >
-                  {emoji}
+                  <ProductIcon name={icon} size={20}/>
                 </button>
               ))}
             </div>
@@ -1962,8 +1999,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <button
                   className="action-btn"
                   onClick={() => {
-                    navigator.clipboard.writeText(msg.text);
-                    addToast('Copied to clipboard', 'info');
+                    copyToClipboard(msg.text);
                     setActiveMenuMsgId(null);
                   }}
                   title="Copy"
@@ -2089,13 +2125,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               {msg.stickerName && <span className="sticker-badge-tag">{msg.stickerName}</span>}
             </div>
           ) : (
-            msg.text && <div className="message-text" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(msg.text) }} />
+            msg.text && <div className="message-text">{msg.text}</div>
           )}
 
           <div className="message-meta">
             {msg.expiresAt && (
               <span className="burn-countdown-badge" title="Self-destructing message">
-                🔥 {Math.max(0, Math.ceil((msg.expiresAt - Date.now()) / 1000))}s
+                 {Math.max(0, Math.ceil((msg.expiresAt - Date.now()) / 1000))}s
               </span>
             )}
             {msg.edited && <span style={{ fontSize: '9px', opacity: 0.65, fontStyle: 'italic', marginRight: '4px' }}>edited</span>}
@@ -2120,7 +2156,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 onClick={() => handleAddReaction(msg.id, emoji)}
                 title={`${count} reactions`}
               >
-                <span>{emoji}</span>
+                <ProductIcon name={({ like: 'thumb', love: 'heart', smile: 'laugh', celebrate: 'star', applause: 'clap', launch: 'rocket' })[emoji] || 'smile'} size={14}/>
                 {count > 1 && <span className="reaction-count">{count}</span>}
               </div>
             ))}
@@ -2133,7 +2169,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   if (showNamePrompt) {
     return (
       <div className="chat-hub" style={{ height: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ background: 'var(--bg-surface)', padding: '24px', borderRadius: '12px', width: '90%', maxWidth: '400px', border: '1px solid var(--border-light)' }}>
+        <div className="guest-entry">
           <h2 style={{ margin: '0 0 16px 0', fontSize: '18px', color: 'var(--text-primary)' }}>Join Secure Room</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '16px' }}>Enter your display name to join this encrypted session.</p>
           <input
@@ -2172,18 +2208,26 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
   return (
     <>
       <div className="chat-container">
+        <nav className="workspace-rail" aria-label="Workspace navigation">
+          <button className="rail-brand" onClick={() => router.push('/')} title="Muvlk home"><MuvlkLogo size={24} /></button>
+          <button className="rail-active" title="Conversation" aria-label="Conversation" onClick={() => document.querySelector('.floating-input-field')?.focus()}><ChatIcon size={21} /></button>
+          <button title="Start video call" onClick={() => startCall('video')}><VideoIcon size={21} /></button>
+          <button title="Room security" onClick={() => setShowSecurityModal(true)}><ShieldCheckIcon size={21} /></button>
+          <span className="rail-spacer" />
+          <button title="Workspace settings" onClick={() => setShowSettingsModal(true)}><SettingsIcon size={21} /></button>
+        </nav>
         {/* Sidebar */}
         <aside className={`chat-sidebar ${showSidebar ? 'open' : ''} ${isSidebarCollapsed ? 'collapsed' : ''}`}>
           {/* Brand Header */}
           <div className="sidebar-brand-header">
-            <div className="brand-logo-wrap" onClick={() => router.push('/')}>
+            <button className="brand-logo-wrap" onClick={() => router.push('/')}>
               <div className="brand-logo-icon">
                 <MuvlkLogo size={20} />
               </div>
               {!isSidebarCollapsed && (
-                <span className="brand-logo-title">Muvlk</span>
+                <span className="brand-logo-title">Your workspace</span>
               )}
-            </div>
+            </button>
             <button
               className="sidebar-collapse-btn mobile-only"
               onClick={() => {
@@ -2201,7 +2245,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             <>
               {/* Room Card */}
               <div className="sidebar-room-card">
-                <span className="sidebar-section-tag">ROOM</span>
+                <span className="sidebar-section-tag">PRIVATE ROOM</span>
                 <div className="room-code-panel">
                   <div>
                     <div className="room-code-label">ROOM CODE</div>
@@ -2214,7 +2258,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     </button>
 */}
                     <button className="room-code-copy-btn" onClick={copyRoomCode} title="Copy room code">
-                      {copied ? <span style={{ fontSize: 13, color: 'var(--accent)', fontWeight: 'bold' }}>✓</span> : <CopyIcon size={16} />}
+                      {copied ? <ProductIcon name="check" size={16}/> : <CopyIcon size={16} />}
                     </button>
                   </div>
                 </div>
@@ -2222,13 +2266,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   className="btn-invite-glow"
                   onClick={() => {
                     const link = buildInviteLink();
-                    navigator.clipboard.writeText(link);
-                    addToast('Invite link copied to clipboard!', 'success');
+                    copyToClipboard(link, 'Invite link copied');
                   }}
                 >
-                  <UsersIcon size={16} /> Invite Friends
+                  <UsersIcon size={16} /> Copy invite link
                 </button>
-                {isHost && (
+                {isHost && !options.directoryRoom && (
                   <button
                     className="btn-sidebar-invite"
                     onClick={() => {
@@ -2243,13 +2286,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 )}
                 <div className="security-badge-pill">
                   <ShieldCheckIcon size={14} />
-                  <span>{peers.length > 0 ? 'SECURE SESSION ACTIVE' : 'ESTABLISHING SECURE SESSION'}</span>
+                  <span>{peers.length > 0 ? 'Encrypted session' : 'Ready for your people'}</span>
                 </div>
               </div>
 
               {/* Online Section */}
               <div className="online-section-header">
-                <span>ONLINE — {peers.length + 1}</span>
+                <span>People <span className="people-count">{peers.length + 1}</span></span>
                 <span className="online-pulse-dot" />
               </div>
 
@@ -2310,7 +2353,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                         onClick={() => handleKickUser(peer.peerId, peer.username)}
                         title={`Remove ${peer.username} from room`}
                       >
-                        Kick
+                        Remove
                       </button>
                     )}
                   </div>
@@ -2357,7 +2400,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         <main className="chat-main">
           <div className="chat-header">
             <div className="chat-header-left">
-              <button className="btn-icon mobile-menu-btn" onClick={() => setShowSidebar(!showSidebar)}>
+              <button className="btn-icon mobile-menu-btn" aria-label="Open room sidebar" onClick={() => setShowSidebar(!showSidebar)}>
                 <MenuIcon size={20} />
               </button>
               <div className="chat-room-badge-icon">
@@ -2365,10 +2408,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               </div>
               <div className="chat-header-info">
                 <h2>
-                  {roomId}
+                  Conversation
                   {isConnected && (
                     <span className="connection-badge">
-                      <span className="quality-dot" /> Direct P2P
+                      <span className="quality-dot" /> Connected
                     </span>
                   )}
                 </h2>
@@ -2376,7 +2419,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   {remoteTyping
                     ? 'typing...'
                     : peers.length === 0
-                      ? (isHost ? 'Waiting for connection...' : 'Joining room...')
+                      ? (isHost ? 'Your private room is ready' : 'Joining room...')
                       : `${peers.length + 1} participants online · Encrypted`}
                 </div>
               </div>
@@ -2386,15 +2429,10 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <button
                   className={`btn-icon ${isRoomLocked ? 'active-lock' : ''}`}
                   onClick={() => {
-                    const next = !isRoomLocked;
-                    setIsRoomLocked(next);
-                    peerRef.current?.connections?.forEach(conn => {
-                      if (conn && conn.open) conn.send({ type: 'room-lockdown-status', locked: next });
-                    });
-                    addToast(next ? 'Room Locked! No new entries permitted' : 'Room Unlocked', next ? 'warning' : 'info');
-                    addSystemMessage(next ? '🔒 Host enabled Room Lockdown. No new entries permitted.' : '🔓 Host unlocked the room.');
+                    changeRoomAccess({ locked: !isRoomLocked });
                   }}
                   title={isRoomLocked ? "Room is Locked — Click to unlock" : "Lockdown Room (Prevent new joins)"}
+                  disabled={accessBusy}
                   style={{
                     color: isRoomLocked ? 'var(--danger)' : 'var(--text-secondary)',
                     background: isRoomLocked ? 'rgba(239, 68, 68, 0.18)' : 'transparent',
@@ -2409,8 +2447,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <button className="btn-icon" onClick={() => startCall('audio')} title="Audio Call">
                 <PhoneIcon size={18} />
               </button>
-              <button className="btn-icon" onClick={() => startCall('video')} title="Video Call">
-                <VideoIcon size={18} />
+              <button className="btn-icon header-video-action" onClick={() => startCall('video')} title="Video Call">
+                <VideoIcon size={18} /><span>Video call</span>
               </button>
               <button
                 className={`btn-icon ${showMembersPopover ? 'active' : ''}`}
@@ -2502,8 +2540,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                       className="btn-invite-pill"
                       onClick={() => {
                         const link = buildInviteLink();
-                        navigator.clipboard.writeText(link);
-                        addToast('Invite link copied!', 'success');
+                        copyToClipboard(link, 'Invite link copied');
                         setShowMembersPopover(false);
                       }}
                     >
@@ -2543,8 +2580,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: 'var(--text-primary)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
                     onClick={() => {
                       const link = buildInviteLink();
-                      navigator.clipboard.writeText(link);
-                      addToast('Invite link copied!', 'success');
+                      copyToClipboard(link, 'Invite link copied');
                     }}
                   >
                     <LinkIcon size={14} /> Copy Invite Link
@@ -2560,7 +2596,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   <button
                     className="action-btn"
                     style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 12px', fontSize: 12, borderRadius: 8, border: 'none', background: 'transparent', color: 'var(--danger)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}
-                    onClick={() => router.push('/')}
+                    onClick={async () => { if (isHost) await peerRef.current?.endRoom(); else { peerRef.current?.destroy(); purgeRoomStorage(roomId); router.replace('/'); } }}
                   >
                     ← Leave Room
                   </button>
@@ -2585,7 +2621,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <div className="radar-stage">
                   <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }} />
                   <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(185, 28, 28, 0.45))', borderColor: 'rgba(239, 68, 68, 0.7)' }}>
-                    <span style={{ fontSize: 26 }}>⚠️</span>
+                    <ProductIcon name="warning" size={26} />
                   </div>
                 </div>
                 <h3 className="radar-title" style={{ color: 'var(--danger)' }}>Invalid Room Code</h3>
@@ -2614,7 +2650,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <div className="radar-stage">
                   <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(245, 158, 11, 0.4)' }} />
                   <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.42))', borderColor: 'rgba(245, 158, 11, 0.7)' }}>
-                    <span style={{ fontSize: 26 }}>🔑</span>
+                    <ProductIcon name="key" size={26} />
                   </div>
                 </div>
                 <h3 className="radar-title" style={{ color: 'var(--warning)' }}>Secure invite link required</h3>
@@ -2639,59 +2675,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 </div>
               </div>
             ) : messages.length === 0 ? (
-              <div className="radar-hero-wrap">
-                <div className="radar-stage">
-                  <div className="radar-ring radar-ring-3" />
-                  <div className="radar-ring radar-ring-2" />
-                  <div className="radar-ring radar-ring-1" />
-                  <div className="radar-center-bubble">
-                    <ChatIcon size={26} />
-                  </div>
-                </div>
-                <h3 className="radar-title">
-                  {isHost
-                    ? 'Room created. Waiting for someone to join...'
-                    : (peers.length > 0
-                      ? 'Connected to room!'
-                      : 'Joining room... Connecting to host...')}
-                </h3>
-                <p className="radar-sub">
-                  {isHost
-                    ? 'Share the room code or invite your friends.'
-                    : (peers.length > 0
-                      ? 'Send a message to start the encrypted conversation.'
-                      : 'Establishing secure peer-to-peer connection...')}
-                </p>
-                <div className="radar-cards-row">
-                  <div className="radar-feature-card" onClick={copyRoomCode}>
-                    <div className="radar-card-icon">
-                      <UsersIcon size={18} />
-                    </div>
-                    <span className="radar-card-label">ROOM ID</span>
-                    <span className="radar-card-val">{roomId}</span>
-                  </div>
-                  <div
-                    className="radar-feature-card"
-                    onClick={() => {
-                      const link = buildInviteLink();
-                      navigator.clipboard.writeText(link);
-                      addToast('Invite link copied!', 'success');
-                    }}
-                  >
-                    <div className="radar-card-icon">
-                      <LinkIcon size={18} />
-                    </div>
-                    <span className="radar-card-label">Copy Secure Invite</span>
-                    <span className="radar-card-val">Quick &amp; easy</span>
-                  </div>
-                  <div className="radar-feature-card">
-                    <div className="radar-card-icon">
-                      <ShieldCheckIcon size={18} />
-                    </div>
-                    <span className="radar-card-label">Secure Connection</span>
-                    <span className="radar-card-val" style={{ color: peers.length > 0 ? 'var(--accent)' : 'var(--warning)' }}>{peers.length > 0 ? 'SECURE SESSION ACTIVE' : 'ESTABLISHING SECURE SESSION'}</span>
-                  </div>
-                </div>
+              <div className="conversation-welcome">
+                <div className="welcome-symbol"><ChatIcon size={31} /><span><LockIcon size={13} /></span></div>
+                <span className="room-eyebrow">ROOM {roomId}</span>
+                <h1>{peers.length ? 'Good to have you here.' : isHost ? 'A space for your people.' : 'Getting you connected.'}</h1>
+                <p>{peers.length ? 'Say hello, share an idea, or take the conversation face to face.' : isHost ? 'Everything is ready. Share your invite to start a private conversation.' : 'Your conversation will appear here once the host lets you in.'}</p>
+                {isHost && <button className="btn btn-primary welcome-invite" onClick={() => copyToClipboard(buildInviteLink(), 'Invite link copied')}><LinkIcon size={17} /> Copy secure invite</button>}
+                <div className="welcome-features"><span><VideoIcon size={16} /> Video &amp; voice</span><span><ScreenShareIcon size={16} /> Screen sharing</span><span><ShieldCheckIcon size={16} /> Encrypted messages</span></div>
+                <div className="welcome-note"><LockIcon size={13} /> Only people in this room can read your messages.</div>
               </div>
             ) : (
               messages.map((msg) => renderMessage(msg))
@@ -2791,7 +2782,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   <button
                     className="floating-action-icon-btn"
                     onClick={() => setShowEmoji(!showEmoji)}
-                    title="Emoji"
+                    title="Stickers"
                   >
                     <SmileIcon size={19} />
                   </button>
@@ -2850,20 +2841,23 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     )}
                   </div>
 
-                  <input
-                    type="text"
+                  <textarea
+                    rows={1}
+                    aria-label="Message"
+                    maxLength={16000}
+                    ref={textareaRef}
                     className="floating-input-field"
                     value={inputText}
                     onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
                     placeholder={peers.length > 0 ? "Type a message..." : "Waiting for secure connection..."}
-                    disabled={peers.length === 0}
+                    disabled={waitingForApproval || peers.length === 0}
                   />
 
                   <button
                     className="floating-send-btn"
                     onClick={sendMessage}
-                    disabled={peers.length === 0 || (!inputText.trim() && selectedFiles.length === 0)}
+                    disabled={waitingForApproval || peers.length === 0 || (!inputText.trim() && selectedFiles.length === 0)}
                     title="Send"
                   >
                     <SendIcon size={16} />
@@ -2878,497 +2872,17 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       </div>
 
       {/* Video Call Overlay — Dual-Mode (1-on-1 preserved, Multi-User Zoom-style for 3+ users) */}
-      {callState === 'video' && (
-        remoteStreams.length > 1 ? (
-          /* Multi-User Zoom / Meet Style Layout */
-          <div className="zoom-call-container">
-            {/* Top Header */}
-            <div className="zoom-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <div className="call-status">
-                  <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
-                  Group Video
-                </div>
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
-                  borderRadius: '9999px',
-                  padding: '4px 11px',
-                  fontSize: 11,
-                  fontWeight: 700,
-                  color: 'var(--accent-light)',
-                  cursor: 'pointer',
-                  pointerEvents: 'auto',
-                }}
-                onClick={() => setShowQuantumProof(true)}
-                title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
-                  <ShieldCheckIcon size={12} color="var(--accent-light)" />
-                  <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
-                </div>
-                <div style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <UsersIcon size={14} /> {remoteStreams.length + 1} In Call
-                </div>
-              </div>
-
-              <div className="call-timer" style={{ position: 'static' }}>
-                {formatDuration(callDuration)}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  className={`btn btn-sm ${videoLayoutMode === 'grid' ? 'btn-primary' : 'btn-secondary'}`}
-                  style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8 }}
-                  onClick={() => { setVideoLayoutMode('grid'); setPinnedPeerId(null); }}
-                >
-                  <GridIcon size={14} /> Gallery
-                </button>
-                <button
-                  className={`btn btn-sm ${videoLayoutMode === 'spotlight' ? 'btn-primary' : 'btn-secondary'}`}
-                  style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8 }}
-                  onClick={() => {
-                    setVideoLayoutMode('spotlight');
-                    if (!pinnedPeerId && remoteStreams[0]) setPinnedPeerId(remoteStreams[0].peerId);
-                  }}
-                >
-                  <SpeakerViewIcon size={14} /> Speaker
-                </button>
-              </div>
-            </div>
-
-            {/* Main Call Body */}
-            <div className="zoom-body">
-              {videoLayoutMode === 'grid' && !isScreenSharing ? (
-                /* Zoom Gallery Grid View */
-                <div className={`zoom-grid zoom-grid-${Math.min(remoteStreams.length + 1, 6)}`}>
-                  {/* Current User Tile */}
-                  <div className={`zoom-tile ${!isMuted ? 'speaking' : ''}`}>
-                    {localStream && !isCameraOff ? (
-                      <MediaFeed
-                        stream={localStream}
-                        isVideo={true}
-                        muted={true}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                      />
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                        <div className="audio-avatar" style={{ width: 72, height: 72, fontSize: 24, background: getUserColor(currentDisplayName) }}>
-                          {getInitials(currentDisplayName)}
-                        </div>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Camera Off</span>
-                      </div>
-                    )}
-                    <span className="zoom-tile-name">
-                      {currentDisplayName} (You)
-                    </span>
-                    <div className="zoom-tile-status">
-                      {isMuted && (
-                        <span style={{ background: 'rgba(239, 68, 68, 0.8)', padding: '3px 6px', borderRadius: 6, display: 'flex', alignItems: 'center' }}>
-                          <MicOffIcon size={13} />
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Remote Users Tiles */}
-                  {remoteStreams.map((remote) => {
-                    const peerMedia = peerMediaStates[remote.peerId] || {};
-                    return (
-                      <div key={remote.peerId} className={`zoom-tile ${!peerMedia.isMuted ? 'speaking' : ''}`}>
-                        {!peerMedia.isCameraOff ? (
-                          <MediaFeed
-                            stream={remote.stream}
-                            isVideo={true}
-                            muted={false}
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          />
-                        ) : (
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
-                            <div className="audio-avatar" style={{ width: 72, height: 72, fontSize: 24, background: getUserColor(remote.username) }}>
-                              {getInitials(remote.username)}
-                            </div>
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Camera Off</span>
-                          </div>
-                        )}
-                        <span className="zoom-tile-name">
-                          {remote.username}
-                        </span>
-                        <div className="zoom-tile-status">
-                          {peerMedia.isMuted && (
-                            <span style={{ background: 'rgba(239, 68, 68, 0.8)', padding: '3px 6px', borderRadius: 6, display: 'flex', alignItems: 'center' }}>
-                              <MicOffIcon size={13} />
-                            </span>
-                          )}
-                          <button
-                            className="zoom-tile-pin-btn"
-                            onClick={() => {
-                              setPinnedPeerId(remote.peerId);
-                              setVideoLayoutMode('spotlight');
-                            }}
-                            title="Spotlight"
-                          >
-                            <PinIcon size={14} />
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                /* Zoom Speaker / Spotlight View */
-                <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', gap: 12 }}>
-                  {/* Main Stage */}
-                  <div className="zoom-spotlight-stage">
-                    {(() => {
-                      if (isScreenSharing && peerRef.current?.screenStream) {
-                        return (
-                          <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                            <MediaFeed
-                              stream={peerRef.current.screenStream}
-                              isVideo={true}
-                              muted={true}
-                              style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                            />
-                            <span className="zoom-tile-name" style={{ background: 'rgba(239, 68, 68, 0.8)' }}>
-                              Your Screen Share
-                            </span>
-                          </div>
-                        );
-                      }
-                      const activePeer = remoteStreams.find(s => s.peerId === pinnedPeerId) || remoteStreams[0];
-                      if (!activePeer) return null;
-                      const activePeerMedia = peerMediaStates[activePeer.peerId] || {};
-                      return (
-                        <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                          {!activePeerMedia.isCameraOff ? (
-                            <MediaFeed
-                              stream={activePeer.stream}
-                              isVideo={true}
-                              muted={false}
-                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            />
-                          ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 12 }}>
-                              <div className="audio-avatar" style={{ width: 90, height: 90, fontSize: 32, background: getUserColor(activePeer.username) }}>
-                                {getInitials(activePeer.username)}
-                              </div>
-                              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{activePeer.username} (Camera Off)</span>
-                            </div>
-                          )}
-                          <span className="zoom-tile-name">
-                            {activePeer.username}
-                          </span>
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  {/* Filmstrip below Stage */}
-                  <div className="zoom-filmstrip">
-                    {/* Local User in Filmstrip */}
-                    <div
-                      className="zoom-filmstrip-item"
-                      onClick={() => { setPinnedPeerId('local'); }}
-                      style={{ border: pinnedPeerId === 'local' ? '2px solid #6366f1' : undefined }}
-                    >
-                      {localStream && !isCameraOff ? (
-                        <MediaFeed stream={localStream} isVideo={true} muted={true} style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }} />
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', background: 'var(--bg-surface)' }}>
-                          <div style={{ width: 32, height: 32, borderRadius: '50%', background: getUserColor(currentDisplayName), display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 700 }}>
-                            {getInitials(currentDisplayName)}
-                          </div>
-                        </div>
-                      )}
-                      <span className="zoom-tile-name" style={{ fontSize: 9, padding: '2px 5px', bottom: 4, left: 4 }}>
-                        You
-                      </span>
-                    </div>
-
-                    {/* Remote Users in Filmstrip */}
-                    {remoteStreams.map((remote) => (
-                      <div
-                        key={remote.peerId}
-                        className="zoom-filmstrip-item"
-                        onClick={() => { setPinnedPeerId(remote.peerId); }}
-                        style={{ border: pinnedPeerId === remote.peerId ? '2px solid #6366f1' : undefined }}
-                      >
-                        <MediaFeed stream={remote.stream} isVideo={true} muted={false} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        <span className="zoom-tile-name" style={{ fontSize: 9, padding: '2px 5px', bottom: 4, left: 4 }}>
-                          {remote.username}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer Controls Bar */}
-            <div className="zoom-footer">
-              <button className={`zoom-control-btn ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
-                {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-              </button>
-              <button className={`zoom-control-btn ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title={isCameraOff ? 'Start Video' : 'Stop Video'}>
-                {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
-              </button>
-              <button className={`zoom-control-btn ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Share Screen">
-                <ScreenShareIcon size={20} />
-              </button>
-              <div style={{ position: 'relative' }}>
-                <button className={`zoom-control-btn ${showQualityPicker ? 'active' : ''}`} onClick={() => setShowQualityPicker(!showQualityPicker)} title="Video Quality">
-                  <SettingsIcon size={18} />
-                </button>
-                {showQualityPicker && (
-                  <div className="quality-picker-dropdown">
-                    <div style={{ padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Video Quality</div>
-                    {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
-                      <button
-                        key={key}
-                        className={`quality-option ${videoQuality === key ? 'active' : ''}`}
-                        onClick={() => changeVideoQuality(key)}
-                      >
-                        <span>{preset.label}</span>
-                        {videoQuality === key && <span style={{ color: 'var(--success)', fontSize: 14 }}>✓</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button className="zoom-leave-btn" onClick={handleCallEnd} title="Leave Call">
-                <PhoneOffIcon size={18} /> End Call
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* 1-on-1 PiP Layout (Preserved Exactly as User Requested) */
-          <div className="call-overlay video-call-mode" style={{ position: 'fixed', inset: 0, zIndex: 9999, background: 'var(--bg-deep)', display: 'flex', flexDirection: 'column' }}>
-            {/* Top Header Bar */}
-            <div style={{ position: 'absolute', top: 20, left: 20, right: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', zIndex: 40, pointerEvents: 'none' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto' }}>
-                <div className="call-status">
-                  <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
-                  Video Call
-                </div>
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  border: '1px solid rgba(16, 185, 129, 0.35)',
-                  borderRadius: '9999px',
-                  padding: '4px 12px',
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  color: 'var(--accent-light)',
-                  cursor: 'pointer',
-                  pointerEvents: 'auto',
-                }}
-                onClick={() => setShowQuantumProof(true)}
-                title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
-                  <ShieldCheckIcon size={13} color="var(--accent-light)" />
-                  <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
-                </div>
-              </div>
-              <div className="call-timer" style={{ pointerEvents: 'auto' }}>
-                {formatDuration(callDuration)}
-              </div>
-            </div>
-
-            {/* Main Video View (Large / Full Frame) */}
-            <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              {remoteStreams.length > 0 ? (
-                /* Remote user is in full screen main frame */
-                <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-                  <MediaFeed
-                    stream={isSwapped ? localStream : remoteStreams[0].stream}
-                    isVideo={true}
-                    muted={isSwapped}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                  />
-                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
-                    {isSwapped ? `${currentDisplayName} (You)` : remoteStreams[0].username}
-                  </span>
-                </div>
-              ) : (
-                /* Waiting for remote peer, show local camera full screen with calling prompt */
-                <div style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-                  {localStream && !isCameraOff ? (
-                    <MediaFeed
-                      stream={localStream}
-                      isVideo={true}
-                      muted={true}
-                      style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                    />
-                  ) : (
-                    <div style={{ width: '100%', height: '100%', background: 'var(--bg-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <div className="audio-avatar" style={{ width: 100, height: 100, fontSize: 32, background: 'var(--primary-dark)' }}>
-                        {getInitials(currentDisplayName)}
-                      </div>
-                    </div>
-                  )}
-                  <div style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', background: 'var(--bg-surface)', backdropFilter: 'blur(16px)', border: '1px solid var(--border-light)', padding: '20px 32px', borderRadius: '16px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', boxShadow: '0 12px 36px rgba(0,0,0,0.6)' }}>
-                    <div className="spinner" />
-                    <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)' }}>Calling...</span>
-                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>Waiting for user to connect</span>
-                  </div>
-                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '90px', left: '24px' }}>
-                    {currentDisplayName} (You)
-                  </span>
-                </div>
-              )}
-
-              {/* Picture-in-Picture (PiP) Small Frame for Current User */}
-              {remoteStreams.length > 0 && (
-                <div
-                  onClick={() => setIsSwapped(prev => !prev)}
-                  title="Click to swap views"
-                  style={{
-                    position: 'absolute',
-                    top: '75px',
-                    right: '20px',
-                    width: '135px',
-                    height: '190px',
-                    zIndex: 45,
-                    borderRadius: '16px',
-                    overflow: 'hidden',
-                    border: '2px solid var(--border-medium)',
-                    boxShadow: '0 10px 32px rgba(0,0,0,0.65)',
-                    background: 'var(--bg-dark)',
-                    cursor: 'pointer',
-                    transition: 'transform 0.2s ease, border-color 0.2s ease',
-                  }}
-                  onMouseEnter={(e) => e.currentTarget.style.transform = 'scale(1.03)'}
-                  onMouseLeave={(e) => e.currentTarget.style.transform = 'scale(1)'}
-                >
-                  {(!isSwapped ? (localStream && !isCameraOff) : true) ? (
-                    <MediaFeed
-                      stream={isSwapped ? remoteStreams[0].stream : localStream}
-                      isVideo={true}
-                      muted={!isSwapped}
-                      style={{
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'cover',
-                        transform: !isSwapped ? 'scaleX(-1)' : 'none',
-                      }}
-                    />
-                  ) : (
-                    <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-surface)', gap: 6 }}>
-                      <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--primary-dark)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 16 }}>
-                        {getInitials(currentDisplayName)}
-                      </div>
-                      <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>Camera Off</span>
-                    </div>
-                  )}
-                  <span className="video-peer-name" style={{ position: 'absolute', bottom: '6px', left: '6px', fontSize: '10px', padding: '2px 6px', background: 'rgba(0,0,0,0.7)', borderRadius: '4px' }}>
-                    {isSwapped ? remoteStreams[0].username : 'You'}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Screen share indicator */}
-            {isScreenSharing && (
-              <div className="screen-share-indicator">
-                <span className="rec-dot" /> Screen Sharing
-                <button className="btn btn-sm btn-danger" onClick={toggleScreenShare} style={{ marginLeft: 8 }}>Stop</button>
-              </div>
-            )}
-
-            {/* Call Controls */}
-            <div className="call-controls">
-              <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
-                {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-              </button>
-              <button className={`btn-icon ${isCameraOff ? 'muted' : ''}`} onClick={toggleCamera} title={isCameraOff ? 'Turn Camera On' : 'Turn Camera Off'}>
-                {isCameraOff ? <VideoOffIcon size={20} /> : <VideoIcon size={20} />}
-              </button>
-              <button className={`btn-icon ${isScreenSharing ? 'active' : ''}`} onClick={toggleScreenShare} title="Screen Share">
-                <ScreenShareIcon size={20} />
-              </button>
-              <div style={{ position: 'relative' }}>
-                <button className={`btn-icon ${showQualityPicker ? 'active' : ''}`} onClick={() => setShowQualityPicker(!showQualityPicker)} title="Video Quality">
-                  <SettingsIcon size={18} />
-                </button>
-                {showQualityPicker && (
-                  <div className="quality-picker-dropdown" style={{ bottom: '60px' }}>
-                    <div style={{ padding: '8px 12px', fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Video Quality</div>
-                    {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
-                      <button
-                        key={key}
-                        className={`quality-option ${videoQuality === key ? 'active' : ''}`}
-                        onClick={() => changeVideoQuality(key)}
-                      >
-                        <span>{preset.label}</span>
-                        {videoQuality === key && <span style={{ color: 'var(--success)', fontSize: 14 }}>✓</span>}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
-                <PhoneOffIcon size={22} />
-              </button>
-            </div>
-          </div>
-        )
-      )}
-
-      {/* Audio Call Overlay */}
-      {callState === 'audio' && (
-        <div className="call-overlay">
-          <div className="audio-call-visual">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'center' }}>
-              <div className="call-status">
-                <span style={{ width: 6, height: 6, background: 'var(--success)', borderRadius: '50%', animation: 'pulse 2s infinite' }} />
-                Audio Call
-              </div>
-              <div style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 5,
-                background: 'rgba(16, 185, 129, 0.15)',
-                border: '1px solid rgba(16, 185, 129, 0.35)',
-                borderRadius: '9999px',
-                padding: '4px 11px',
-                fontSize: 11,
-                fontWeight: 700,
-                color: 'var(--accent-light)',
-                cursor: 'pointer',
-                pointerEvents: 'auto',
-              }}
-              onClick={() => setShowQuantumProof(true)}
-              title="50-Year Post-Quantum Stream Encrypted (NIST FIPS 203) — Click to inspect mathematical proof">
-                <ShieldCheckIcon size={12} color="var(--accent-light)" />
-                <span>E2EE Stream {callSAS ? `· SAS: #${callSAS}` : '· FIPS-203'}</span>
-              </div>
-            </div>
-            <div className="audio-avatar speaking" style={{ background: getUserColor(remoteStreams[0]?.username || peers[0]?.username || 'U') }}>
-              {getInitials(remoteStreams[0]?.username || peers[0]?.username || 'U')}
-            </div>
-            <div className="audio-username">{remoteStreams[0]?.username || peers[0]?.username || 'Connecting...'}</div>
-            <div className="call-timer">{formatDuration(callDuration)}</div>
-            <div className="audio-wave"><span /><span /><span /><span /><span /></div>
-          </div>
-
-          {/* Play remote audio streams cleanly */}
-          {remoteStreams.map(remote => (
-            <MediaFeed key={remote.peerId} stream={remote.stream} isVideo={false} />
-          ))}
-
-          <div className="call-controls">
-            <button className={`btn-icon ${isMuted ? 'muted' : ''}`} onClick={toggleMic} title={isMuted ? 'Unmute' : 'Mute'}>
-              {isMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-            </button>
-            <button className="btn-icon end-call" onClick={handleCallEnd} title="End Call">
-              <PhoneOffIcon size={22} />
-            </button>
-          </div>
-        </div>
-      )}
+      {callState && <MeetingPanel
+        roomId={roomId} username={currentDisplayName} localStream={localStream}
+        screenStream={peerRef.current?.screenStream} remoteStreams={remoteStreams}
+        peerMediaStates={peerMediaStates} isMuted={isMuted} isCameraOff={isCameraOff}
+        isScreenSharing={isScreenSharing} duration={callDuration}
+        onMute={toggleMic} onCamera={toggleCamera} onShare={toggleScreenShare}
+        onLeave={handleCallEnd} onInvite={async () => {
+          try { await navigator.clipboard.writeText(buildInviteLink()); addToast('Secure invite copied', 'success'); }
+          catch { addToast('Could not copy invite. Use the room QR code.', 'error'); }
+        }}
+      />}
 
       {/* Incoming Call */}
       {incomingCall && (
@@ -3404,12 +2918,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {/* Settings Modal */}
       {showSettingsModal && (
         <div className="modal-overlay" onClick={() => setShowSettingsModal(false)}>
-          <div className="settings-modal-panel" onClick={e => e.stopPropagation()}>
+          <div className="settings-modal-panel" role="dialog" aria-modal="true" aria-label="Settings" onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <h3 style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 8 }}>
                 <SettingsIcon size={20} /> Settings
               </h3>
               <button
+                aria-label="Close settings"
                 onClick={() => setShowSettingsModal(false)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: 4 }}
               >
@@ -3442,12 +2957,20 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               />
             </div>
 
+            {isHost && <section className="room-access-settings" aria-label="Room access">
+              <h4>Room access</h4>
+              <div><span><strong>Require host approval</strong><small>Review each request before someone joins.</small></span><button role="switch" aria-label="Require host approval" aria-checked={joinApprovalEnabled} disabled={accessBusy} onClick={() => changeRoomAccess({ requiresApproval: !joinApprovalEnabled })} className="product-switch"><span/></button></div>
+              <div><span><strong>Lock room</strong><small>Prevent new participants from joining.</small></span><button role="switch" aria-label="Lock room" aria-checked={isRoomLocked} disabled={accessBusy} onClick={() => changeRoomAccess({ locked: !isRoomLocked })} className="product-switch"><span/></button></div>
+              {options.directoryRoom && <form onSubmit={event => { event.preventDefault(); changeRoomAccess({ password: accessPassword }); }}><label htmlFor="update-room-password">{directoryHasPassword ? 'Change room password' : 'Add a room password'}</label><input id="update-room-password" type="password" value={accessPassword} onChange={event => setAccessPassword(event.target.value)} maxLength={128} autoComplete="new-password" placeholder="New password"/><div className="access-password-actions"><button className="product-button secondary" disabled={accessBusy || !accessPassword}>Save password</button>{directoryHasPassword && <button type="button" className="product-text-button danger" disabled={accessBusy} onClick={() => changeRoomAccess({ password: '' })}>Remove password</button>}</div><small>New participants must enter the password, even with an invite link.</small></form>}
+            </section>}
+
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--bg-glass)', borderRadius: 12, border: '1px solid var(--border-subtle)' }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Sound Effects</div>
                 <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Play message &amp; ringtone sounds</div>
               </div>
               <button
+                role="switch" aria-checked={soundEnabled} aria-label="Sound effects"
                 onClick={() => {
                   setSoundEnabled(prev => !prev);
                   addToast(soundEnabled ? 'Sounds muted' : 'Sounds enabled', 'info');
@@ -3470,13 +2993,16 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             {/* Maximum Encryption — opt-in per-frame media E2EE */}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(139, 92, 246, 0.06)', borderRadius: 12, border: '1px solid rgba(139, 92, 246, 0.2)' }}>
               <div style={{ paddingRight: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Maximum Encryption</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Additional call encryption</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                   Adds a per-frame end-to-end layer over your calls. Both people in the call must turn this on.
                 </div>
               </div>
               <button
+                role="switch" aria-checked={mediaE2EEEnabled} aria-label="Additional call encryption"
                 onClick={() => {
+                  if (callStateRef.current) { addToast('Change media encryption before starting a call.', 'info'); return; }
+                  if (!isInsertableStreamsSupported()) { addToast('This browser does not support the extra media encryption layer.', 'info'); return; }
                   setMediaE2EEEnabled(prev => {
                     const next = !prev;
                     addToast(
@@ -3553,7 +3079,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(56, 189, 248, 0.05)', borderRadius: 12, border: '1px solid rgba(56, 189, 248, 0.2)' }}>
               <div>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--info)' }}>50-Year Post-Quantum Defense</div>
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--info)' }}>Post-quantum key exchange</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>NIST FIPS 203 ML-KEM-768 Lattice</div>
               </div>
               <span
@@ -3589,7 +3115,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {/* Fancy Kick Member Confirmation Dialog */}
       {kickTargetUser && (
         <div className="modal-overlay" onClick={() => setKickTargetUser(null)}>
-          <div className="fancy-kick-dialog" onClick={e => e.stopPropagation()}>
+          <div className="fancy-kick-dialog" role="dialog" aria-modal="true" aria-label="Remove participant" onClick={e => e.stopPropagation()}>
             <div className="kick-icon-badge">
               <div className="kick-icon-pulse" />
               <UserXIcon size={32} style={{ color: 'var(--danger)', position: 'relative', zIndex: 2 }} />
@@ -3617,7 +3143,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             </div>
 
             <div className="kick-warning-note">
-              ⚠️ This participant will be immediately disconnected from the room. All active voice/video calls with them will end instantly.
+               This participant will be immediately disconnected from the room. All active voice/video calls with them will end instantly.
             </div>
 
             <div className="kick-dialog-actions">
@@ -3638,7 +3164,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   setKickTargetUser(null);
                 }}
               >
-                <UserXIcon size={16} /> Yes, Kick User
+                <UserXIcon size={16} /> Remove participant
               </button>
             </div>
           </div>
@@ -3648,7 +3174,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {/* P0: Host Approval Lobby Panel */}
       {isHost && lobbyGuests.length > 0 && (
         <div className="modal-overlay" style={{ zIndex: 10600 }}>
-          <div onClick={e => e.stopPropagation()} style={{
+          <div className="admission-dialog" role="dialog" aria-modal="true" aria-label="Join requests" onClick={e => e.stopPropagation()} style={{
             width: '100%', maxWidth: '400px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
             borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
             padding: '24px', display: 'flex', flexDirection: 'column', gap: 16
@@ -3681,17 +3207,20 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     onClick={() => peerRef.current?.acceptGuest?.(guest.peerId, guest.username)}
                     style={{ flex: 1, padding: '9px 0', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', borderRadius: 8, color: 'var(--accent-light)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
                   >
-                    ✓ Approve
+                    <SingleCheckIcon size={15} /> Approve
                   </button>
                   <button
                     onClick={() => peerRef.current?.rejectGuest?.(guest.peerId)}
                     style={{ flex: 1, padding: '9px 0', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)', borderRadius: 8, color: 'var(--danger)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
                   >
-                    ✕ Reject
+                    <CloseIcon size={15} /> Reject
                   </button>
                 </div>
               </div>
             ))}
+            <button className="btn btn-ghost" disabled={accessBusy} onClick={() => changeRoomAccess({ requiresApproval: false })}>
+              Turn off approval and admit everyone
+            </button>
           </div>
         </div>
       )}
@@ -3699,7 +3228,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {/* Guest-side: parked in the host's approval lobby */}
       {!isHost && waitingForApproval && (
         <div className="modal-overlay" style={{ zIndex: 10600 }}>
-          <div onClick={e => e.stopPropagation()} style={{
+          <div className="admission-dialog" role="dialog" aria-modal="true" aria-label="Waiting for approval" onClick={e => e.stopPropagation()} style={{
             width: '100%', maxWidth: '380px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
             borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
             padding: '32px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, textAlign: 'center'
@@ -3726,7 +3255,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {/* P0: Identity Change Warning */}
       {identityWarnings.filter(w => !w.dismissed).length > 0 && (
         <div className="modal-overlay" style={{ zIndex: 10700 }}>
-          <div onClick={e => e.stopPropagation()} style={{
+          <div className="admission-dialog" role="alertdialog" aria-modal="true" aria-label="Identity changed" onClick={e => e.stopPropagation()} style={{
             width: '100%', maxWidth: '420px', background: 'linear-gradient(180deg, #1a0a0a 0%, #0e0e1a 100%)',
             borderRadius: '20px', border: '1px solid rgba(239, 68, 68, 0.4)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 40px rgba(239, 68, 68, 0.15)',
             padding: '24px'
@@ -3778,21 +3307,21 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
         peerManager={peerRef.current}
       />
 
-      {/* 100-Layer Cryptographic Safety Inspection Modal */}
+      {/* Encryption and identity details */}
       {showSecurityModal && (
         <div className="modal-overlay" onClick={() => setShowSecurityModal(false)}>
-          <div className="modal-content security-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '520px', width: '92%', background: 'var(--bg-surface)', border: '1px solid var(--border-light)', borderRadius: 18, padding: 24 }}>
-            <button className="modal-close-btn" onClick={() => setShowSecurityModal(false)}>×</button>
+          <div className="modal-content security-modal" role="dialog" aria-modal="true" aria-label="Room security" onClick={e => e.stopPropagation()} style={{ maxWidth: '520px', width: '92%', background: 'var(--bg-surface)', border: '1px solid var(--border-light)', borderRadius: 18, padding: 24 }}>
+            <button className="modal-close-btn" aria-label="Close security details" onClick={() => setShowSecurityModal(false)}>×</button>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div style={{ width: 44, height: 44, borderRadius: 12, background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.3)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-light)' }}>
                 <ShieldCheckIcon size={24} />
               </div>
               <div>
                 <h3 style={{ fontSize: 18, fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                  100-Layer Cryptographic Defense
+                  Room security
                 </h3>
                 <div style={{ fontSize: 12, color: 'var(--accent-light)', fontWeight: 600, marginTop: 2 }}>
-                  ✓ Quantum-Resistant Cascaded Pipeline Active
+                  Encryption and identity verification
                 </div>
               </div>
             </div>
@@ -3858,7 +3387,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                           </div>
                           <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>
                             {trustLevel === 'MANUALLY_SAS_VERIFIED'
-                              ? '✓ VERIFIED — Identity confirmed'
+                              ? ' VERIFIED — Identity confirmed'
                               : 'UNVERIFIED — Compare this number with your contact'}
                           </div>
                         </div>
@@ -3883,7 +3412,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                           }}
                           style={{ width: '100%', padding: '10px 12px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: 8, color: 'var(--accent-light)', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
                         >
-                          ✓ I verified this Safety Number — Mark Verified
+                           I verified this Safety Number — Mark Verified
                         </button>
                       ) : (
                         <button
@@ -3908,78 +3437,21 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               )}
             </div>
 
-            <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6, marginBottom: 16 }}>
-              All audio, video, screen share, and messages in this session pass through 100 cascading layers of cryptographic diffusion, authenticated integrity seals, and ephemeral session envelopes.
+
+            <p className="security-description">
+              Messages and files are encrypted between participants. Compare a safety number through
+              a trusted channel to confirm who you are talking to.
             </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'var(--bg-glass)', borderRadius: 8, fontSize: 12 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Cryptographic Depth:</span>
-                <span style={{ color: 'var(--accent-light)', fontWeight: 700 }}>100 Distinct Cascaded Layers</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'var(--bg-glass)', borderRadius: 8, fontSize: 12 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Server Storage / Logs:</span>
-                <span style={{ color: 'var(--accent-light)', fontWeight: 700 }}>0 Bytes (Ephemeral Content-Blind)</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'var(--bg-glass)', borderRadius: 8, fontSize: 12 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Man-in-the-Middle Protection:</span>
-                <span style={{ color: 'var(--accent-light)', fontWeight: 700 }}>Direct Authenticated P2P</span>
-              </div>
-            </div>
-
-            {/* 100 Distinct Security Layers Registry */}
-            <div style={{ marginBottom: 18 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-primary)' }}>
-                  100 Distinct Cryptographic Layers
-                </span>
-                <span style={{ fontSize: 11, color: 'var(--accent-light)', fontWeight: 600 }}>
-                  100 / 100 Active &amp; Verified
-                </span>
-              </div>
-              <div style={{
-                maxHeight: '200px',
-                overflowY: 'auto',
-                background: 'var(--bg-deep)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 10,
-                padding: '8px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '5px',
-              }}>
-                {SECURITY_LAYERS_100.map((layer) => (
-                  <div
-                    key={layer.id}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '6px 10px',
-                      background: 'var(--bg-glass)',
-                      borderRadius: 6,
-                      fontSize: 11.5,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                      <span style={{ color: 'var(--primary-light)', fontWeight: 800, fontSize: 10, width: 24 }}>
-                        #{layer.id}
-                      </span>
-                      <span style={{ color: 'var(--text-primary)', fontWeight: 600 }} className="truncate">
-                        {layer.name}
-                      </span>
-                      <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>
-                        · {layer.type}
-                      </span>
-                    </div>
-                    <span style={{ color: 'var(--accent-light)', fontWeight: 700, fontSize: 10, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 3 }}>
-                      ✓ Active
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
+            <dl className="security-facts">
+              <div><dt>Messages</dt><dd>{peers.length ? 'Encrypted session established' : 'Waiting for a participant'}</dd></div>
+              <div><dt>Media transport</dt><dd>WebRTC encryption</dd></div>
+              <div><dt>Extra media encryption</dt><dd>{mediaE2EEEnabled ? 'Enabled when both participants opt in' : 'Off'}</dd></div>
+              <div><dt>Room access</dt><dd>{joinApprovalEnabled ? 'Host approval required' : 'Automatic admission'}{directoryHasPassword ? ' / Password protected' : ''}</dd></div>
+            </dl>
+            <p className="security-description">
+              The server manages room access and account billing. Conversation content stays encrypted.
+              When an embed enables archives, encrypted copies go to the configured application storage.
+            </p>
             <button
               className="btn btn-primary"
               style={{ width: '100%', padding: '12px', borderRadius: 10, fontWeight: 700 }}

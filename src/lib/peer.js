@@ -1,3 +1,4 @@
+import { privacyLog } from './privacyLog.js';
 // ============================================================
 // SecureVault Chat — PeerJS Connection Manager
 // Handles P2P connections, data channels, and media streams
@@ -5,6 +6,8 @@
 // ============================================================
 
 import { deriveSubKey } from './crypto/production/encryption.js';
+import { encodePrivatePayload, decodePrivatePayload } from './crypto/production/privatePayload.js';
+import { detachPeerConnectionE2EE } from './crypto/production/mediaEncryption.js';
 import { HandshakeStateMachine } from './crypto/production/handshakeStateMachine.js';
 import { ReplayState } from './crypto/production/replayState.js';
 import { ROOM_POLICIES, SUITES, selectSuite, getSuite } from './crypto/production/suiteRegistry.js';
@@ -88,8 +91,11 @@ import {
 
 import { NativeWebRTCTransport } from './transport/nativeWebRTC.js';
 import { SignalingClient } from './transport/signalingClient.js';
+import { deriveRendezvousId, deriveSignalingRoot } from './transport/signalingCrypto.js';
 import { getIceConfig } from './transport/iceConfig.js';
 import { ConnectionMode, TransportState, CryptoState } from './transport/transportTypes.js';
+
+const PRIVATE_CONTROL_TYPES = new Set(['typing', 'message-seen', 'edit-message', 'delete-message', 'reaction', 'name-change', 'hand-raise', 'call-initiate', 'call-answered', 'call-end', 'call-state-update', 'peer-list', 'identity-cert-chunk', 'identity-pinned-proof', 'identity-rotation']);
 
 /**
  * Create and manage a peer connection
@@ -218,7 +224,7 @@ export class PeerManager {
       try {
         this.kyberKeyPair = await generateKyberKeyPair();
       } catch (err) {
-        console.warn('[Peer] Kyber keygen warning:', err);
+        privacyLog.warn('[Peer] Kyber keygen warning:', err);
       }
     }
   }
@@ -284,7 +290,7 @@ export class PeerManager {
       || options.connectionMode
       || ConnectionMode.DIRECT;
     if (!Object.values(ConnectionMode).includes(this.connectionMode)) {
-      console.warn(`[Peer] Unknown connectionMode "${options.connectionMode}", defaulting to DIRECT`);
+      privacyLog.warn(`[Peer] Unknown connectionMode "${options.connectionMode}", defaulting to DIRECT`);
       this.connectionMode = ConnectionMode.DIRECT;
     }
     this.isLocked = false;
@@ -296,7 +302,7 @@ export class PeerManager {
       try {
         this._hostAuthorityPrivateKey = await importHostPrivateKey(options.hostAuthorityPrivKeyJwk);
       } catch (e) {
-        console.warn('[HostAuth] Failed to import host authority private key:', e.message);
+        privacyLog.warn('[HostAuth] Failed to import host authority private key:', e.message);
       }
     }
     if (options.hostAuthorityPubHex) {
@@ -304,7 +310,7 @@ export class PeerManager {
         this._hostAuthorityPublicKey = await importHostPublicKey(options.hostAuthorityPubHex);
         this._hostAuthorityPubHex = options.hostAuthorityPubHex;
       } catch (e) {
-        console.warn('[HostAuth] Failed to import host authority public key:', e.message);
+        privacyLog.warn('[HostAuth] Failed to import host authority public key:', e.message);
       }
     }
 
@@ -312,7 +318,7 @@ export class PeerManager {
     if (options.roomTtlMinutes && options.roomTtlMinutes > 0) {
       this.roomExpiresAt = this.roomCreatedAt + options.roomTtlMinutes * 60_000;
       this._roomTtlTimer = setTimeout(() => {
-        console.log('[Room] TTL expired — ending room');
+        privacyLog.log('[Room] TTL expired — ending room');
         this.endRoom('ttl-expired');
       }, options.roomTtlMinutes * 60_000);
     }
@@ -341,7 +347,7 @@ export class PeerManager {
       // throws if the curve cannot initialize — no silent P-256 fallback
       // (correction #1). Failure here aborts room setup by design.
       this.x25519KeyPair = generateX25519KeyPair();
-      console.log(`[Peer] Protocol V3 active — policy ${this.roomPolicy.name}, floor ${this.roomPolicy.floor}`);
+      privacyLog.log(`[Peer] Protocol V3 active — policy ${this.roomPolicy.name}, floor ${this.roomPolicy.floor}`);
     }
 
     // Classical ECDH P-256 key pair — used ONLY by the legacy V2 suite.
@@ -352,7 +358,7 @@ export class PeerManager {
       try {
         this.kyberKeyPair = await generateKyberKeyPair();
       } catch (err) {
-        console.warn('[Peer] Kyber keygen warning:', err);
+        privacyLog.warn('[Peer] Kyber keygen warning:', err);
       }
     }
 
@@ -363,12 +369,7 @@ export class PeerManager {
     // when neither is present — the former public default-secret fallback
     // constant has been removed.
     this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
-    const roomAuthSecret = new Uint8Array(
-      await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(`muvlk-v3/signaling-secret:${this.roomId}:${this.roomAuthSecretHex}`)
-      )
-    );
+    const signalingMaterial = await this._deriveSignalingMaterial(this.roomAuthSecretHex);
 
     let signalingUrl = process.env.NEXT_PUBLIC_SIGNALING_URL;
     if (!signalingUrl) {
@@ -384,20 +385,14 @@ export class PeerManager {
       }
     }
 
-    // Phase 2: Secure API Key Integration
-    let apiKey = 'demo_fallback_key';
-    if (typeof window !== 'undefined') {
-      apiKey = localStorage.getItem('muvlk_api_key') || localStorage.getItem('muvlk_live_key') || localStorage.getItem('muvlk_test_key') || 'demo_fallback_key';
-    }
-    
-    // Append API key to URL
+    // Room signaling is public infrastructure; never place a developer key in a URL.
     const urlObj = new URL(signalingUrl);
-    urlObj.searchParams.set('apiKey', apiKey);
+    urlObj.searchParams.set('apiKey', 'demo_fallback_key');
     signalingUrl = urlObj.toString();
 
     this.signalingClient = new SignalingClient(signalingUrl, {
-      rendezvousId: roomAuthSecret,
-      signalingKey: roomAuthSecret,
+      rendezvousId: signalingMaterial.rendezvousId,
+      signalingRoot: signalingMaterial.signalingRoot,
     });
 
     this.transport = new NativeWebRTCTransport(this.signalingClient, {
@@ -437,7 +432,7 @@ export class PeerManager {
 
     // Wire up transport events
     this.transport.onPeerConnected = (remotePeerId) => {
-      console.log('[NativeWebRTC] Peer connected:', remotePeerId);
+      privacyLog.log('[NativeWebRTC] Peer connected:', remotePeerId);
       let conn = this.connections.get(remotePeerId);
       if (!conn) {
         conn = this._makeConnShim(remotePeerId, true);
@@ -447,7 +442,7 @@ export class PeerManager {
     };
 
     this.transport.onPeerDisconnected = (remotePeerId) => {
-      console.log('[NativeWebRTC] Peer disconnected:', remotePeerId);
+      privacyLog.log('[NativeWebRTC] Peer disconnected:', remotePeerId);
       const conn = this.connections.get(remotePeerId);
       if (conn) {
         conn.open = false;
@@ -481,12 +476,16 @@ export class PeerManager {
         call = this._createCallObject(peerId, null);
         this.mediaConnections.set(peerId, call);
       }
-      const stream = streams && streams[0] ? streams[0] : new MediaStream([track]);
+      // Keep one stream per participant, including streamless transceivers.
+      // Replacing it on each ontrack event can discard either audio or video.
+      const stream = call.remoteStream || new MediaStream();
+      call.remoteStream = stream;
+      if (!stream.getTracks().some(t => t.id === track.id)) stream.addTrack(track);
       // Diagnostics: confirms the REMOTE track actually reached us. If you see
       // your own video but not the other user's and this never logs, the track
       // never arrived (negotiation/ICE) rather than a render problem.
       try {
-        console.log('[Call] remote track received', {
+        privacyLog.log('[Call] remote track received', {
           peerId,
           kind: track?.kind,
           trackReadyState: track?.readyState,
@@ -509,7 +508,7 @@ export class PeerManager {
     };
 
     this.signalingClient.onConnected = () => {
-      console.log('[Peer] Signaling connected');
+      privacyLog.log('[Peer] Signaling connected');
       // Fetch short-lived TURN credentials as soon as signaling is up. RELAY_ONLY
       // fails closed without them (§ ICE), and DIRECT needs them as a fallback for
       // symmetric-NAT peers that cannot form a host/srflx path. LAN_ONLY is the
@@ -518,7 +517,7 @@ export class PeerManager {
         try {
           this.signalingClient.requestTurnCredentials();
         } catch (e) {
-          console.warn('[Peer] TURN credential request failed:', e?.message);
+          privacyLog.warn('[Peer] TURN credential request failed:', e?.message);
         }
       }
       if (this.onSignalingConnected) this.onSignalingConnected();
@@ -526,7 +525,7 @@ export class PeerManager {
     };
 
     this.signalingClient.onDisconnected = () => {
-      console.warn('[Peer] Signaling disconnected');
+      privacyLog.warn('[Peer] Signaling disconnected');
       if (this.onSignalingDisconnected) this.onSignalingDisconnected();
     };
 
@@ -536,7 +535,7 @@ export class PeerManager {
       await this.transport.joinRoom(this.roomId, this.username);
       signalingConnected = true;
     } catch (err) {
-      console.error('[Peer] Signaling connection failed:', err.message);
+      privacyLog.error('[Peer] Signaling connection failed:', err.message);
       if (this.onPeerError) {
         this.onPeerError({ type: 'signaling-failed', message: `Cannot connect to signaling server. Make sure the signaling server is running. (${err.message})` });
       }
@@ -585,7 +584,7 @@ export class PeerManager {
       }
 
       if (attempts >= maxAttempts) {
-        console.warn('[Peer] Could not connect to host after', maxAttempts, 'attempts');
+        privacyLog.warn('[Peer] Could not connect to host after', maxAttempts, 'attempts');
         if (this.onPeerError && this.sharedKeys.size === 0) {
           this.onPeerError({ type: 'peer-unavailable', message: 'Host not found. Room may not exist or host is offline.' });
         }
@@ -593,12 +592,12 @@ export class PeerManager {
       }
 
       attempts++;
-      console.log(`[Peer] Connecting to host ${targetHostId} (attempt ${attempts}/${maxAttempts})...`);
+      privacyLog.log(`[Peer] Connecting to host ${targetHostId} (attempt ${attempts}/${maxAttempts})...`);
 
       try {
         this.connectToPeer(targetHostId);
       } catch (e) {
-        console.error('[Peer] Connect attempt failed:', e);
+        privacyLog.error('[Peer] Connect attempt failed:', e);
       }
 
       this._guestRetryTimer = setTimeout(() => {
@@ -620,7 +619,7 @@ export class PeerManager {
     this._healthCheckInterval = setInterval(() => {
       for (const [peerId, conn] of this.connections) {
         if (!conn || !conn.open) {
-          console.log('[Health] Dead connection detected:', peerId);
+          privacyLog.log('[Health] Dead connection detected:', peerId);
           this.connections.delete(peerId);
 
           // If it was a key-exchanged peer, notify disconnection
@@ -641,7 +640,7 @@ export class PeerManager {
         try {
           const pc = conn?.peerConnection || conn?._peerConnection;
           if (pc && (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected')) {
-            console.log('[Health] ICE connection degraded for:', peerId, '- State:', pc.iceConnectionState);
+            privacyLog.log('[Health] ICE connection degraded for:', peerId, '- State:', pc.iceConnectionState);
             if (pc.iceConnectionState === 'failed') {
               // Force close and let reconnect logic handle it
               conn.close();
@@ -719,23 +718,37 @@ export class PeerManager {
         for (const fn of handlers.get(ev) || []) fn(...args);
       },
     };
+    return this._protectConnection(conn);
+  }
+
+  _protectConnection(conn) {
+    if (!conn._sendWire) {
+      conn._sendWire = conn.send.bind(conn);
+      conn.send = data => {
+        if (!PRIVATE_CONTROL_TYPES.has(data?.type)) return conn._sendWire(data);
+        return this._sendPrivatePayload(conn.peer, conn, data, 'control').catch(() => {
+          if (this.onPeerError) this.onPeerError({ type: 'encryption-failed', message: 'A private update could not be sent.' });
+        });
+      };
+    }
     return conn;
   }
 
   _setupConnection(conn) {
+    this._protectConnection(conn);
     // Connection timeout for guests — if not opened in 15s, trigger error
     let connectionTimeout = null;
     if (!this.isHost) {
       connectionTimeout = setTimeout(() => {
         if (!conn.open) {
-          console.error('[Peer] Connection timeout — host unreachable');
+          privacyLog.error('[Peer] Connection timeout — host unreachable');
           // Don't fire error here — let retry logic handle it
         }
       }, 15000);
     }
 
     const handleOpen = async () => {
-      console.log('[Peer] Data connection opened with:', conn.peer);
+      privacyLog.log('[Peer] Data connection opened with:', conn.peer);
       if (connectionTimeout) clearTimeout(connectionTimeout);
 
       this.connections.set(conn.peer, conn);
@@ -754,17 +767,17 @@ export class PeerManager {
         const pc = conn.peerConnection || conn._peerConnection;
         if (pc) {
           pc.oniceconnectionstatechange = () => {
-            console.log('[ICE] State:', pc.iceConnectionState, 'for', conn.peer);
+            privacyLog.log('[ICE] State:', pc.iceConnectionState, 'for', conn.peer);
             if (pc.iceConnectionState === 'failed') {
-              console.error('[ICE] Connection failed — attempting ICE restart');
+              privacyLog.error('[ICE] Connection failed — attempting ICE restart');
               try {
                 pc.restartIce();
               } catch (e) {
-                console.error('[ICE] Restart failed:', e);
+                privacyLog.error('[ICE] Restart failed:', e);
               }
             }
             if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-              console.log('[ICE] ✓ Connection established successfully with', conn.peer);
+              privacyLog.log('[ICE] ✓ Connection established successfully with', conn.peer);
             }
           };
         }
@@ -820,7 +833,7 @@ export class PeerManager {
         }
       } catch (err) {
         // Fail closed: a handshake we cannot start is a connection we do not use.
-        console.error('[Peer] Handshake initiation failed:', err);
+        privacyLog.error('[Peer] Handshake initiation failed:', err);
         try { conn.close(); } catch (e) { /* already closing */ }
       }
     };
@@ -836,13 +849,13 @@ export class PeerManager {
     });
 
     conn.on('close', () => {
-      console.log('[Peer] Connection closed with:', conn.peer);
+      privacyLog.log('[Peer] Connection closed with:', conn.peer);
       if (connectionTimeout) clearTimeout(connectionTimeout);
 
       // If another active, open connection exists for this peer, don't delete state
       const currentConn = this.connections.get(conn.peer);
       if (currentConn && currentConn !== conn && currentConn.open) {
-        console.log('[Peer] Closed redundant connection; primary connection remains open for:', conn.peer);
+        privacyLog.log('[Peer] Closed redundant connection; primary connection remains open for:', conn.peer);
         return;
       }
 
@@ -871,14 +884,14 @@ export class PeerManager {
 
       // Guest: try to reconnect to host if we were properly connected before
       if (!this.isHost && wasFullyConnected && (conn.peer === this.hostPeerId || conn.peer.startsWith(`sv_${this.roomId}_host`))) {
-        console.log('[Peer] Host disconnected, attempting to reconnect...');
+        privacyLog.log('[Peer] Host disconnected, attempting to reconnect...');
         this._hostConnected = false;
         this._reconnectToHost();
       }
     });
 
     conn.on('error', (err) => {
-      console.error('[Peer] Connection error:', err);
+      privacyLog.error('[Peer] Connection error:', err);
       if (connectionTimeout) clearTimeout(connectionTimeout);
     });
   }
@@ -886,7 +899,9 @@ export class PeerManager {
   /**
    * Handle incoming data
    */
-  async _handleData(peerId, data, conn) {
+  async _handleData(peerId, data, conn, authenticated = false) {
+    if (this._destroyed || !data || typeof data !== 'object') return;
+    if (PRIVATE_CONTROL_TYPES.has(data.type) && !authenticated) return;
     const getConn = () => conn || this.connections.get(peerId);
 
     // ---- Room ended notification (§12) ----
@@ -897,7 +912,7 @@ export class PeerManager {
         return; // Drop unauthenticated command
       }
       if (this._roomEnded) return; // Drop if already ended
-      console.log('[Peer] Room has been ended by host:', data.reason);
+      privacyLog.log('[Peer] Room has been ended by host:', data.reason);
       this._roomEnded = true;
       if (this.onRoomEnded) this.onRoomEnded(data.reason || 'host-ended');
       // Tear down our side
@@ -931,7 +946,7 @@ export class PeerManager {
 
       // auth-rejected — FAIL CLOSED. The host declined admission, so tear the
       // session down rather than sitting on established session keys.
-      console.warn('[Peer] Join request rejected by host:', data.reason);
+      privacyLog.warn('[Peer] Join request rejected by host:', data.reason);
       if (this.onLobbyRejected) this.onLobbyRejected(data.reason || 'rejected-by-host');
       this.connections.delete(peerId);
       this.sharedKeys.delete(peerId);
@@ -948,7 +963,7 @@ export class PeerManager {
     // 6. Phase 1.5B Handshake State Machine
     if (data.type === 'handshake-hello') {
       if (peerId === this.peer?.id) {
-        console.warn('[Peer] Detected self-connection, closing:', peerId);
+        privacyLog.warn('[Peer] Detected self-connection, closing:', peerId);
         const c = getConn();
         if (c) c.close();
         this.connections.delete(peerId);
@@ -956,7 +971,7 @@ export class PeerManager {
       }
       try {
         if (this.sessionReplay.checkAndAdd(data.nonce.join(','))) {
-           console.warn('[Peer] Replay detected for handshake nonce, dropping HELLO');
+           privacyLog.warn('[Peer] Replay detected for handshake nonce, dropping HELLO');
            return;
         }
 
@@ -1038,7 +1053,7 @@ export class PeerManager {
         }
       } catch (err) {
         // Fail closed: drop the connection rather than continue unauthenticated.
-        console.error('[Peer] processHello failed:', err.message);
+        privacyLog.error('[Peer] processHello failed:', err.message);
         this.handshakeState.delete(peerId);
         const c = getConn();
         if (c) { try { c.close(); } catch (e) { /* already closing */ } }
@@ -1097,7 +1112,7 @@ export class PeerManager {
         }
       } catch (err) {
         // Fail closed: an unauthenticated WELCOME ends the connection.
-        console.error('[Peer] processWelcome failed:', err.message);
+        privacyLog.error('[Peer] processWelcome failed:', err.message);
         this.handshakeState.delete(peerId);
         this.v3KemKeyPairs.delete(peerId);
         const c = getConn();
@@ -1136,7 +1151,7 @@ export class PeerManager {
         // actually asking to join.
         this._admitOrParkPeer(peerId, data.username, getConn());
       } catch (err) {
-        console.error('[Peer] processConfirm failed:', err);
+        privacyLog.error('[Peer] processConfirm failed:', err);
       }
       return;
     }
@@ -1162,7 +1177,7 @@ export class PeerManager {
         this._admitOrParkPeer(peerId, data.username, getConn());
       } catch (err) {
         // Fail closed: key confirmation failure means no session.
-        console.error('[Peer] processConfirmAck failed:', err.message);
+        privacyLog.error('[Peer] processConfirmAck failed:', err.message);
         this.handshakeState.delete(peerId);
         this.v3KemKeyPairs.delete(peerId);
         const c = getConn();
@@ -1187,17 +1202,20 @@ export class PeerManager {
       return;
     }
 
+    // Completing a handshake does not grant a guest admission to the host.
+    if (this.isHost && !this.peerPublicKeys.has(peerId)) return;
+
     // Peer list introduction (Mesh coordination)
     if (data.type === 'peer-list') {
-      console.log('[Peer] Received peer list from host:', data.peers);
+      privacyLog.log('[Peer] Received peer list from host:', data.peers);
       data.peers.forEach(id => {
         if (id !== this.peer?.id && !this.connections.has(id)) {
           // Prevent crossover collisions by deterministically deciding who initiates
           if (this.peer?.id < id) {
-            console.log('[Peer] Connecting to mesh peer:', id);
+            privacyLog.log('[Peer] Connecting to mesh peer:', id);
             this.connectToPeer(id);
           } else {
-            console.log('[Peer] Waiting for mesh peer to connect:', id);
+            privacyLog.log('[Peer] Waiting for mesh peer to connect:', id);
           }
         }
       });
@@ -1208,7 +1226,7 @@ export class PeerManager {
     if (data.type === 'encrypted-message-v3') {
       const keys = this.sharedKeys.get(peerId);
       if (!keys || keys.version !== 3) {
-        console.warn('[Encryption] V3 envelope received without a V3 session:', peerId);
+        privacyLog.warn('[Encryption] V3 envelope received without a V3 session:', peerId);
         return;
       }
       const ratchet = this.ratchetSessions.get(peerId);
@@ -1218,28 +1236,19 @@ export class PeerManager {
         const nextQueue = prevQueue.then(async () => {
           try {
             const { plaintext } = await ratchetDecrypt(ratchet, data.envelope);
-            const message = JSON.parse(plaintext);
-            if (this.onMessage) this.onMessage(peerId, message);
+            const { kind, data: message } = decodePrivatePayload(plaintext);
+            if (kind === 'control') {
+              if (!PRIVATE_CONTROL_TYPES.has(message.type)) return;
+              await this._handleData(peerId, message, getConn(), true);
+            } else if (this.onMessage) this.onMessage(peerId, message);
           } catch (err) {
-            console.error('[Encryption] V3 ratchet message rejected:', err.message);
+            privacyLog.error('[Encryption] V3 ratchet message rejected:', err.message);
           }
         });
         this._decryptQueues.set(peerId, nextQueue.catch(() => {}));
         return;
       }
-      try {
-        const { plaintext } = openMessage(data.envelope, keys.messageKey, {
-          suiteId: keys.suiteId,
-          sessionId: keys.sessionId,
-          expectedSenderId: peerId,
-          replayGuard: this.recvReplayGuard,
-        });
-        const message = JSON.parse(plaintext);
-        if (this.onMessage) this.onMessage(peerId, message);
-      } catch (err) {
-        // No fallback: a V3 session never accepts a weaker path.
-        console.error('[Encryption] V3 message rejected:', err.message);
-      }
+      // Missing ratchet state never falls back to a reused session message key.
       return;
     }
 
@@ -1254,7 +1263,7 @@ export class PeerManager {
             conn.send(response);
           }
         } catch (err) {
-          console.error('[Ratchet] PQ rekey offer handling failed:', err.message);
+          privacyLog.error('[Ratchet] PQ rekey offer handling failed:', err.message);
         }
       }
       return;
@@ -1270,7 +1279,7 @@ export class PeerManager {
             conn.send(confirm);
           }
         } catch (err) {
-          console.error('[Ratchet] PQ rekey ciphertext handling failed:', err.message);
+          privacyLog.error('[Ratchet] PQ rekey ciphertext handling failed:', err.message);
         }
       }
       return;
@@ -1286,7 +1295,7 @@ export class PeerManager {
             conn.send(ack);
           }
         } catch (err) {
-          console.error('[Ratchet] PQ rekey confirm handling failed:', err.message);
+          privacyLog.error('[Ratchet] PQ rekey confirm handling failed:', err.message);
         }
       }
       return;
@@ -1298,7 +1307,7 @@ export class PeerManager {
         try {
           await processPQAckAndCommit(ratchet, data);
         } catch (err) {
-          console.error('[Ratchet] PQ rekey ack handling failed:', err.message);
+          privacyLog.error('[Ratchet] PQ rekey ack handling failed:', err.message);
         }
       }
       return;
@@ -1308,11 +1317,11 @@ export class PeerManager {
     if (data.type === 'encrypted-message') {
       const keys = this.sharedKeys.get(peerId);
       if (!keys) {
-        console.warn('[Encryption] Received encrypted message from unknown peer:', peerId);
+        privacyLog.warn('[Encryption] Received encrypted message from unknown peer:', peerId);
         return;
       }
       if (keys.version === 3) {
-        console.warn('[Encryption] Refusing a V2 message payload on a V3 session (no downgrade).');
+        privacyLog.warn('[Encryption] Refusing a V2 message payload on a V3 session (no downgrade).');
         return;
       }
       const sharedKey = keys.messageRoot;
@@ -1324,7 +1333,7 @@ export class PeerManager {
           this.onMessage(peerId, message);
         }
       } catch (err) {
-        console.error('[Encryption] 5-Layer decryption failed:', err);
+        privacyLog.error('[Encryption] 5-Layer decryption failed:', err);
         // Fallback: try single-layer decryption for backward compat
         try {
           const decrypted = await decryptMessage(data.payload, sharedKey);
@@ -1332,9 +1341,9 @@ export class PeerManager {
           if (this.onMessage) {
             this.onMessage(peerId, message);
           }
-          console.log('[Encryption] Fallback single-layer decryption succeeded');
+          privacyLog.log('[Encryption] Fallback single-layer decryption succeeded');
         } catch (fallbackErr) {
-          console.error('[Encryption] All decryption attempts failed:', fallbackErr);
+          privacyLog.error('[Encryption] All decryption attempts failed:', fallbackErr);
         }
       }
       return;
@@ -1415,13 +1424,19 @@ export class PeerManager {
       return;
     }
     if (data.type === 'call-end') {
-      if (this.onCallEnd) {
+      const call = this.mediaConnections.get(peerId);
+      if (call) {
+        call.close();
+        this.mediaConnections.delete(peerId);
+      }
+      if (call && this.onCallEnd) {
         this.onCallEnd(peerId);
       }
       return;
     }
 
     if (data.type === 'call-ended-by-host') {
+      if (!this._hostAuthorityPublicKey || !await this._verifyPrivilegedCommand(data)) return;
       if (this.onCallEndedByHost) {
         this.onCallEndedByHost();
       }
@@ -1439,7 +1454,8 @@ export class PeerManager {
 
     // Moderation: Remote Mute
     if (data.type === 'remote-mute') {
-      console.log('[Moderation] Remote mute command received from Host');
+      if (!this._hostAuthorityPublicKey || !await this._verifyPrivilegedCommand(data)) return;
+      privacyLog.log('[Moderation] Remote mute command received from Host');
       if (this.onRemoteMute) {
         this.onRemoteMute();
       }
@@ -1448,7 +1464,8 @@ export class PeerManager {
 
     // Moderation: Remote Camera Off
     if (data.type === 'remote-cam-off') {
-      console.log('[Moderation] Remote camera-off command received from Host');
+      if (!this._hostAuthorityPublicKey || !await this._verifyPrivilegedCommand(data)) return;
+      privacyLog.log('[Moderation] Remote camera-off command received from Host');
       if (this.onRemoteCamOff) {
         this.onRemoteCamOff();
       }
@@ -1462,7 +1479,7 @@ export class PeerManager {
         this._failedVerification = false;
         return;
       }
-      console.warn('[Moderation] Kicked from room by Host');
+      privacyLog.warn('[Moderation] Kicked from room by Host');
       if (this.onKicked) {
         this.onKicked();
       }
@@ -1471,7 +1488,7 @@ export class PeerManager {
 
     // Collaborative: Hand Raise
     if (data.type === 'hand-raise') {
-      console.log(`[Interaction] Hand raise update from ${peerId}:`, data.raised);
+      privacyLog.log(`[Interaction] Hand raise update from ${peerId}:`, data.raised);
       if (this.onHandRaise) {
         this.onHandRaise(peerId, data.raised);
       }
@@ -1480,7 +1497,7 @@ export class PeerManager {
 
     // Collaborative: Live Reactions
     if (data.type === 'reaction') {
-      console.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji, data.messageId, data.action);
+      privacyLog.log(`[Interaction] Emoji reaction received from ${peerId}:`, data.emoji, data.messageId, data.action);
       if (this.onReaction) {
         this.onReaction(peerId, data.emoji, data.messageId, data.action || 'add');
       }
@@ -1497,7 +1514,7 @@ export class PeerManager {
 
     // Display Name update
     if (data.type === 'name-change') {
-      console.log(`[Interaction] Name change received from ${peerId}:`, data.newName);
+      privacyLog.log(`[Interaction] Name change received from ${peerId}:`, data.newName);
       if (this.onNameChange) {
         this.onNameChange(peerId, data.newName);
       }
@@ -1513,9 +1530,21 @@ export class PeerManager {
     }
   }
 
-  /**
-   * Send a 5-layer encrypted message to all connected peers
-   */
+  async _sendPrivatePayload(peerId, conn, data, kind = 'chat') {
+    const ratchet = this.ratchetSessions.get(peerId);
+    if (!ratchet || !conn?.open || this._destroyed) throw new Error('A ratcheted session is required.');
+    const plaintext = encodePrivatePayload(data, kind);
+    const previous = this._encryptQueues.get(peerId) || Promise.resolve();
+    const next = previous.then(async () => {
+      if (this._destroyed || !conn.open || this.ratchetSessions.get(peerId) !== ratchet) throw new Error('The private session has ended.');
+      const envelope = await ratchetEncrypt(ratchet, plaintext, MESSAGE_TYPE.CHAT);
+      (conn._sendWire || conn.send.bind(conn))({ type: 'encrypted-message-v3', envelope });
+    });
+    this._encryptQueues.set(peerId, next.catch(() => {}));
+    await next;
+  }
+
+  /** Send authenticated, padded messages with fresh pairwise ratchet keys. */
   async sendMessage(messageObj) {
     let sentAny = false;
     for (const [peerId, conn] of this.connections) {
@@ -1533,35 +1562,14 @@ export class PeerManager {
       }
 
       if (!keys) {
-        console.warn('[Peer] Cannot send encrypted message: shared key missing for', peerId);
+        privacyLog.warn('[Peer] Cannot send encrypted message: shared key missing for', peerId);
         continue;
       }
 
       try {
         if (keys.version === 3) {
-          // V3: Continuous Hybrid Ratchet (fresh per-message key) with direct key fallback
-          const ratchet = this.ratchetSessions.get(peerId);
-          if (ratchet) {
-            const prevQueue = this._encryptQueues.get(peerId) || Promise.resolve();
-            const nextQueue = prevQueue.then(async () => {
-              const envelope = await ratchetEncrypt(ratchet, JSON.stringify(messageObj), MESSAGE_TYPE.CHAT);
-              conn.send({ type: 'encrypted-message-v3', envelope });
-            });
-            this._encryptQueues.set(peerId, nextQueue.catch(() => {}));
-            await nextQueue;
-            sentAny = true;
-          } else {
-            const envelope = sealMessage(JSON.stringify(messageObj), keys.messageKey, {
-              suiteId: keys.suiteId,
-              sessionId: keys.sessionId,
-              senderId: this.peer.id,
-              keyEpoch: 1,
-              messageCounter: this.sendCounters.next(keys.sessionId, 1),
-              messageType: MESSAGE_TYPE.CHAT,
-            });
-            conn.send({ type: 'encrypted-message-v3', envelope });
-            sentAny = true;
-          }
+          await this._sendPrivatePayload(peerId, conn, messageObj);
+          sentAny = true;
         } else {
           const encrypted = await this._encryptPayload(JSON.stringify(messageObj), keys.messageRoot);
           conn.send({
@@ -1571,7 +1579,7 @@ export class PeerManager {
           sentAny = true;
         }
       } catch (err) {
-        console.error('[Encryption] Message encryption failed:', err.message);
+        privacyLog.error('[Encryption] Message encryption failed:', err.message);
       }
     }
     return sentAny;
@@ -1618,7 +1626,7 @@ export class PeerManager {
     if (existing && existing.open) {
       if (stream) {
         this.localStream = stream;
-        this.transport?.startCall(peerId, stream, options.metadata || {});
+        existing.ready = this.transport?.startCall(peerId, this._outgoingStream(stream), options.metadata || {});
       }
       return existing;
     }
@@ -1630,9 +1638,12 @@ export class PeerManager {
     // reach us before the local UI wires up. Cache the last emitted stream so a
     // late-registered 'stream' handler still receives it (the "I see myself but
     // not the other user" bug when the fast local path wins the race).
-    let lastStream = null;
+    const remoteTracks = this.transport?.peers?.get(peerId)?.pc.getReceivers()
+      .map(receiver => receiver.track).filter(track => track?.readyState === 'live') || [];
+    let lastStream = remoteTracks.length ? new MediaStream(remoteTracks) : null;
     const callObj = {
       peer: peerId,
+      remoteStream: lastStream,
       metadata: options.metadata || {},
       open: true,
       get peerConnection() {
@@ -1643,7 +1654,7 @@ export class PeerManager {
         handlers.get(event).push(cb);
         // Replay a stream that already arrived before this handler existed.
         if (event === 'stream' && lastStream) {
-          try { cb(lastStream); } catch (e) { console.error('[Call] stream replay error:', e); }
+          try { cb(lastStream); } catch (e) { privacyLog.error('[Call] stream replay error:', e); }
         }
         return callObj;
       },
@@ -1651,33 +1662,49 @@ export class PeerManager {
         lastStream = remoteStream;
         const streamCbs = handlers.get('stream') || [];
         for (const cb of streamCbs) {
-          try { cb(remoteStream); } catch (e) { console.error('[Call] stream cb error:', e); }
+          try { cb(remoteStream); } catch (e) { privacyLog.error('[Call] stream cb error:', e); }
         }
       },
       _emitClose: () => {
+        if (!callObj.open) return;
         callObj.open = false;
         const closeCbs = handlers.get('close') || [];
         for (const cb of closeCbs) {
-          try { cb(); } catch (e) { console.error('[Call] close cb error:', e); }
+          try { cb(); } catch (e) { privacyLog.error('[Call] close cb error:', e); }
         }
       },
       answer: (answerStream) => {
         self.localStream = answerStream;
-        self.transport?.answerCall(peerId, answerStream);
+        callObj.ready = self.transport?.answerCall(peerId, self._outgoingStream(answerStream));
+        return callObj.ready;
       },
       close: () => {
-        callObj.open = false;
+        if (!callObj.open) return;
+        const pc = callObj.peerConnection;
+        if (pc) {
+          for (const sender of pc.getSenders()) {
+            try { pc.removeTrack(sender); } catch { /* Connection may be closed. */ }
+          }
+          detachPeerConnectionE2EE(pc);
+        }
         callObj._emitClose();
       },
     };
 
     if (stream) {
       this.localStream = stream;
-      this.transport?.startCall(peerId, stream, options.metadata || {});
+      callObj.ready = this.transport?.startCall(peerId, this._outgoingStream(stream), options.metadata || {});
     }
 
     this.mediaConnections.set(peerId, callObj);
     return callObj;
+  }
+
+  _outgoingStream(stream) {
+    const screenTrack = this.screenStream?.getVideoTracks()[0];
+    return screenTrack?.readyState === 'live'
+      ? new MediaStream([...stream.getAudioTracks(), screenTrack])
+      : stream;
   }
 
   /**
@@ -1715,7 +1742,7 @@ export class PeerManager {
 
       return { localStream: this.localStream, call };
     } catch (err) {
-      console.error('[Call] Failed to get media:', err);
+      privacyLog.error('[Call] Failed to get media:', err);
       throw err;
     }
   }
@@ -1753,7 +1780,7 @@ export class PeerManager {
 
       return this.localStream;
     } catch (err) {
-      console.error('[Call] Failed to answer:', err);
+      privacyLog.error('[Call] Failed to answer:', err);
       throw err;
     }
   }
@@ -1764,14 +1791,13 @@ export class PeerManager {
   endCall() {
     // If I am the host, notify all connected guests that the call is ending
     if (this.isHost) {
-      console.log('[Host] Broadcasting call-ended-by-host to all guests');
-      this.connections.forEach(conn => {
-        try {
-          conn.send({ type: 'call-ended-by-host' });
-        } catch (e) {
-          console.error('[Host] Failed to send call-ended-by-host to guest:', e);
+      privacyLog.log('[Host] Broadcasting call-ended-by-host to all guests');
+      const recipients = [...this.connections.values()];
+      this._createPrivilegedCommand({ type: 'call-ended-by-host' }).then(command => {
+        for (const conn of recipients) {
+          try { if (conn.open) conn.send(command); } catch { /* Peer left. */ }
         }
-      });
+      }).catch(error => privacyLog.error('[Host] Could not sign call end:', error));
     }
 
     if (this.transport) {
@@ -1818,7 +1844,7 @@ export class PeerManager {
           conn.send({ type: 'call-state-update', ...state });
         }
       } catch (e) {
-        console.error('[Peer] Failed to broadcast call state:', e);
+        privacyLog.error('[Peer] Failed to broadcast call state:', e);
       }
     });
   }
@@ -1863,19 +1889,15 @@ export class PeerManager {
 
       const screenTrack = this.screenStream.getVideoTracks()[0];
 
-      // Replace video track in all media connections
-      for (const [, call] of this.mediaConnections) {
-        const sender = call.peerConnection
-          .getSenders()
-          .find(s => s.track?.kind === 'video');
-        if (sender) {
-          sender.replaceTrack(screenTrack);
-        }
-      }
+      // Audio-only calls need a new video transceiver; new participants also
+      // receive the active screen via _outgoingStream.
+      await Promise.all([...this.mediaConnections.keys()].map(peerId =>
+        this.transport.setVideoTrack(peerId, screenTrack, this.localStream || this.screenStream)
+      ));
 
       // When screen share ends (user clicks "Stop sharing")
-      screenTrack.onended = () => {
-        this.stopScreenShare();
+      screenTrack.onended = async () => {
+        await this.stopScreenShare();
         if (this.onScreenShareEnded) {
           this.onScreenShareEnded();
         }
@@ -1883,7 +1905,8 @@ export class PeerManager {
 
       return this.screenStream;
     } catch (err) {
-      console.error('[ScreenShare] Failed:', err);
+      await this.stopScreenShare();
+      privacyLog.error('[ScreenShare] Failed:', err);
       throw err;
     }
   }
@@ -1893,24 +1916,14 @@ export class PeerManager {
    */
   async stopScreenShare() {
     if (this.screenStream) {
-      this.screenStream.getTracks().forEach(track => track.stop());
+      this.screenStream.getTracks().forEach(track => { track.onended = null; track.stop(); });
       this.screenStream = null;
     }
 
-    // Restore camera track
-    if (this.localStream) {
-      const cameraTrack = this.localStream.getVideoTracks()[0];
-      if (cameraTrack) {
-        for (const [, call] of this.mediaConnections) {
-          const sender = call.peerConnection
-            .getSenders()
-            .find(s => s.track?.kind === 'video');
-          if (sender) {
-            sender.replaceTrack(cameraTrack);
-          }
-        }
-      }
-    }
+    const cameraTrack = this.localStream?.getVideoTracks().find(t => t.readyState === 'live') || null;
+    await Promise.all([...this.mediaConnections.keys()].map(peerId =>
+      this.transport.setVideoTrack(peerId, cameraTrack, this.localStream).catch(() => {})
+    ));
   }
 
 
@@ -1940,14 +1953,14 @@ export class PeerManager {
     this._failedVerification = false;
     if (this._hostAuthorityPublicKey) {
       if (!data._hostSignature) {
-         console.error('[HostAuth] Missing host signature on privileged command. Dropping.');
+         privacyLog.error('[HostAuth] Missing host signature on privileged command. Dropping.');
          this._failedVerification = true;
          return false;
       }
       const { _hostSignature, ...payloadObj } = data;
       const isValid = await verifyHostCommand(this._hostAuthorityPublicKey, payloadObj, _hostSignature);
       if (!isValid) {
-         console.error('[HostAuth] Invalid host signature on privileged command. Dropping.');
+         privacyLog.error('[HostAuth] Invalid host signature on privileged command. Dropping.');
          this._failedVerification = true;
          return false;
       }
@@ -1957,14 +1970,14 @@ export class PeerManager {
       const HOST_CMD_MAX_AGE_MS = 60_000;
       const ts = Number(payloadObj.timestamp);
       if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > HOST_CMD_MAX_AGE_MS) {
-        console.error('[HostAuth] Host command timestamp stale/invalid. Dropping.');
+        privacyLog.error('[HostAuth] Host command timestamp stale/invalid. Dropping.');
         this._failedVerification = true;
         return false;
       }
       if (!this._seenHostNonces) this._seenHostNonces = new Map(); // nonce -> ts
       const nonce = payloadObj.nonce;
       if (!nonce || this._seenHostNonces.has(nonce)) {
-        console.error('[HostAuth] Missing or replayed host command nonce. Dropping.');
+        privacyLog.error('[HostAuth] Missing or replayed host command nonce. Dropping.');
         this._failedVerification = true;
         return false;
       }
@@ -1998,6 +2011,11 @@ export class PeerManager {
    */
   _admitOrParkPeer(peerId, username, conn) {
     const guestUsername = username || 'User';
+    if (this.isHost && this.isLocked && !this.peerPublicKeys.has(peerId)) {
+      this.connections.delete(peerId);
+      this._createPrivilegedCommand({ type: 'auth-rejected', reason: 'room-locked' }).then(payload => { try { conn.send(payload); } catch {} setTimeout(() => { try { conn.close(); } catch {} }, 100); });
+      return false;
+    }
 
     // ---- §12–§14 HOST APPROVAL GATE ----
     // Possession of the room secret is NOT human admission. When approval mode
@@ -2032,7 +2050,7 @@ export class PeerManager {
         try {
           conn.send({ type: 'lobby-waiting' });
         } catch (err) {
-          console.warn('[Host] could not notify guest of lobby state:', err?.message);
+          privacyLog.warn('[Host] could not notify guest of lobby state:', err?.message);
         }
       }
 
@@ -2096,11 +2114,11 @@ export class PeerManager {
     const conn = lobbyItem?.conn || (this.pendingConns && this.pendingConns.get(peerId));
 
     if (!conn) {
-      console.error('[Host] acceptGuest: no connection found for', peerId);
+      privacyLog.error('[Host] acceptGuest: no connection found for', peerId);
       return;
     }
 
-    console.log('[Host] Admitting guest:', guestUsername || lobbyItem?.username);
+    privacyLog.log('[Host] Admitting guest:', guestUsername || lobbyItem?.username);
     const admittedName = lobbyItem?.username || guestUsername || 'User';
 
     // Idempotent (§13): approving the same request twice must not double-admit
@@ -2158,7 +2176,7 @@ export class PeerManager {
     const lobbyItem = this.waitingGuests.get(peerId);
     if (!lobbyItem) return;
 
-    console.log('[Host] Rejecting guest from waiting lobby:', peerId);
+    privacyLog.log('[Host] Rejecting guest from waiting lobby:', peerId);
     lobbyItem.state = 'REJECTED';
     const conn = lobbyItem.conn;
     const rejPayload = await this._createPrivilegedCommand({ type: 'auth-rejected', reason: 'rejected-by-host' });
@@ -2182,7 +2200,7 @@ export class PeerManager {
       const now = Date.now();
       for (const [peerId, item] of this.waitingGuests) {
         if (now - item.requestedAt > this.JOIN_REQUEST_TTL_MS) {
-          console.log(`[Host] Join request expired for ${item.username} (${peerId})`);
+          privacyLog.log(`[Host] Join request expired for ${item.username} (${peerId})`);
           item.state = 'EXPIRED';
           try {
             item.conn.send({ type: 'auth-rejected', reason: 'request-expired' });
@@ -2212,7 +2230,7 @@ export class PeerManager {
   async endRoom(reason = 'host-ended') {
     if (this._roomEnded) return;
     this._roomEnded = true;
-    console.log(`[Room] Ending room: ${reason}`);
+    privacyLog.log(`[Room] Ending room: ${reason}`);
 
     const endPayload = await this._createPrivilegedCommand({ type: 'room-ended', reason });
 
@@ -2278,7 +2296,7 @@ export class PeerManager {
     if (!this.isHost) return;
     const conn = this.connections.get(peerId);
     if (conn) {
-      console.log('[Host] Kicking peer:', peerId);
+      privacyLog.log('[Host] Kicking peer:', peerId);
       const kickPayload = await this._createPrivilegedCommand({ type: 'kick' });
       conn.send(kickPayload);
       this.connections.delete(peerId);
@@ -2300,34 +2318,34 @@ export class PeerManager {
     }
   }
 
-  remoteMutePeer(peerId) {
+  async remoteMutePeer(peerId) {
     if (!this.isHost) return;
     const conn = this.connections.get(peerId);
     if (conn) {
-      console.log('[Host] Requesting remote mute on peer:', peerId);
-      conn.send({ type: 'remote-mute' });
+      privacyLog.log('[Host] Requesting remote mute on peer:', peerId);
+      conn.send(await this._createPrivilegedCommand({ type: 'remote-mute' }));
     }
   }
 
-  remoteCameraOffPeer(peerId) {
+  async remoteCameraOffPeer(peerId) {
     if (!this.isHost) return;
     const conn = this.connections.get(peerId);
     if (conn) {
-      console.log('[Host] Requesting remote camera-off on peer:', peerId);
-      conn.send({ type: 'remote-cam-off' });
+      privacyLog.log('[Host] Requesting remote camera-off on peer:', peerId);
+      conn.send(await this._createPrivilegedCommand({ type: 'remote-cam-off' }));
     }
   }
 
   lockRoom(locked) {
     if (!this.isHost) return;
     this.isLocked = locked;
-    console.log('[Host] Room lock state changed:', locked);
+    privacyLog.log('[Host] Room lock state changed:', locked);
   }
 
   setApprovalMode(enabled) {
     if (!this.isHost) return;
     this.requiresApproval = enabled;
-    console.log('[Host] Approval mode changed:', enabled);
+    privacyLog.log('[Host] Approval mode changed:', enabled);
     // If disabling approval, auto-admit all waiting guests
     if (!enabled && this.waitingGuests.size > 0) {
       for (const [peerId, item] of this.waitingGuests) {
@@ -2337,14 +2355,14 @@ export class PeerManager {
   }
 
   sendHandRaise(raised) {
-    console.log('[Interaction] Sending hand raise state:', raised);
+    privacyLog.log('[Interaction] Sending hand raise state:', raised);
     for (const [, conn] of this.connections) {
       conn.send({ type: 'hand-raise', raised });
     }
   }
 
   sendReaction(emoji, messageId, action = 'add') {
-    console.log('[Interaction] Sending emoji reaction:', emoji, messageId, action);
+    privacyLog.log('[Interaction] Sending emoji reaction:', emoji, messageId, action);
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
         conn.send({ type: 'reaction', emoji, messageId, action });
@@ -2353,7 +2371,7 @@ export class PeerManager {
   }
 
   sendEditMessage(id, newText) {
-    console.log('[Message] Sending edit for message:', id);
+    privacyLog.log('[Message] Sending edit for message:', id);
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
         conn.send({ type: 'edit-message', id, newText });
@@ -2362,7 +2380,7 @@ export class PeerManager {
   }
 
   sendDeleteMessage(id) {
-    console.log('[Message] Sending delete for message:', id);
+    privacyLog.log('[Message] Sending delete for message:', id);
     for (const [, conn] of this.connections) {
       if (conn && conn.open) {
         conn.send({ type: 'delete-message', id });
@@ -2371,9 +2389,11 @@ export class PeerManager {
   }
 
   updateDisplayName(newName) {
-    console.log('[Interaction] Sending display name update:', newName);
+    privacyLog.log('[Interaction] Sending display name update:', newName);
     this.username = newName;
-    this.broadcast({ type: 'name-change', newName });
+    for (const conn of this.connections.values()) {
+      if (conn.open) conn.send({ type: 'name-change', newName });
+    }
   }
 
   // ============================================================
@@ -2387,7 +2407,6 @@ export class PeerManager {
   async _deriveSessionKeys(peerId, hsm) {
     if (hsm.version >= 3) {
       const tree = await deriveV3KeyTree(hsm.sessionRoot);
-      this.keyTrees.set(peerId, tree);
       // Phase 3: Initialize pairwise Continuous Hybrid Ratchet session
       try {
         const ratchet = await initRatchetSession({
@@ -2400,8 +2419,10 @@ export class PeerManager {
         });
         this.ratchetSessions.set(peerId, ratchet);
       } catch (rErr) {
-        console.error('[Ratchet] Ratchet session initialization failed:', rErr);
+        for (const key of Object.values(tree)) if (key instanceof Uint8Array) key.fill(0);
+        throw new Error('Secure ratchet initialization failed.');
       }
+      this.keyTrees.set(peerId, tree);
 
       // messageRoot stays a raw 32-byte key: V3 messages use XChaCha20-Poly1305.
       this.sharedKeys.set(peerId, {
@@ -2418,7 +2439,7 @@ export class PeerManager {
       if (!this.peerTrustLevels.has(peerId)) {
         this._setTrustLevel(peerId, TRUST_LEVEL.ANONYMOUS_SECRET_VERIFIED);
       }
-      console.log(`[Encryption] V3 session established with ${peerId} — suite ${hsm.suiteId}`);
+      privacyLog.log(`[Encryption] V3 session established with ${peerId} — suite ${hsm.suiteId}`);
     } else {
       const messageRoot = await deriveSubKey(hsm.sessionRoot, 'muvlk-v2/message-root', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
       const fileKek = await deriveSubKey(hsm.sessionRoot, 'muvlk-v2/file-kek', { name: 'AES-GCM', length: 256 }, ['encrypt', 'decrypt']);
@@ -2426,7 +2447,7 @@ export class PeerManager {
 
       this.sharedKeys.set(peerId, { version: 2, messageRoot, fileKek, mediaCallRoot });
       this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
-      console.log(`[Encryption] V2 legacy session established with ${peerId}`);
+      privacyLog.log(`[Encryption] V2 legacy session established with ${peerId}`);
     }
   }
 
@@ -2495,7 +2516,7 @@ export class PeerManager {
         conn.send(frame);
       }
     } catch (err) {
-      console.warn('[Identity] Certificate presentation failed:', err.message);
+      privacyLog.warn('[Identity] Certificate presentation failed:', err.message);
     }
   }
 
@@ -2549,7 +2570,7 @@ export class PeerManager {
         }
       }
       if (!hsm || hsm.state !== 'ESTABLISHED') {
-        console.warn('[Identity] Certificate received before the session was established; ignoring.');
+        privacyLog.warn('[Identity] Certificate received before the session was established; ignoring.');
         return;
       }
 
@@ -2561,7 +2582,7 @@ export class PeerManager {
       if (!result.trusted) {
         // Distinguish: identity CHANGED vs first-time rejection
         if (existingPin) {
-          console.warn(`[Identity] IDENTITY CHANGED for ${peerId}: ${result.reason}`);
+          privacyLog.warn(`[Identity] IDENTITY CHANGED for ${peerId}: ${result.reason}`);
           this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
           if (this.onIdentityChanged) {
             this.onIdentityChanged(peerId, {
@@ -2571,7 +2592,7 @@ export class PeerManager {
             });
           }
         } else {
-          console.warn(`[Identity] Certificate from ${peerId} not trusted: ${result.reason}`);
+          privacyLog.warn(`[Identity] Certificate from ${peerId} not trusted: ${result.reason}`);
           this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
         }
         return;
@@ -2580,11 +2601,11 @@ export class PeerManager {
       this.peerPins.set(peerId, result.pin);
       this.identityPins.set(result.pin.identityIdHex, result.pin);
       this._setTrustLevel(peerId, result.trustLevel);
-      console.log(
+      privacyLog.log(
         `[Identity] ${peerId} verified — ${result.trustLevel}, fingerprint ${formatFingerprint(result.pin.certificateFingerprint)}`
       );
     } catch (err) {
-      console.warn('[Identity] Certificate reassembly failed:', err.message);
+      privacyLog.warn('[Identity] Certificate reassembly failed:', err.message);
       this.certReassemblers.delete(peerId);
     }
   }
@@ -2603,7 +2624,7 @@ export class PeerManager {
 
       const pin = this.identityPins.get(proof.identityIdHex) || this.peerPins.get(peerId);
       if (!pin) {
-        console.warn('[Identity] Pinned proof for an unknown identity; full certificate required.');
+        privacyLog.warn('[Identity] Pinned proof for an unknown identity; full certificate required.');
         return;
       }
 
@@ -2614,16 +2635,16 @@ export class PeerManager {
       });
 
       if (!result.trusted) {
-        console.warn(`[Identity] Pinned proof from ${peerId} rejected: ${result.reason}`);
+        privacyLog.warn(`[Identity] Pinned proof from ${peerId} rejected: ${result.reason}`);
         this._setTrustLevel(peerId, TRUST_LEVEL.UNVERIFIED_LEGACY);
         return;
       }
 
       this.peerPins.set(peerId, pin);
       this._setTrustLevel(peerId, result.trustLevel);
-      console.log(`[Identity] ${peerId} re-verified from pin (generation ${pin.keyGeneration})`);
+      privacyLog.log(`[Identity] ${peerId} re-verified from pin (generation ${pin.keyGeneration})`);
     } catch (err) {
-      console.warn('[Identity] Pinned proof verification failed:', err.message);
+      privacyLog.warn('[Identity] Pinned proof verification failed:', err.message);
     }
   }
 
@@ -2636,7 +2657,7 @@ export class PeerManager {
     try {
       const pin = this.identityPins.get(data.identityIdHex) || this.peerPins.get(peerId);
       if (!pin) {
-        console.warn('[Identity] Rotation for an unpinned identity rejected.');
+        privacyLog.warn('[Identity] Rotation for an unpinned identity rejected.');
         return;
       }
 
@@ -2645,16 +2666,16 @@ export class PeerManager {
 
       const result = verifyRotation(signedCert, authorization, pin);
       if (!result.trusted) {
-        console.warn(`[Identity] Rotation from ${peerId} rejected: ${result.reason}`);
+        privacyLog.warn(`[Identity] Rotation from ${peerId} rejected: ${result.reason}`);
         return;
       }
 
       this.peerPins.set(peerId, result.pin);
       this.identityPins.set(result.pin.identityIdHex, result.pin);
       this._setTrustLevel(peerId, TRUST_LEVEL.VERIFIED_PERSISTENT_IDENTITY);
-      console.log(`[Identity] ${peerId} rotated to key generation ${result.pin.keyGeneration}`);
+      privacyLog.log(`[Identity] ${peerId} rotated to key generation ${result.pin.keyGeneration}`);
     } catch (err) {
-      console.warn('[Identity] Rotation handling failed:', err.message);
+      privacyLog.warn('[Identity] Rotation handling failed:', err.message);
     }
   }
 
@@ -2690,7 +2711,7 @@ export class PeerManager {
       // cryptographic material the human could have compared. Marking the peer
       // MANUALLY_SAS_VERIFIED here would assert verification on no evidence.
       // Fail closed and let the caller surface the failure (§4).
-      console.warn('[Identity] confirmSasVerification refused: no authenticated pin for', peerId);
+      privacyLog.warn('[Identity] confirmSasVerification refused: no authenticated pin for', peerId);
       return false;
     }
     pin.anchor = TRUST_ANCHOR.SAS;
@@ -2762,15 +2783,18 @@ export class PeerManager {
    * first join produce byte-identical material for the same secret.
    *
    * @param {string} roomAuthSecretHex
-   * @returns {Promise<Uint8Array>} 32-byte rendezvous/signaling key
+   * @returns {Promise<Uint8Array>} Public 32-byte routing identifier
    */
   async _deriveSignalingRendezvous(roomAuthSecretHex) {
-    return new Uint8Array(
-      await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(`muvlk-v3/signaling-secret:${this.roomId}:${roomAuthSecretHex}`)
-      )
-    );
+    return (await this._deriveSignalingMaterial(roomAuthSecretHex)).rendezvousId;
+  }
+
+  async _deriveSignalingMaterial(roomAuthSecretHex) {
+    const secret = hexToBytes(roomAuthSecretHex);
+    const instance = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('muvlk-v3/room-instance:' + this.roomId))).slice(0, 16);
+    try {
+      return { rendezvousId: deriveRendezvousId(secret, instance), signalingRoot: deriveSignalingRoot(secret, instance) };
+    } finally { secret.fill(0); }
   }
 
   /**
@@ -2812,7 +2836,7 @@ export class PeerManager {
       try {
         this.signalingClient.leaveRoom();
       } catch (err) {
-        console.warn('[Rotate] leaveRoom on old rendezvous failed:', err?.message);
+        privacyLog.warn('[Rotate] leaveRoom on old rendezvous failed:', err?.message);
       }
 
       // 2. Re-derive from the NEW secret and re-point the signaling client.
@@ -2822,9 +2846,12 @@ export class PeerManager {
       this.inviteSecret = newInviteSecret;
       this.password = newInviteSecret;
       this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
-      const newRendezvous = await this._deriveSignalingRendezvous(this.roomAuthSecretHex);
-      this.signalingClient.rendezvousId = newRendezvous;
-      this.signalingClient.signalingKey = newRendezvous;
+      const material = await this._deriveSignalingMaterial(this.roomAuthSecretHex);
+      this.signalingClient.rendezvousId = material.rendezvousId;
+      this.signalingClient.signalingRoot?.fill(0);
+      this.signalingClient.signalingKey?.fill(0);
+      this.signalingClient.signalingRoot = material.signalingRoot;
+      this.signalingClient.signalingKey = null;
 
       // 3. Become discoverable at the NEW rendezvous.
       this.signalingClient.joinRoom();
@@ -2842,7 +2869,7 @@ export class PeerManager {
     } catch (err) {
       // Fail closed and visibly: never leave the host in a half-rotated state
       // silently claiming the old invite was revoked.
-      console.error('[Rotate] invite rotation failed:', err?.message);
+      privacyLog.error('[Rotate] invite rotation failed:', err?.message);
       return { ok: false, reason: err?.message || 'rotation-failed' };
     }
   }
@@ -2911,7 +2938,7 @@ export class PeerManager {
     this.reconnectTimer = setInterval(() => {
       attempts++;
       if (attempts > maxAttempts) {
-        console.log('[Peer] Max reconnect attempts reached');
+        privacyLog.log('[Peer] Max reconnect attempts reached');
         clearInterval(this.reconnectTimer);
         this.reconnectTimer = null;
         return;
@@ -2927,7 +2954,7 @@ export class PeerManager {
         return;
       }
 
-      console.log(`[Peer] Retrying connection to host (${attempts}/${maxAttempts}):`, targetId);
+      privacyLog.log(`[Peer] Retrying connection to host (${attempts}/${maxAttempts}):`, targetId);
       // Try both the known host ID and the default
       this.connectToPeer(targetId);
       if (targetId !== `sv_${this.roomId}_host`) {
@@ -2958,6 +2985,10 @@ export class PeerManager {
    * Destroy the peer and clean up
    */
   destroy() {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    clearTimeout(this._roomTtlTimer);
+    clearInterval(this._joinRequestExpiryTimer);
     if (this._registrySyncInterval) {
       clearInterval(this._registrySyncInterval);
       this._registrySyncInterval = null;
@@ -2979,6 +3010,11 @@ export class PeerManager {
       try { conn.close(); } catch (e) {}
     }
     this.connections.clear();
+    for (const keys of this.sharedKeys.values()) {
+      for (const value of Object.values(keys || {})) {
+        if (value instanceof Uint8Array) value.fill(0);
+      }
+    }
     this.sharedKeys.clear();
     this.peerPublicKeys.clear();
     this.peerKyberTelemetry.clear();
@@ -3002,6 +3038,13 @@ export class PeerManager {
       try { r.destroy(); } catch (e) {}
     }
     this.ratchetSessions.clear();
+    this._encryptQueues.clear();
+    this.waitingGuests.clear();
+    this.password = '';
+    this.inviteSecret = '';
+    this.roomAuthSecretHex = '';
+    this._hostAuthorityPrivateKey = null;
+    this.kyberKeyPair = null;
 
     if (this.transport) {
       try { this.transport.destroy(); } catch (e) {}

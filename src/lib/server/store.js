@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'node:crypto';
+import { serverKey } from './serverKeys.js';
 
 /**
  * Tiny durable JSON store for the self-hosted single-instance deployment.
@@ -9,16 +11,16 @@ import path from 'path';
  * deployment). It is NOT safe on ephemeral/serverless filesystems — swap
  * `readStore`/`writeStore` for Redis/Postgres if you deploy serverless.
  */
-const DATA_DIR = path.join(process.cwd(), 'data');
+const DATA_DIR = path.resolve(process.env.MUVLK_DATA_DIR || path.join(process.cwd(), 'data'));
 
 function ensureDir() {
   if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
 }
 
 function filePath(name) {
-  // name is a fixed identifier from our own code, never user input.
+  if (!/^[a-z][a-z0-9_]{0,40}$/.test(name)) throw new Error('Invalid store name.');
   return path.join(DATA_DIR, `${name}.json`);
 }
 
@@ -29,10 +31,24 @@ export function readStore(name, fallback = {}) {
     if (!fs.existsSync(fp)) return structuredClone(fallback);
     const raw = fs.readFileSync(fp, 'utf8');
     if (!raw.trim()) return structuredClone(fallback);
-    return JSON.parse(raw);
+    const record = JSON.parse(raw);
+    if (record.format !== 'muvlk-store-v1') {
+      // Upgrade existing account files without keeping a plaintext backup.
+      writeStore(name, record);
+      return record;
+    }
+    const key = serverKey('storage');
+    let plaintext;
+    try {
+      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(record.nonce, 'base64'));
+      decipher.setAAD(Buffer.from('muvlk-store-v1:' + name));
+      decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
+      plaintext = Buffer.concat([decipher.update(Buffer.from(record.ciphertext, 'base64')), decipher.final()]);
+      return JSON.parse(plaintext.toString('utf8'));
+    } finally { key.fill(0); plaintext?.fill(0); }
   } catch (err) {
-    console.error(`[store] read ${name} failed:`, err.message);
-    return structuredClone(fallback);
+    console.error('[store] Account storage could not be authenticated or read.');
+    throw new Error('Account storage is unavailable. Please contact the operator.');
   }
 }
 
@@ -41,12 +57,18 @@ export function writeStore(name, data) {
   const fp = filePath(name);
   // Atomic-ish write: write temp then rename to avoid torn files.
   const tmp = `${fp}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
-  fs.renameSync(tmp, fp);
+  const key = serverKey('storage'), nonce = crypto.randomBytes(12);
+  try {
+    const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
+    cipher.setAAD(Buffer.from('muvlk-store-v1:' + name));
+    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
+    fs.writeFileSync(tmp, JSON.stringify({ format: 'muvlk-store-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') }), { mode: 0o600 });
+    fs.renameSync(tmp, fp);
+  } finally { key.fill(0); }
 }
 
 /** Read → mutate → write under a simple in-process lock to reduce races. */
-const locks = new Map();
+const locks = globalThis.__muvlkStoreLocks ||= new Map();
 export async function updateStore(name, fallback, mutator) {
   while (locks.get(name)) {
     // eslint-disable-next-line no-await-in-loop

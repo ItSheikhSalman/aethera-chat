@@ -1,3 +1,4 @@
+import { privacyLog } from '../../privacyLog.js';
 // ============================================================
 // SecureVault Chat — Encrypted File & Voice Transfer Engine (Phase 1.5B)
 // 100% End-to-End Encrypted via AES-256-GCM + 96-bit IV
@@ -139,21 +140,9 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
     targetConnections.push(conn);
   }
   if (skippedPeers.length > 0) {
-    console.warn('[FileTransfer] Skipping file send to peers without a session key (fail closed):', skippedPeers);
+    privacyLog.warn('[FileTransfer] Skipping file send to peers without a session key (fail closed):', skippedPeers);
   }
   if (targetConnections.length === 0) return;
-
-  // Generate unique File DEK (256-bit random per file)
-  const dek = await crypto.subtle.generateKey(
-    { name: 'AES-GCM', length: 256 },
-    true,
-    ['encrypt', 'decrypt']
-  );
-  const rawDek = await crypto.subtle.exportKey('raw', dek);
-  
-  // 64-bit random nonce prefix per file
-  const prefix64 = crypto.getRandomValues(new Uint8Array(8));
-  const prefix64Base64 = uint8ToBase64(prefix64);
 
   const metadata = JSON.stringify({
     fileName: file.name,
@@ -161,34 +150,42 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
     fileType: file.type || 'application/octet-stream'
   });
   const metadataBytes = new TextEncoder().encode(metadata);
-  const encryptedMetadata = await encryptData(metadataBytes, dek);
-  const metadataPayload = uint8ToBase64(encryptedMetadata);
+  const recipientCiphers = new Map();
 
   // Send file-start metadata to each peer individually, wrapping the DEK with their sharedKey
   const sendableConnections = [];
   for (const conn of targetConnections) {
     const keys = sharedKeys instanceof Map ? sharedKeys.get(conn.peer) : sharedKeys?.[conn.peer];
     const sharedKey = keys ? keys.fileKek : null;
-    let wrappedDekBase64 = null;
+    let wrappedDekBase64 = null, metadataPayload, dek;
+    const rawDek = crypto.getRandomValues(new Uint8Array(32));
+    const prefix64 = crypto.getRandomValues(new Uint8Array(8));
     try {
-      const wrappedDek = await encryptData(new Uint8Array(rawDek), sharedKey);
+      // Distinct recipients have distinct AAD. Reusing a GCM key/nonce across
+      // those encryptions breaks authentication, even for identical plaintext.
+      dek = await crypto.subtle.importKey('raw', rawDek, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+      metadataPayload = uint8ToBase64(await encryptData(metadataBytes, dek));
+      const wrappedDek = await encryptData(rawDek, sharedKey);
       wrappedDekBase64 = uint8ToBase64(wrappedDek);
     } catch (e) {
       // Cannot wrap the DEK for this peer — fail closed, do not send plaintext.
-      console.warn('[FileTransfer] DEK wrap failed; skipping peer (fail closed):', conn.peer, e);
+      privacyLog.warn('[FileTransfer] DEK wrap failed; skipping peer (fail closed):', conn.peer, e);
       continue;
-    }
+    } finally { rawDek.fill(0); }
     const startMsg = {
       type: 'file-start',
       messageId,
       fileId,
-      prefix64: prefix64Base64,
+      prefix64: uint8ToBase64(prefix64),
       totalChunks,
       encryptedMetadata: metadataPayload,
       wrappedDek: wrappedDekBase64,
       encrypted: true,
     };
-    try { conn.send(startMsg); sendableConnections.push(conn); } catch (e) {}
+    try {
+      conn.send(startMsg); sendableConnections.push(conn);
+      recipientCiphers.set(conn, { dek, prefix64 });
+    } catch (e) {}
   }
   if (sendableConnections.length === 0) return;
 
@@ -212,11 +209,12 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
 
       let chunkPayload;
       try {
+        const { dek, prefix64 } = recipientCiphers.get(conn);
         const encryptedBytes = await encryptChunk(chunkBytes, dek, fileId, prefix64, i, sessionInfo);
         chunkPayload = uint8ToBase64(encryptedBytes);
       } catch (e) {
         // FAIL CLOSED: never fall back to emitting the plaintext chunk on the wire.
-        console.error('[FileTransfer] Chunk encryption failed; dropping chunk (fail closed):', e);
+        privacyLog.error('[FileTransfer] Chunk encryption failed; dropping chunk (fail closed):', e);
         continue;
       }
 
@@ -237,11 +235,11 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
         data: chunkPayload,
         encrypted: true,
       };
-      try { conn.send(chunkMsg); } catch (e) { console.error("conn.send error:", e); }
+      try { conn.send(chunkMsg); } catch (e) { privacyLog.error("conn.send error:", e); }
     }
 
     const progress = Math.round(((i + 1) / totalChunks) * 100);
-    console.log(`[FileTransfer Debug] i=${i}, total=${totalChunks}, progress=${progress}%`);
+    privacyLog.log(`[FileTransfer Debug] i=${i}, total=${totalChunks}, progress=${progress}%`);
     if (onProgress) onProgress(progress);
 
     if (i % 2 === 1) {
@@ -249,7 +247,7 @@ export async function sendFileToPeers(connections, myPeerId, file, onProgress, m
     }
   }
 
-  console.log(`[FileTransfer Debug] loop finished!`);
+  privacyLog.log(`[FileTransfer Debug] loop finished!`);
   await new Promise(resolve => setTimeout(resolve, 60));
 
   const endMsg = { type: 'file-end', fileId, messageId };

@@ -1,3 +1,4 @@
+import { privacyLog } from '../privacyLog.js';
 // ============================================================
 // MUVLK Phase 6 — Native WebRTC Transport
 // Replaces PeerJS with browser-native RTCPeerConnection.
@@ -244,18 +245,34 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   startCall(peerIdHex, localStream, metadata = {}) {
     const state = this.peers.get(peerIdHex);
-    if (!state) return;
+    if (!state || state.pc.signalingState === 'closed') throw new Error('Participant is disconnected');
 
     this.localStream = localStream;
+    const updates = [];
     for (const track of localStream.getTracks()) {
+      if (track.readyState === 'ended') continue;
+      const existing = state.pc.getSenders().find(sender => sender.track === track);
+      if (existing) continue;
+      const reusable = state.pc.getTransceivers?.().find(t =>
+        !t.stopped && t.receiver.track.kind === track.kind &&
+        (!t.sender.track || t.sender.track.kind === track.kind)
+      );
+      if (reusable) {
+        reusable.direction = 'sendrecv';
+        updates.push(reusable.sender.replaceTrack(track));
+        reusable.sender.setStreams?.(localStream);
+        state.mediaSenders.set(track.kind, reusable.sender);
+        continue;
+      }
       const sender = state.pc.addTrack(track, localStream);
-      state.mediaSenders.set(track.id, sender);
+      state.mediaSenders.set(track.kind, sender);
     }
+    return Promise.all(updates);
   }
 
   answerCall(peerIdHex, localStream) {
     // In native WebRTC, answering just means adding tracks — negotiation is automatic
-    this.startCall(peerIdHex, localStream);
+    return this.startCall(peerIdHex, localStream);
   }
 
   endCall() {
@@ -270,18 +287,32 @@ export class NativeWebRTCTransport extends TransportAdapter {
     this._stopLocalMedia();
   }
 
-  replaceTrack(peerIdHex, oldTrack, newTrack) {
+  async replaceTrack(peerIdHex, oldTrack, newTrack) {
     const state = this.peers.get(peerIdHex);
     if (!state) return;
 
     for (const sender of state.pc.getSenders()) {
       if (sender.track === oldTrack || (oldTrack && sender.track?.kind === oldTrack.kind)) {
-        sender.replaceTrack(newTrack);
+        await sender.replaceTrack(newTrack);
         if (newTrack) {
-          state.mediaSenders.set(newTrack.id, sender);
+          state.mediaSenders.set(newTrack.kind, sender);
         }
         break;
       }
+    }
+  }
+
+  async setVideoTrack(peerIdHex, track, stream) {
+    const state = this.peers.get(peerIdHex);
+    if (!state) throw new Error('Participant is disconnected');
+    const transceiver = state.pc.getTransceivers().find(t => !t.stopped && t.receiver.track.kind === 'video');
+    if (transceiver) {
+      await transceiver.sender.replaceTrack(track);
+      transceiver.direction = track ? 'sendrecv' : 'recvonly';
+      if (stream) transceiver.sender.setStreams?.(stream);
+      state.mediaSenders.set('video', transceiver.sender);
+    } else if (track) {
+      state.mediaSenders.set('video', state.pc.addTrack(track, stream));
     }
   }
 
@@ -292,7 +323,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     if (!state) return;
 
     if (state.iceRestartCount >= MAX_ICE_RESTARTS) {
-      console.error(`[NativeWebRTC] Max ICE restarts reached for ${peerIdHex}`);
+      privacyLog.error(`[NativeWebRTC] Max ICE restarts reached for ${peerIdHex}`);
       this._setTransportState(peerIdHex, TransportState.FAILED);
       return;
     }
@@ -300,7 +331,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     state.iceRestartCount++;
     const delay = ICE_RESTART_BACKOFF_BASE_MS * Math.pow(2, state.iceRestartCount - 1);
 
-    console.log(`[NativeWebRTC] ICE restart ${state.iceRestartCount}/${MAX_ICE_RESTARTS} for ${peerIdHex} (delay ${delay}ms)`);
+    privacyLog.log(`[NativeWebRTC] ICE restart ${state.iceRestartCount}/${MAX_ICE_RESTARTS} for ${peerIdHex} (delay ${delay}ms)`);
 
     state.iceRestartTimer = setTimeout(() => {
       if (state.pc.connectionState !== 'closed') {
@@ -357,7 +388,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     // Relay-only fail closed: if no TURN credentials, refuse connection
     if (this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials) {
-      console.error('[NativeWebRTC] Relay-only mode requires TURN credentials. Failing closed.');
+      privacyLog.error('[NativeWebRTC] Relay-only mode requires TURN credentials. Failing closed.');
       if (this.onError) {
         this.onError(new Error('Privacy relay unavailable: TURN credentials missing'));
       }
@@ -382,7 +413,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
         await pc.setLocalDescription();
         this.signalingClient.sendOffer(remotePeerHex, pc.localDescription);
       } catch (err) {
-        console.error('[NativeWebRTC] onnegotiationneeded error:', err);
+        privacyLog.error('[NativeWebRTC] onnegotiationneeded error:', err);
       } finally {
         state.makingOffer = false;
       }
@@ -398,7 +429,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     pc.oniceconnectionstatechange = () => {
       const iceState = pc.iceConnectionState;
-      console.log(`[NativeWebRTC] ICE state: ${iceState} for ${remotePeerHex}`);
+      privacyLog.log(`[NativeWebRTC] ICE state: ${iceState} for ${remotePeerHex}`);
 
       switch (iceState) {
         case 'connected':
@@ -414,7 +445,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
           // Allow short recovery window before treating as failure
           state.disconnectedTimer = setTimeout(() => {
             if (pc.iceConnectionState === 'disconnected') {
-              console.warn(`[NativeWebRTC] Peer ${remotePeerHex} disconnected recovery timeout`);
+              privacyLog.warn(`[NativeWebRTC] Peer ${remotePeerHex} disconnected recovery timeout`);
               this.restartIce(remotePeerHex);
             }
           }, DISCONNECTED_RECOVERY_WINDOW_MS);
@@ -432,7 +463,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     pc.onconnectionstatechange = () => {
       const connState = pc.connectionState;
-      console.log(`[NativeWebRTC] Connection state: ${connState} for ${remotePeerHex}`);
+      privacyLog.log(`[NativeWebRTC] Connection state: ${connState} for ${remotePeerHex}`);
 
       switch (connState) {
         case 'connecting':
@@ -489,7 +520,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     dc.bufferedAmountLowThreshold = TRANSPORT_SEND_QUEUE_LOW_WATERMARK;
 
     dc.onopen = () => {
-      console.log(`[NativeWebRTC] DataChannel open with ${state.peerIdHex}`);
+      privacyLog.log(`[NativeWebRTC] DataChannel open with ${state.peerIdHex}`);
       this._detectMaxMessageSize(state);
       // Flush any pending candidates
       this._flushCandidateQueue(state);
@@ -504,11 +535,11 @@ export class NativeWebRTCTransport extends TransportAdapter {
     };
 
     dc.onclose = () => {
-      console.log(`[NativeWebRTC] DataChannel closed with ${state.peerIdHex}`);
+      privacyLog.log(`[NativeWebRTC] DataChannel closed with ${state.peerIdHex}`);
     };
 
     dc.onerror = (event) => {
-      console.error(`[NativeWebRTC] DataChannel error with ${state.peerIdHex}:`, event);
+      privacyLog.error(`[NativeWebRTC] DataChannel error with ${state.peerIdHex}:`, event);
     };
 
     dc.onbufferedamountlow = () => {
@@ -589,7 +620,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       }
       state.dataChannel.send(frame.buffer);
     } catch (err) {
-      console.error('[NativeWebRTC] Send error:', err);
+      privacyLog.error('[NativeWebRTC] Send error:', err);
       state.sendQueue.push(frame);
       state.sendQueueBytes += frame.length;
     }
@@ -647,7 +678,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
         this.onMessage(state.peerIdHex, data);
       }
     } catch (err) {
-      console.error('[NativeWebRTC] DataChannel message error:', err);
+      privacyLog.error('[NativeWebRTC] DataChannel message error:', err);
     }
   }
 
@@ -779,7 +810,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   _bindSignalingEvents() {
     this.signalingClient.onPeerJoined = (peerIdHex) => {
-      console.log(`[NativeWebRTC] Peer joined room: ${peerIdHex}`);
+      privacyLog.log(`[NativeWebRTC] Peer joined room: ${peerIdHex}`);
       // Only initiate if we are the "lower" ID (tie-breaker)
       if (this.localPeerId < peerIdHex) {
         this.connectPeer(peerIdHex);
@@ -787,7 +818,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     };
 
     this.signalingClient.onPeerLeft = (peerIdHex) => {
-      console.log(`[NativeWebRTC] Peer left room: ${peerIdHex}`);
+      privacyLog.log(`[NativeWebRTC] Peer left room: ${peerIdHex}`);
       this.disconnectPeer(peerIdHex);
     };
 
@@ -830,7 +861,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
         this._pendingOffers.clear();
         for (const [peerHex, sdp] of offers) {
           this._handleRemoteOffer(peerHex, sdp).catch((e) =>
-            console.warn('[NativeWebRTC] Deferred offer replay failed:', e?.message)
+            privacyLog.warn('[NativeWebRTC] Deferred offer replay failed:', e?.message)
           );
         }
       }
@@ -842,7 +873,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
   async _handleRemoteOffer(fromPeerHex, sdp) {
     // Validate SDP size (Correction #5)
     if (sdp.sdp && sdp.sdp.length > SignalingSizeLimits.SDP_MAX_BYTES) {
-      console.error('[NativeWebRTC] Oversized SDP rejected');
+      privacyLog.error('[NativeWebRTC] Oversized SDP rejected');
       return;
     }
 
@@ -863,7 +894,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     state.ignoreOffer = !state.isPolite && offerCollision;
     if (state.ignoreOffer) {
-      console.log(`[NativeWebRTC] Ignoring colliding offer from ${fromPeerHex} (we are IMPOLITE)`);
+      privacyLog.log(`[NativeWebRTC] Ignoring colliding offer from ${fromPeerHex} (we are IMPOLITE)`);
       return;
     }
 
@@ -876,7 +907,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       await pc.setLocalDescription();
       this.signalingClient.sendAnswer(fromPeerHex, pc.localDescription);
     } catch (err) {
-      console.error('[NativeWebRTC] handleRemoteOffer error:', err);
+      privacyLog.error('[NativeWebRTC] handleRemoteOffer error:', err);
     }
   }
 
@@ -894,7 +925,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       this._flushCandidateQueue(state);
     } catch (err) {
       state.isSettingRemoteAnswerPending = false;
-      console.error('[NativeWebRTC] handleRemoteAnswer error:', err);
+      privacyLog.error('[NativeWebRTC] handleRemoteAnswer error:', err);
     }
   }
 
@@ -906,13 +937,13 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
     // Bound pending candidates
     if (state.pendingCandidates.length >= SignalingSizeLimits.MAX_ICE_CANDIDATES) {
-      console.warn('[NativeWebRTC] Too many ICE candidates from', fromPeerHex);
+      privacyLog.warn('[NativeWebRTC] Too many ICE candidates from', fromPeerHex);
       return;
     }
 
     // Validate candidate string length
     if (candidateInit.candidate && candidateInit.candidate.length > 1024) {
-      console.warn('[NativeWebRTC] Oversized ICE candidate rejected');
+      privacyLog.warn('[NativeWebRTC] Oversized ICE candidate rejected');
       return;
     }
 
@@ -925,7 +956,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       await state.pc.addIceCandidate(new RTCIceCandidate(candidateInit));
     } catch (err) {
       if (!state.ignoreOffer) {
-        console.error('[NativeWebRTC] addIceCandidate error:', err);
+        privacyLog.error('[NativeWebRTC] addIceCandidate error:', err);
       }
     }
   }
@@ -935,7 +966,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       try {
         state.pc.addIceCandidate(new RTCIceCandidate(candidate));
       } catch (err) {
-        console.error('[NativeWebRTC] Flush candidate error:', err);
+        privacyLog.error('[NativeWebRTC] Flush candidate error:', err);
       }
     }
     state.pendingCandidates = [];

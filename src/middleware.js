@@ -31,6 +31,7 @@ const RL_MAX_WRITE = 20;   // key issuance / billing / room create per IP per mi
 const rlBuckets = new Map(); // "ip:bucket" -> { count, resetAt }
 
 function clientIp(request) {
+  if (process.env.TRUST_PROXY !== '1') return 'local';
   const xff = request.headers.get('x-forwarded-for') || '';
   return (
     xff.split(',')[0].trim() ||
@@ -41,6 +42,10 @@ function clientIp(request) {
 
 function rateLimit(key, max) {
   const now = Date.now();
+  if (rlBuckets.size >= 5000) {
+    for (const [id, bucket] of rlBuckets) if (now >= bucket.resetAt) rlBuckets.delete(id);
+    if (!rlBuckets.has(key) && rlBuckets.size >= 5000) return { ok: false, remaining: 0, resetAt: now + RL_WINDOW_MS, limit: max };
+  }
   let b = rlBuckets.get(key);
   if (!b || now >= b.resetAt) {
     b = { count: 0, resetAt: now + RL_WINDOW_MS };
@@ -62,14 +67,19 @@ function rateLimit(key, max) {
 export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
   const pathname = request.nextUrl.pathname;
+  const protocol = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || request.nextUrl.protocol.replace(':', '') : request.nextUrl.protocol.replace(':', '');
+  if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|checkout)(\/|$)/.test(pathname)) {
+    return NextResponse.json({ error: 'HTTPS is required for private sessions and API credentials.' }, { status: 426, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+  }
 
   // ---- Rate limiting for the API surface --------------------------------
   if (pathname.startsWith('/api/')) {
     const ip = clientIp(request);
     // Stricter budget for state-changing / credential-issuing endpoints.
-    const isSensitive = /^\/api\/(v1\/keys|v1\/billing\/(checkout|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
+    const isAuth = /^\/api\/auth\//.test(pathname);
+    const isSensitive = isAuth || /^\/api\/(v1\/keys|v1\/billing\/(checkout|submit|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
     const max = isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
-    const rl = rateLimit(`${ip}:${isSensitive ? 'w' : 'r'}`, max);
+    const rl = rateLimit(`${ip}:${isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
     if (!rl.ok) {
       return new NextResponse(
         JSON.stringify({ error: 'Rate limit exceeded — slow down and retry shortly.' }),
@@ -81,8 +91,6 @@ export function middleware(request) {
             'X-RateLimit-Limit': String(rl.limit),
             'X-RateLimit-Remaining': '0',
             'X-RateLimit-Reset': String(Math.ceil(rl.resetAt / 1000)),
-            // Preserve CORS so browser clients see the 429 instead of an opaque error.
-            'Access-Control-Allow-Origin': '*',
           },
         }
       );
@@ -97,15 +105,17 @@ export function middleware(request) {
     request.nextUrl.searchParams.get('embed') === 'true';
   const embedAncestors = process.env.NEXT_PUBLIC_MUVLK_EMBED_ANCESTORS || '*';
 
-  const signalingOrigin =
-    process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk.onrender.com';
+  let signalingOrigin = process.env.NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN || 'wss://muvlk.onrender.com';
+  try {
+    if (process.env.NEXT_PUBLIC_SIGNALING_URL) signalingOrigin = new URL(process.env.NEXT_PUBLIC_SIGNALING_URL).origin;
+  } catch { /* Invalid configuration will be reported by the signaling client. */ }
   // peer.js derives its signaling socket from NEXT_PUBLIC_SIGNALING_URL, else from
   // the app's own host (wss://<host>/v1). If the app and signaling share a host,
   // the configured signalingOrigin above may not match, and the browser blocks the
   // socket. Always allow the app's OWN host over ws/wss so same-host signaling works
   // regardless of which env var is set.
   const host = request.headers.get('host') || '';
-  const selfWs = host ? `ws://${host} wss://${host}` : '';
+  const selfWs = host ? `${!isProd || ['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) ? `ws://${host} ` : ''}wss://${host}` : '';
   const connectSrc = isProd
     ? `'self' ${signalingOrigin} ${selfWs} blob: data:`
     : `'self' ws: wss: http: https: blob: data:`;
@@ -149,16 +159,21 @@ export function middleware(request) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', cspDirectives);
+  if (/^\/(chat|j|api|developer|console|checkout)(\/|$)/.test(pathname)) {
+    response.headers.set('Cache-Control', 'no-store, max-age=0');
+    response.headers.set('Pragma', 'no-cache');
+  }
 
   // Additional security headers (P1 browser hardening)
   response.headers.set('X-Content-Type-Options', 'nosniff');
-  response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  response.headers.set('Referrer-Policy', 'no-referrer');
+  response.headers.set('X-DNS-Prefetch-Control', 'off');
   // Un-framable everywhere EXCEPT the embeddable widget view (which the product
   // is designed to be iframed). frame-ancestors above already scopes this for
   // CSP-aware browsers; X-Frame-Options covers older ones.
   if (!isEmbed) response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-  response.headers.set('Permissions-Policy', 'camera=self, microphone=self, geolocation=(), payment=()');
+  response.headers.set('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=()');
 
   return response;
 }

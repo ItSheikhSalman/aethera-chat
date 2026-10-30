@@ -1,0 +1,30 @@
+# Optional standalone bot deployment from the same repository.
+# Apply this blueprint separately; render.yaml remains the signaling service.
+services:
+  - type: web
+    name: muvlk-whatsapp-bot
+    runtime: docker
+    rootDir: services/whatsapp-bot
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /
+    disk:
+      name: whatsapp-state
+      mountPath: /state
+      sizeGB: 1
+    envVars:
+      - key: WHATSAPP_HOST
+        value: 0.0.0.0
+      - key: WHATSAPP_PORT
+        value: 10000
+      - key: WHATSAPP_CONTROL_ORIGIN
+        sync: false
+      - key: WHATSAPP_CONTROL_PASSWORD
+        generateValue: true
+      - key: WHATSAPP_STATE_SECRET
+        generateValue: true
+      - key: MUVLK_API_URL
+        sync: false
+      - key: WHATSAPP_BRIDGE_SECRET
+        sync: false

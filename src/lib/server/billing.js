@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import { readStore, updateStore } from './store';
-import { getPlan } from '../payments/plans';
+import { readStore, updateStore } from './store.js';
+import { getPlan } from '../payments/plans.js';
 
 /**
  * Orders + subscriptions store. An order is created PENDING when checkout
@@ -119,7 +119,9 @@ export async function deactivateByEmail(email) {
 
 export function getSubscription(email) {
   const data = readStore(STORE, FALLBACK);
-  return data.subscriptions[String(email).toLowerCase()] || null;
+  const sub = data.subscriptions[String(email).toLowerCase()] || null;
+  if (sub?.expiresAt && Date.parse(sub.expiresAt) <= Date.now()) return { ...sub, status: 'expired' };
+  return sub;
 }
 
 /** Is there an ACTIVE paid subscription for this email? (paywall gate) */

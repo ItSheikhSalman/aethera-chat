@@ -1,23 +1,10 @@
 import { NextResponse } from 'next/server';
 import { PLANS } from '@/lib/payments/plans';
-import { listProviders } from '@/lib/payments';
+import { developerSession } from '@/lib/server/developerSession';
 import { getSubscription } from '@/lib/server/billing';
-
-import { getBotNumber } from '@/lib/server/whatsappAuth';
-
-// GET /api/v1/billing/plans[?email=] — plan catalogue + provider config state
+import { paymentConfiguration, customerOrders, publicManualOrder } from '@/lib/server/manualBilling';
+import { botLink } from '@/lib/server/whatsappAuth';
 export async function GET(request) {
-  const { searchParams } = new URL(request.url);
-  const email = searchParams.get('email');
-  const providers = listProviders();
-  return NextResponse.json({
-    // Hidden plans (e.g. the legacy free tier) are never offered for signup.
-    plans: PLANS.filter((p) => !p.hidden),
-    providers,
-    paymentsConfigured: true, // WhatsApp manual & instant verification is always live
-    whatsappPaymentActive: true,
-    whatsappNumber: getBotNumber(),
-    manualMethods: ['JazzCash', 'EasyPaisa', 'Binance Pay (USDT)', 'Bank Transfer', 'Direct WhatsApp Bot'],
-    subscription: email ? getSubscription(email) : null,
-  }, { headers: { 'Cache-Control': 'no-store' } });
+  const session = developerSession(request), config = paymentConfiguration();
+  return NextResponse.json({ plans: PLANS.filter(p => !p.hidden), paymentsConfigured: config.configured, methods: config.methods, whatsappUrl: botLink('login'), subscription: session ? getSubscription(session.email) : null, orders: session ? customerOrders(session.phone).map(publicManualOrder) : [] }, { headers: { 'Cache-Control': 'no-store' } });
 }

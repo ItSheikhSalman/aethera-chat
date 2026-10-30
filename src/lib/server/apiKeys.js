@@ -1,5 +1,7 @@
 import crypto from 'crypto';
-import { readStore, updateStore } from './store';
+import { readStore, updateStore } from './store.js';
+import { getSubscription } from './billing.js';
+import { getPlan } from '../payments/plans.js';
 
 /**
  * API key management. Keys are shown to the user exactly once at creation;
@@ -27,6 +29,11 @@ export async function issueKey({ name, email, plan = 'community' }) {
     lastUsedAt: null,
   };
   await updateStore(STORE, FALLBACK, (data) => {
+    const sub = getSubscription(record.email);
+    const activePlan = sub?.status === 'active' ? getPlan(sub.planId) : null;
+    if (!activePlan || activePlan.hidden) throw new Error('An approved, active paid plan is required to create API keys.');
+    if (data.keys.filter(k => k.active && k.email === record.email).length >= activePlan.apiKeyQuota) throw new Error('API key quota reached. Revoke an existing key or choose a larger plan.');
+    record.plan = activePlan.id;
     data.keys.push(record);
   });
   return { raw, record: publicView(record) };
@@ -68,12 +75,21 @@ export async function revokeKey(id, email) {
 
 /** Verify a raw API key. Returns the public record if valid+active, else null. */
 export async function verifyKey(raw) {
-  if (!raw || typeof raw !== 'string') return null;
+  if (typeof raw !== 'string' || raw.length > 128 || !/^muvlk_sk_[a-f0-9]{64}$/.test(raw.trim())) return null;
   const h = hashKey(raw.trim());
+  // Invalid credentials must not trigger a full encrypted-store disk write.
+  const found = readStore(STORE, FALLBACK).keys.find(x => x.hash === h && x.active);
+  if (!found) return null;
+  const subscription = getSubscription(found.email);
+  const activePlan = subscription?.status === 'active' ? getPlan(subscription.planId) : null;
+  if (!activePlan || activePlan.hidden) return null;
+  if (found.lastUsedAt && Date.now() - Date.parse(found.lastUsedAt) < 60000) return { ...publicView(found), plan: subscription.planId };
   return updateStore(STORE, FALLBACK, (data) => {
     const k = data.keys.find((x) => x.hash === h && x.active);
     if (!k) return null;
+    const sub = getSubscription(k.email);
+    if (!sub || sub.status !== 'active') return null;
     k.lastUsedAt = new Date().toISOString();
-    return publicView(k);
+    return { ...publicView(k), plan: sub.planId };
   });
 }

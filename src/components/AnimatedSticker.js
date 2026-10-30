@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import TeamSticker from './TeamSticker';
 
 /**
  * AnimatedSticker
@@ -9,6 +10,7 @@ import React from 'react';
  * Instant load, zero external network dependency, ultra crisp at any resolution.
  */
 export default function AnimatedSticker({ id, size = 100, className = '' }) {
+  if (id?.startsWith('work_')) return <TeamSticker id={id} size={size}/>;
   const containerStyle = {
     width: size,
     height: size,

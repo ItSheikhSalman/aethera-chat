@@ -1,4 +1,7 @@
 import './globals.css';
+import './product.css';
+import './developer.css';
+import './workspace.css';
 import { headers } from 'next/headers';
 
 // MZ-P2-005 (static-route CSP hydration): force per-request (dynamic) rendering
@@ -40,7 +43,7 @@ export const viewport = {
   initialScale: 1,
   // maximumScale/userScalable intentionally left unset so users can pinch-zoom
   // (WCAG 2.1 SC 1.4.4 — never disable zoom). Do not re-add them.
-  themeColor: '#07070d',
+  themeColor: '#ffffff',
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
 };
@@ -53,10 +56,10 @@ export default async function RootLayout({ children }) {
   const nonce = (await headers()).get('x-nonce') || '';
 
   // No-flash theme init: resolve the theme BEFORE first paint from
-  // localStorage('muvlk-theme') → OS preference → dark, and stamp it on <html>
+  // Use an explicit saved choice, otherwise the light product theme.
   // so [data-theme] is correct before any CSS is applied. Mirrors the runtime
   // logic in components/ThemeToggle.js.
-  const themeInit = `(function(){try{var t=localStorage.getItem('muvlk-theme');if(t!=='light'&&t!=='dark'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m){m.setAttribute('content',t==='light'?'#f4f5f9':'#07070d');}}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();`;
+  const themeInit = `(function(){try{var t=localStorage.getItem('muvlk-theme');if(t!=='light'&&t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#171b24');}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -67,7 +70,7 @@ export default async function RootLayout({ children }) {
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#07070d" />
+        <meta name="theme-color" content="#ffffff" />
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body>

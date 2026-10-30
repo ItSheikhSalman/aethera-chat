@@ -6,9 +6,13 @@ node_modules/
 
 # testing
 /coverage
+/artifacts/
 
 # next.js
 /.next/
+/.next-build-check/
+/.next-payment-test/
+/.next-room-test/
 /out/
 
 # production
@@ -29,6 +33,8 @@ test_output.txt
 # local env files
 .env*.local
 .env
+.env.*
+!.env.example
 
 # runtime data stores (api keys, orders, subscriptions) — never commit
 /data/
@@ -48,6 +54,7 @@ next-env.d.ts
 
 # whatsapp bot session
 /services/whatsapp-bot/auth_session/
+/services/whatsapp-bot/auth_session.backup-*/
 *.session
 
 

@@ -1,210 +1,63 @@
-import crypto from 'crypto';
-
-// In-memory OTP registry: phone -> { code, email, expiresAt, attempts, createdAt }
-if (!globalThis._muvlkWaOtps) {
-  globalThis._muvlkWaOtps = new Map();
+import crypto from 'node:crypto';
+import { botSetting } from './botSettings.js';
+import { privateEndpoint } from '../privateEndpoint.js';
+const state = globalThis.__muvlkBotAuth ||= { codes: new Map(), issued: new Map(), attempts: new Map() };
+const TTL = 600000;
+export function normalizePhone(value) {
+  let phone = String(value || '').replace(/[^0-9]/g, '');
+  if (phone.startsWith('03') && phone.length === 11) phone = '92' + phone.slice(1);
+  return /^[1-9][0-9]{7,14}$/.test(phone) ? phone : '';
 }
-
-// In-memory reverse lookup: code -> phone
-if (!globalThis._muvlkWaCodes) {
-  globalThis._muvlkWaCodes = new Map();
+export const accountEmail = phone => normalizePhone(phone) + '@whatsapp.muvlk.io';
+export const normalizeWhatsAppName = value => String(value || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+export const getBotNumber = () => normalizePhone(botSetting('WHATSAPP_BOT_NUMBER', 'botNumber'));
+export const botConfigured = () => Boolean(getBotNumber() && botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret').length >= 32);
+export const botLink = (text = 'login') => getBotNumber() ? 'https://wa.me/' + getBotNumber() + '?text=' + encodeURIComponent(text) : null;
+export const adminNumbers = () => botSetting('WHATSAPP_ADMIN_NUMBERS', 'adminNumbers').split(',').map(normalizePhone).filter(Boolean);
+export function isBotRequest(request) {
+  const secret = botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret');
+  const supplied = (request.headers.get('authorization') || '').replace(/^Bearer /, '');
+  return secret.length >= 32 && Buffer.byteLength(secret) === Buffer.byteLength(supplied) && crypto.timingSafeEqual(Buffer.from(secret), Buffer.from(supplied));
 }
-
-const OTP_TTL_MS = 10 * 60 * 1000; // 10 minutes
-
-/**
- * Clean and normalize a phone number into international digits format.
- * e.g. "0300 1234567" -> "923001234567"
- *      "+92-300-1234567" -> "923001234567"
- */
-export function normalizePhone(phone) {
-  if (!phone || typeof phone !== 'string') return '';
-  let cleaned = phone.replace(/[^0-9]/g, '');
-  // Pakistani numbers starting with 03xx
-  if (cleaned.startsWith('03') && cleaned.length === 11) {
-    cleaned = '92' + cleaned.slice(1);
-  }
-  return cleaned;
+const digest = value => crypto.createHash('sha256').update(value).digest('hex');
+function prune(now) {
+  for (const [key, record] of state.codes) if (record.expiresAt <= now) state.codes.delete(key);
+  for (const [key, record] of state.attempts) if (record.expiresAt <= now) state.attempts.delete(key);
+  for (const [key, issuedAt] of state.issued) if (issuedAt + TTL <= now) state.issued.delete(key);
 }
-
-/**
- * Get configured WhatsApp bot number for click-to-chat links
- */
-export function getBotNumber() {
-  return process.env.WHATSAPP_BOT_NUMBER || process.env.NEXT_PUBLIC_WHATSAPP_BOT_NUMBER || '923001234567';
+// Only authenticated bot events may issue codes. Public APIs never return one.
+export async function createWhatsAppOTP({ phone, name }) {
+  phone = normalizePhone(phone);
+  if (!phone) throw new Error('A verified WhatsApp number is required.');
+  const now = Date.now(); prune(now);
+  if (now - (state.issued.get(phone) || 0) < 60000) throw new Error('Wait one minute before requesting another code.');
+  if (state.codes.size >= 10000) throw new Error('Login is busy. Please try again shortly.');
+  for (const [hash, record] of state.codes) if (record.phone === phone) state.codes.delete(hash);
+  let code;
+  do { code = String(crypto.randomInt(10000000, 100000000)); } while (state.codes.has(digest(code)));
+  state.codes.set(digest(code), { phone, name: normalizeWhatsAppName(name), email: accountEmail(phone), expiresAt: now + TTL });
+  state.issued.set(phone, now);
+  return { code, phone, expiresAt: now + TTL };
 }
-
-/**
- * Generate a cryptographically secure 6-digit numeric OTP.
- */
-export function generateNumericOtp() {
-  return String(crypto.randomInt(100000, 999999));
+export function verifyWhatsAppOTP({ code, phone, rateKey = 'local' }) {
+  const now = Date.now(); prune(now);
+  for (const [key, limit] of [['client:' + rateKey, 10], ['global', 500]]) {
+    const bucket = state.attempts.get(key) || { count: 0, expiresAt: now + TTL };
+    state.attempts.set(key, bucket);
+    if (++bucket.count > limit) throw new Error('Too many attempts. Try again in ten minutes.');
+  }
+  const clean = String(code || '').replace(/[\s-]/g, '');
+  if (!/^\d{8}$/.test(clean)) throw new Error('Enter the eight-digit code from the WhatsApp bot.');
+  const hash = digest(clean), record = state.codes.get(hash);
+  if (!record || record.expiresAt <= now || record.phone !== normalizePhone(phone)) throw new Error('Invalid number or expired code. Use the number that messaged the bot.');
+  state.codes.delete(hash);
+  return { success: true, phone: record.phone, name: record.name || '', email: record.email };
 }
-
-/**
- * Create a WhatsApp OTP request for a developer phone & email.
- * 
- * @param {object} params
- * @param {string} params.phone - WhatsApp number
- * @param {string} [params.email] - Developer account email
- * @returns {Promise<{ success: boolean, phone: string, code: string, whatsappUrl: string, expiresAt: number }>}
- */
-export async function createWhatsAppOTP({ phone, email }) {
-  const normPhone = normalizePhone(phone);
-  if (!normPhone || normPhone.length < 8) {
-    throw new Error('Please enter a valid WhatsApp phone number (with country code).');
-  }
-
-  const cleanEmail = email ? String(email).trim().toLowerCase() : `${normPhone}@whatsapp.muvlk.io`;
-  const code = generateNumericOtp();
-  const now = Date.now();
-  const expiresAt = now + OTP_TTL_MS;
-
-  const record = {
-    phone: normPhone,
-    email: cleanEmail,
-    code,
-    expiresAt,
-    attempts: 0,
-    createdAt: now,
-  };
-
-  globalThis._muvlkWaOtps.set(normPhone, record);
-  globalThis._muvlkWaCodes.set(code, normPhone);
-
-  const botNum = getBotNumber();
-  const verificationText = `VERIFY ${code} ${cleanEmail}`;
-  const whatsappUrl = `https://wa.me/${botNum}?text=${encodeURIComponent(verificationText)}`;
-
-  // Attempt dispatch via local WhatsApp Bot / Baileys bridge or Meta API if available
-  const messageBody = [
-    `*MUVLK Sovereign Developer Authentication*`,
-    ``,
-    `Your 6-digit login verification code is:`,
-    `👉 *${code}* 👈`,
-    ``,
-    `Account: ${cleanEmail}`,
-    `Valid for 10 minutes. Enter this code on the Developer Portal to access the Console.`,
-  ].join('\n');
-
-  try {
-    await dispatchWhatsAppNotification(normPhone, messageBody);
-  } catch (err) {
-    console.log('[whatsapp-auth] Note: Direct WhatsApp dispatch fallback to wa.me link:', err.message);
-  }
-
-  return {
-    success: true,
-    phone: normPhone,
-    email: cleanEmail,
-    code, // available in dev mode & response
-    whatsappUrl,
-    expiresAt,
-  };
-}
-
-/**
- * Verify a 6-digit OTP code against the registered phone number.
- * 
- * @param {object} params
- * @param {string} params.phone - WhatsApp number
- * @param {string} params.code - 6-digit code
- * @param {string} [params.email] - Optional email override
- * @returns {{ success: boolean, phone: string, email: string }}
- */
-export function verifyWhatsAppOTP({ phone, code, email }) {
-  const normPhone = normalizePhone(phone);
-  const cleanCode = String(code || '').trim();
-
-  let record = globalThis._muvlkWaOtps.get(normPhone);
-
-  // If not found by phone, try reverse lookup by code
-  if (!record && globalThis._muvlkWaCodes.has(cleanCode)) {
-    const linkedPhone = globalThis._muvlkWaCodes.get(cleanCode);
-    record = globalThis._muvlkWaOtps.get(linkedPhone);
-  }
-
-  if (!record) {
-    throw new Error('No active verification code found for this phone number. Please request a new code.');
-  }
-
-  if (Date.now() > record.expiresAt) {
-    globalThis._muvlkWaOtps.delete(normPhone);
-    globalThis._muvlkWaCodes.delete(record.code);
-    throw new Error('Verification code has expired. Please request a new code.');
-  }
-
-  if (record.attempts >= 5) {
-    globalThis._muvlkWaOtps.delete(normPhone);
-    globalThis._muvlkWaCodes.delete(record.code);
-    throw new Error('Too many invalid attempts. Please request a new code.');
-  }
-
-  if (record.code !== cleanCode) {
-    record.attempts++;
-    throw new Error('Invalid verification code. Please check and try again.');
-  }
-
-  // Success: Clean up OTP
-  globalThis._muvlkWaOtps.delete(normPhone);
-  globalThis._muvlkWaCodes.delete(cleanCode);
-
-  const resolvedEmail = (email && String(email).includes('@'))
-    ? String(email).trim().toLowerCase()
-    : record.email;
-
-  return {
-    success: true,
-    phone: normPhone,
-    email: resolvedEmail,
-  };
-}
-
-/**
- * Dispatch an outbound WhatsApp text message.
- * Tries:
- * 1. Local Baileys Bot Bridge (e.g. Yuxli bot on port 3001 or WHATSAPP_BRIDGE_URL)
- * 2. Meta Cloud API (if WHATSAPP_ACCESS_TOKEN is configured)
- */
-export async function dispatchWhatsAppNotification(toPhone, messageText) {
-  const bridgeUrl = process.env.WHATSAPP_BRIDGE_URL || 'http://localhost:3001/api/send';
-
-  // 1. Try local Baileys bridge first
-  try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000);
-    const bridgeRes = await fetch(bridgeUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: toPhone, text: messageText }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeout);
-    if (bridgeRes.ok) return true;
-  } catch {
-    // Local bridge not running or offline — fall through
-  }
-
-  // 2. Try Meta Cloud API if credentials present
-  if (process.env.WHATSAPP_ACCESS_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID) {
-    const graphVer = process.env.WHATSAPP_GRAPH_VERSION || 'v21.0';
-    const metaUrl = `https://graph.facebook.com/${graphVer}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
-    const res = await fetch(metaUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to: toPhone,
-        type: 'text',
-        text: { body: messageText },
-      }),
-    });
-    return res.ok;
-  }
-
-  return false;
+export async function dispatchWhatsAppNotification(to, text) {
+  if (!botConfigured()) return false;
+  const response = await fetch(privateEndpoint(botSetting('WHATSAPP_BRIDGE_URL', 'bridgeUrl', 'http://127.0.0.1:3001/api/send')), {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret') },
+    body: JSON.stringify({ to, text }), signal: AbortSignal.timeout(5000), redirect: 'error',
+  });
+  return response.ok;
 }

@@ -157,13 +157,17 @@ function toB64(bytes) {
 }
 
 function fromB64(b64) {
+  if (typeof b64 !== 'string' || b64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64)) throw new Error('parseEnvelopeFromWire: invalid base64');
   if (typeof atob === 'function') {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    if (toB64(out) !== b64) throw new Error('parseEnvelopeFromWire: noncanonical base64');
     return out;
   }
-  return new Uint8Array(Buffer.from(b64, 'base64'));
+  const out = new Uint8Array(Buffer.from(b64, 'base64'));
+  if (toB64(out) !== b64) throw new Error('parseEnvelopeFromWire: noncanonical base64');
+  return out;
 }
 
 /** JSON-safe wire form of a sealed envelope (header fields + ciphertext). */
@@ -197,15 +201,25 @@ export function serializeEnvelopeForWire(header, ciphertext) {
 
 /** Parse and validate a wire envelope back into { header, ciphertext }. */
 export function parseEnvelopeFromWire(wire) {
-  if (!wire || typeof wire !== 'object') throw new Error('parseEnvelopeFromWire: not an object');
+  if (!wire || typeof wire !== 'object' || Array.isArray(wire)) throw new Error('parseEnvelopeFromWire: not an object');
   if (wire.v !== MESSAGE_PROTOCOL_VERSION) {
     throw new Error(`parseEnvelopeFromWire: unsupported protocol version ${wire.v}`);
   }
   if (typeof wire.suite !== 'string' || typeof wire.sid !== 'string' || typeof wire.from !== 'string') {
     throw new Error('parseEnvelopeFromWire: malformed identifiers');
   }
-  if (!Number.isInteger(wire.epoch) || wire.epoch < 0) throw new Error('parseEnvelopeFromWire: invalid epoch');
-  if (!Number.isInteger(wire.ctr) || wire.ctr < 0) throw new Error('parseEnvelopeFromWire: invalid counter');
+  if ([wire.suite, wire.sid, wire.from, ...(wire.to === undefined ? [] : [wire.to])].some(value => typeof value !== 'string' || value.length < 1 || value.length > 256 || /[\x00-\x1f\x7f]/.test(value))) throw new Error('parseEnvelopeFromWire: malformed identifiers');
+  for (const field of ['epoch', 'rg', 'pcl', 'pqg']) {
+    if (wire[field] !== undefined && (!Number.isSafeInteger(wire[field]) || wire[field] < 0 || wire[field] > 0xffffffff)) throw new Error('parseEnvelopeFromWire: invalid ' + field);
+  }
+  if (!Number.isSafeInteger(wire.epoch) || wire.epoch < 0) throw new Error('parseEnvelopeFromWire: invalid epoch');
+  if (!Number.isSafeInteger(wire.ctr) || wire.ctr < 0) throw new Error('parseEnvelopeFromWire: invalid counter');
+  if (!Object.values(MESSAGE_TYPE).includes(wire.mtype)) throw new Error('parseEnvelopeFromWire: invalid message type');
+  if (typeof wire.ct !== 'string' || wire.ct.length < 24 || wire.ct.length > 699052) throw new Error('parseEnvelopeFromWire: ciphertext size out of bounds');
+  if (typeof wire.nonce !== 'string' || wire.nonce.length !== 32) throw new Error('parseEnvelopeFromWire: nonce must be 24 bytes');
+  if (typeof wire.mid !== 'string' || wire.mid.length !== 24) throw new Error('parseEnvelopeFromWire: messageId must be 16 bytes');
+  if (wire.rpk !== undefined && (typeof wire.rpk !== 'string' || wire.rpk.length !== 44)) throw new Error('parseEnvelopeFromWire: invalid ratchet public key length');
+  if (wire.scka && (typeof wire.scka !== 'object' || !Number.isSafeInteger(wire.scka.ep) || wire.scka.ep < 0 || !Number.isInteger(wire.scka.t) || wire.scka.t < 0 || wire.scka.t > 6 || (wire.scka.d != null && (typeof wire.scka.d !== 'string' || wire.scka.d.length > 87384)))) throw new Error('parseEnvelopeFromWire: invalid SCKA header');
 
   const nonce = fromB64(wire.nonce);
   if (nonce.length !== 24) throw new Error('parseEnvelopeFromWire: nonce must be 24 bytes');
@@ -237,7 +251,9 @@ export function parseEnvelopeFromWire(wire) {
     };
   }
 
-  return { header, ciphertext: fromB64(wire.ct) };
+  const ciphertext = fromB64(wire.ct);
+  if (ciphertext.length < 16 || ciphertext.length > 524288) throw new Error('parseEnvelopeFromWire: ciphertext size out of bounds');
+  return { header, ciphertext };
 }
 
 /**

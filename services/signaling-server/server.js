@@ -19,8 +19,6 @@
 require('dotenv').config();
 
 const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./room.js');
 const { generateTurnCredentials, TurnCredentialRateLimiter } = require('./turnCredentials.js');
@@ -34,7 +32,7 @@ const {
 
 // ---- Configuration ----
 const config = {
-  host: process.env.SIGNALING_HOST || '0.0.0.0',
+  host: process.env.SIGNALING_HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
   port: parseInt(process.env.PORT || process.env.SIGNALING_PORT || '8080', 10),
   allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,https://muvlk.vercel.app').split(',').map(s => s.trim()),
   maxRoomPeers: parseInt(process.env.MAX_ROOM_PEERS || '10', 10),
@@ -103,40 +101,21 @@ const wss = new WebSocketServer({
   verifyClient: (info, cb) => {
     const origin = info.origin || info.req.headers.origin;
     if (!validateOrigin(origin, config.allowedOrigins)) {
-      console.log(`[Auth] Rejected connection from origin: ${origin}`);
+      console.log('[Auth] Rejected connection origin.');
       cb(false, 403, 'Forbidden: Invalid origin');
       return;
     }
 
-    // Phase 2: Secure API Key Validation
+    // Discovery is public and rate-limited. Developer credentials belong only
+    // on the HTTPS backend API, never in browser WebSocket URLs. Possession of
+    // a demo/test prefix is not authentication; room payloads require E2EE.
     try {
       const url = new URL(info.req.url, `http://${info.req.headers.host || 'localhost'}`);
       const apiKey = url.searchParams.get('apiKey');
 
-      if (!apiKey) {
-        console.log(`[Auth] Rejected connection, missing API key`);
-        cb(false, 401, 'Unauthorized: Missing API Key');
-        return;
-      }
-
-      const apiKeysPath = path.join(__dirname, '../../api_keys.json');
-      if (fs.existsSync(apiKeysPath)) {
-        const data = JSON.parse(fs.readFileSync(apiKeysPath, 'utf8'));
-        if (!data.keys || (!data.keys[apiKey] && !apiKey.startsWith('demo_'))) {
-          console.log(`[Auth] Rejected connection, invalid API key`);
-          cb(false, 401, 'Unauthorized: Invalid API Key');
-          return;
-        }
-      } else {
-        // Fallback for initial boot before any keys are generated
-        if (!apiKey.startsWith('demo_') && !apiKey.startsWith('muvlk_test_')) {
-          console.log(`[Auth] Rejected connection, invalid API key (no store)`);
-          cb(false, 401, 'Unauthorized: Invalid API Key');
-          return;
-        }
-      }
+      if (apiKey?.startsWith('muvlk_sk_')) { cb(false, 400, 'Developer keys must not be sent to signaling'); return; }
     } catch (e) {
-      console.error('[Auth] Error verifying API key', e);
+      console.error('[Auth] Credential validation failed.');
       cb(false, 500, 'Internal Server Error');
       return;
     }
@@ -150,7 +129,7 @@ const socketState = new WeakMap(); // ws -> { ip, rendezvousId, peerId, lastPing
 const ipConnectionCounts = new Map(); // ip -> count
 
 function getClientIp(req) {
-  return req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+  return (process.env.TRUST_PROXY === '1' ? req.headers['x-forwarded-for']?.split(',')[0]?.trim() : '') || req.socket.remoteAddress || 'unknown';
 }
 
 function trackIpConnect(ip) {
@@ -179,7 +158,7 @@ wss.on('connection', (ws, req) => {
   const state = { ip: clientIp, rendezvousId: null, peerId: null, lastPing: Date.now(), malformedCount: 0, malformedResetAt: Date.now() + 60000 };
   socketState.set(ws, state);
 
-  console.log(`[WS] Connection from ${clientIp}`);
+  console.log('[WS] Connection opened.');
 
   ws.on('message', (rawData, isBinary) => {
     try {
@@ -235,7 +214,7 @@ wss.on('connection', (ws, req) => {
       }
       state.malformedCount++;
       if (state.malformedCount > config.maxMalformedPerWindow) {
-        console.warn(`[WS] Too many malformed frames from ${clientIp}, terminating`);
+        console.warn('[WS] Malformed connection terminated.');
         ws.terminate();
         return;
       }
@@ -249,11 +228,11 @@ wss.on('connection', (ws, req) => {
       rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
     }
     trackIpDisconnect(clientIp);
-    console.log(`[WS] Disconnected: ${clientIp}`);
+    console.log('[WS] Connection closed.');
   });
 
   ws.on('error', (err) => {
-    console.error(`[WS] Socket error from ${clientIp}:`, err.message);
+    console.error('[WS] Socket error.');
   });
 });
 
@@ -519,7 +498,7 @@ setInterval(() => {
   wss.clients.forEach((ws) => {
     const state = socketState.get(ws);
     if (state && Date.now() - state.lastPing > HEARTBEAT_TIMEOUT) {
-      console.log(`[WS] Cleaning dead socket: ${state.ip}`);
+      console.log('[WS] Expired connection removed.');
       ws.terminate();
     }
   });

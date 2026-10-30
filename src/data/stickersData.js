@@ -1,5 +1,6 @@
 // Pre-defined Telegram-style animated sticker packs
 export const STICKER_PACKS = [
+  { id: 'workspace', name: 'Workspace', icon: 'building' },
   { id: 'all', name: 'All Stickers', icon: '🌟' },
   { id: 'trending', name: 'Trending & Hype', icon: '🔥' },
   { id: 'pepe', name: 'Pepe Legends', icon: '🐸' },
@@ -9,6 +10,18 @@ export const STICKER_PACKS = [
 ];
 
 export const ANIMATED_STICKERS = [
+  { id: 'work_approved', name: 'Approved', pack: 'workspace', tags: 'approve yes confirm okay' },
+  { id: 'work_shipped', name: 'Shipped it', pack: 'workspace', tags: 'ship release deploy rocket' },
+  { id: 'work_coffee', name: 'Coffee time', pack: 'workspace', tags: 'coffee break morning time' },
+  { id: 'work_thanks', name: 'Thank you', pack: 'workspace', tags: 'thanks thank grateful heart' },
+  { id: 'work_great', name: 'Great work', pack: 'workspace', tags: 'great work congratulations star' },
+  { id: 'work_focus', name: 'Focus mode', pack: 'workspace', tags: 'focus coding busy do not disturb' },
+  { id: 'work_meeting', name: 'Let\'s talk', pack: 'workspace', tags: 'meeting talk video call' },
+  { id: 'work_idea', name: 'New idea', pack: 'workspace', tags: 'idea thinking fire brainstorm' },
+  { id: 'work_ontime', name: 'On my way', pack: 'workspace', tags: 'on my way coming soon' },
+  { id: 'work_break', name: 'Take a break', pack: 'workspace', tags: 'relax rest break smile' },
+  { id: 'work_done', name: 'All done', pack: 'workspace', tags: 'finished done complete success' },
+  { id: 'work_team', name: 'Team effort', pack: 'workspace', tags: 'team together collaborate people' },
   // 🐸 Pepe Legends
   { id: 'pepe_chill', name: 'Pepe Chill', pack: 'pepe', tags: 'pepe frog coffee morning chill relax comfy' },
   { id: 'pepe_rave', name: 'Pepe Party', pack: 'pepe', tags: 'pepe party rave dance dj music neon cool' },

@@ -1,94 +1,84 @@
-// ==============================================================================
-// Test Suite: WhatsApp Authentication & Plan Activation Verification
-// ==============================================================================
-
-const BASE_URL = process.env.TEST_URL || 'http://localhost:3000';
-
-async function run() {
-  console.log(`[TEST] Testing WhatsApp Developer Auth & Plan Activation against ${BASE_URL}...`);
-
-  // 1. Test Request OTP
-  const testPhone = '03001234567';
-  const testEmail = 'developer@muvlk.dev';
-
-  console.log(`[TEST 1] Requesting OTP for phone ${testPhone}...`);
-  const reqRes = await fetch(`${BASE_URL}/api/auth/wa/request-otp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone: testPhone, email: testEmail }),
-  });
-
-  if (!reqRes.ok) {
-    throw new Error(`Request OTP failed: status ${reqRes.status} - ${await reqRes.text()}`);
-  }
-
-  const reqData = await reqRes.json();
-  console.log(`[TEST 1] Result:`, reqData);
-  if (!reqData.success || (!reqData.code && !reqData.devCode)) {
-    throw new Error(`OTP code was not returned in response: ${JSON.stringify(reqData)}`);
-  }
-
-  const otpCode = reqData.code || reqData.devCode;
-
-  // 2. Test Verify OTP
-  console.log(`[TEST 2] Verifying OTP code ${otpCode}...`);
-  const verifyRes = await fetch(`${BASE_URL}/api/auth/wa/verify-otp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone: testPhone, code: otpCode, email: testEmail }),
-  });
-
-  if (!verifyRes.ok) {
-    throw new Error(`Verify OTP failed: status ${verifyRes.status} - ${await verifyRes.text()}`);
-  }
-
-  const verifyData = await verifyRes.json();
-  console.log(`[TEST 2] Verify Result:`, verifyData);
-  const setCookie = verifyRes.headers.get('set-cookie');
-  console.log(`[TEST 2] Session Cookie issued:`, Boolean(setCookie));
-
-  // 3. Test Plan Activation via WhatsApp
-  console.log(`[TEST 3] Testing WhatsApp Plan Activation...`);
-  const actRes = await fetch(`${BASE_URL}/api/v1/billing/wa-activate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: testEmail,
-      phone: testPhone,
-      planId: 'team',
-      transactionId: 'EP-TRX-94821',
-      method: 'easypaisa',
-    }),
-  });
-
-  if (!actRes.ok) {
-    throw new Error(`Plan activation failed: status ${actRes.status} - ${await actRes.text()}`);
-  }
-
-  const actData = await actRes.json();
-  console.log(`[TEST 3] Activation Result:`, actData);
-  if (!actData.success || actData.plan !== 'team') {
-    throw new Error(`Plan activation mismatch: expected team, got ${actData.plan}`);
-  }
-
-  // 4. Test Session with cookie
-  console.log(`[TEST 4] Testing /api/auth/session with session cookie...`);
-  const sessionRes = await fetch(`${BASE_URL}/api/auth/session`, {
-    headers: {
-      Cookie: setCookie ? setCookie.split(';')[0] : '',
-    },
-  });
-  const sessionData = await sessionRes.json();
-  console.log(`[TEST 4] Session Data:`, sessionData);
-
-  if (!sessionData.authed || sessionData.authMethod !== 'whatsapp') {
-    throw new Error(`Session verification failed: ${JSON.stringify(sessionData)}`);
-  }
-
-  console.log(`\n🎉 ALL 4 WHATSAPP AUTH & BILLING INTEGRATION TESTS PASSED 100%!`);
-}
-
-run().catch((err) => {
-  console.error(`❌ Test failed:`, err);
-  process.exit(1);
-});
+﻿import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+await fs.mkdir('artifacts', { recursive: true });
+const directory = await fs.mkdtemp(path.resolve('artifacts/developer-flow-'));
+process.env.MUVLK_DATA_DIR = path.join(directory, 'data');
+process.env.MUVLK_BOT_SETTINGS_FILE = path.join(directory, 'settings.json');
+process.env.WHATSAPP_CONTROL_PASSWORD = crypto.randomBytes(24).toString('hex');
+const { loadSettings, saveSettings } = await import('../services/whatsapp-bot/settings.mjs');
+loadSettings();
+saveSettings({botNumber:'923001234567',adminNumbers:'923009999999',publicUrl:'http://localhost:3000',apiUrl:'http://localhost:3000',paymentMethods:[{id:'test_bank',name:'Test account',instructions:'Isolated automated test; no real payment details.'}],autoConnect:false});
+const { handleMessage } = await import('../src/lib/bot/engine.js');
+const { verifyWhatsAppOTP, createWhatsAppOTP, accountEmail } = await import('../src/lib/server/whatsappAuth.js');
+const { getSubscription } = await import('../src/lib/server/billing.js');
+const { createManualOrder, submitPaymentProof, reviewPayment } = await import('../src/lib/server/manualBilling.js');
+const { pendingWhatsAppNotifications, markWhatsAppNotificationDelivered } = await import('../src/lib/server/whatsappOutbox.js');
+const { issueKey, verifyKey, revokeKey } = await import('../src/lib/server/apiKeys.js');
+const phone = '923001111111', admin='923009999999';
+for (const text of ['hello','login please','please otp','!login','run','start','code','plans','buy developer month','approve MVFAKE','otp login','plan purchase']) assert.deepEqual((await handleMessage({from:phone,text})).replies,[]);
+const login = await handleMessage({from:phone,text:'login',name:'Ali Test'});
+const code = login.replies[0].match(/\*(\d{8})\*/)?.[1];
+assert.ok(code);
+assert.throws(()=>verifyWhatsAppOTP({code,phone:'923002222222',rateKey:'wrong'}), /Invalid number/);
+const identity = verifyWhatsAppOTP({code,phone,rateKey:'valid'});
+assert.equal(identity.email,accountEmail(phone));assert.equal(identity.name,'Ali Test');
+assert.throws(()=>verifyWhatsAppOTP({code,phone,rateKey:'replay'}), /Invalid number/);
+await assert.rejects(createWhatsAppOTP({phone}), /Wait one minute/);
+await assert.rejects(issueKey({name:'Before payment',email:identity.email}), /paid plan/);
+console.log('PASS: OTP sender binding, single use, issuance throttle and unpaid key rejection.');
+const order = await createManualOrder({phone,planId:'developer',interval:'month',methodId:'test_bank'});
+assert.equal(getSubscription(identity.email),null);
+await assert.rejects(submitPaymentProof({phone:'923002222222',orderId:order.orderId,transactionId:'TEST-1001',proof:{fileId:'a'.repeat(32)+'.png',mimeType:'image/png',size:1000}}),/not found/);
+await assert.rejects(submitPaymentProof({phone,orderId:order.orderId,transactionId:''}),/transaction ID/);
+await assert.rejects(reviewPayment({admin,orderId:order.orderId,approve:true}),/submitted payment/);
+const submitted = await submitPaymentProof({phone,orderId:order.orderId,transactionId:'TEST-1001'});
+assert.equal(submitted.status,'SUBMITTED'); assert.equal(submitted.proof,undefined);
+const notices=pendingWhatsAppNotifications(); assert.equal(notices.length,1);assert.equal(notices[0].to,admin); assert.ok(notices.every(item=>item.text.startsWith('Plan')));
+assert.equal(getSubscription(identity.email),null);
+const reviewNotice=notices.find(item=>item.type==='payment_review');
+await markWhatsAppNotificationDelivered({id:reviewNotice.id,messageId:'ADMINREVIEW1'});
+assert.deepEqual((await handleMessage({from:phone,text:'done',replyTo:'ADMINREVIEW1'})).replies,[]);
+assert.deepEqual((await handleMessage({from:admin,text:'done'})).replies,[]);
+assert.deepEqual((await handleMessage({from:admin,text:'done',replyTo:'UNKNOWN'})).replies,[]);
+assert.equal(getSubscription(identity.email),null);
+await handleMessage({from:admin,text:'done',replyTo:'ADMINREVIEW1'});
+const sub=getSubscription(identity.email); assert.equal(sub.planId,'developer');assert.equal(sub.status,'active');
+const expires=sub.expiresAt; await handleMessage({from:admin,text:'done',replyTo:'ADMINREVIEW1'}); assert.equal(getSubscription(identity.email).expiresAt,expires); await reviewPayment({admin,orderId:order.orderId,approve:true});assert.equal(getSubscription(identity.email).expiresAt,expires);
+const {raw,record}=await issueKey({name:'Integration test',email:identity.email});assert.ok(await verifyKey(raw));
+await revokeKey(record.id,identity.email);assert.equal(await verifyKey(raw),null);
+const second=await createManualOrder({phone,planId:'business',interval:'month',methodId:'test_bank'});
+await assert.rejects(submitPaymentProof({phone,orderId:second.orderId,transactionId:'TEST-1001',proof:{fileId:'b'.repeat(32)+'.pdf',mimeType:'application/pdf',size:1000}}),/already been submitted/);
+console.log('PASS: no receipts or customer payment-detail messages, mandatory transaction ID, silence on normal messages, quoted admin approval, idempotency, transaction reuse and key revocation.');
+const {eventFromMessage,sendEvent}=await import('../services/whatsapp-bot/bridge.mjs');
+const event=eventFromMessage({key:{id:'reply-test'}},admin,{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'ADMINREVIEW1'}}});
+assert.equal(event.replyTo,'ADMINREVIEW1');
+assert.equal(eventFromMessage({key:{id:'normal'}},phone,{conversation:'hello there'}),null);
+await sendEvent(event,loadSettings(),async(url,options)=>{assert.ok(url.endsWith('/api/wa/webhook'));assert.equal(options.headers.Authorization,'Bearer '+loadSettings().bridgeSecret);return {ok:true,json:async()=>({ok:true,replies:[]})};});
+const {createControlServer}=await import('../services/whatsapp-bot/control.mjs');
+process.env.WHATSAPP_CONTROL_ORIGIN='https://bot.example.test';
+let sent=0,relinked=0,controlState={state:'disconnected'};const server=createControlServer({status:()=>controlState,connect:async()=>{},disconnect:async()=>{},relink:async()=>{relinked++;},send:async()=>{sent++;}});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port;
+try{
+  assert.equal((await fetch(base+'/api/control')).status,401);
+  assert.equal((await fetch(base+'/api/relink',{method:'POST',body:'{}'})).status,401);
+  assert.equal((await fetch(base+'/api/config',{method:'PUT',body:'{}'})).status,401);
+  assert.equal((await fetch(base+'/api/send',{method:'POST',body:JSON.stringify({to:phone,text:'test'})})).status,401);
+  const response=await fetch(base+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:process.env.WHATSAPP_CONTROL_PASSWORD})});assert.equal(response.status,200);
+  assert.match(response.headers.get('set-cookie'), /HttpOnly/);
+  assert.match(response.headers.get('set-cookie'), /SameSite=Strict/);
+  assert.match(response.headers.get('set-cookie'), /; Secure/);
+  const cookie=response.headers.get('set-cookie').split(';')[0];
+  const control=await fetch(base+'/api/control',{headers:{Cookie:cookie}});assert.equal(control.status,200);const data=await control.json();assert.equal(data.settings.bridgeSecret,undefined);assert.equal(data.settings.sessionSecret,undefined);
+  assert.equal((await fetch(base+'/api/config',{method:'PUT',headers:{Cookie:cookie,Origin:'https://untrusted.example'},body:'{}'})).status,403);
+  assert.equal((await fetch(base+'/api/relink',{method:'POST',headers:{Cookie:cookie,Origin:'https://untrusted.example'},body:'{}'})).status,403);
+  assert.equal((await fetch(base+'/api/relink',{method:'POST',headers:{Cookie:cookie,Origin:'https://bot.example.test'},body:'{}'})).status,200);
+  assert.equal(relinked,1);
+  controlState={state:'connected',connected:true,phone};
+  const saved=await fetch(base+'/api/config',{method:'PUT',headers:{Cookie:cookie,Origin:'https://bot.example.test'},body:JSON.stringify({...data.settings,botNumber:''})});
+  assert.equal(saved.status,200);assert.equal((await saved.json()).settings.botNumber,phone);
+  assert.equal(sent,0);
+}finally{await new Promise(resolve=>server.close(resolve));}
+console.log('PASS: receipt-caption bridge, private admin panel, hidden secrets, unauthorized dispatch rejection and cross-origin protection.');

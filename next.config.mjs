@@ -7,12 +7,14 @@
 // either conflict with or weaken the middleware's nonce-based policy.
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Referrer-Policy', value: 'no-referrer' },
   { key: 'Permissions-Policy', value: 'camera=(self), microphone=(self), display-capture=(self), geolocation=()' },
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
 ];
 
 const nextConfig = {
+  poweredByHeader: false,
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   reactStrictMode: false,
   async headers() {
     return [

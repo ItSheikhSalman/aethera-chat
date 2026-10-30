@@ -150,8 +150,9 @@ console.log('\n--- §8 rotateRoomSecret fails closed ---');
     'the signaling rendezvous is actually re-pointed, not just local state'
   );
   assert(
-    pm.signalingClient.signalingKey === pm.signalingClient.rendezvousId,
-    'the signaling envelope key is re-keyed alongside the rendezvous'
+    pm.signalingClient.signalingRoot?.length === 32 && pm.signalingClient.signalingKey === null &&
+      !Buffer.from(pm.signalingClient.signalingRoot).equals(Buffer.from(pm.signalingClient.rendezvousId)),
+    'rotation derives a private encryption root distinct from the public rendezvous'
   );
   assert(pm.inviteEpoch === 2, 'invite epoch advances on a successful rotation');
   assert(pm.password === 'd'.repeat(64), 'the live room capability is replaced by the new secret');

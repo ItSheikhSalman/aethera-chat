@@ -1,14 +1,15 @@
 # MUVLK
 
-MUVLK (package name: `securevault-chat`) is a serverless-first, peer-to-peer, end-to-end-encrypted
-chat and video/audio calling web app. Messages, files, and media travel browser-to-browser over
-encrypted WebRTC data channels and media streams. There is no database and no third-party media
-server: a lightweight signaling server only helps two browsers find each other, and a self-hosted
-TURN/STUN relay is used only when a direct path cannot be formed.
+MUVLK (package name: `securevault-chat`) provides peer-to-peer encrypted chat and video/audio
+calls, a developer workspace, and a standalone WhatsApp bot. Messages, files and media travel
+between browsers using WebRTC. A signaling server helps peers connect; coturn provides a relay
+when a direct path cannot be formed. OTPs and rate limits remain in process memory. Room access,
+account billing, hashed API keys and session revocations use persistent encrypted files. Run a single
+long-running Next.js process until shared storage is added.
 
 - **Tech stack:** Next.js 15.5.25 (App Router), React 18.3.1, native WebRTC, a standalone Node.js
   WebSocket signaling server, and a coturn TURN/STUN relay.
-- **Cryptography:** hybrid post-quantum key establishment (X25519 + ML-KEM-768) via the
+- **Cryptography:** hybrid post-quantum key establishment (X25519 + ML-KEM-768/1024, depending on the suite) via the
   [`@noble`](https://github.com/paulmillr/noble-curves) libraries, a continuous hybrid message
   ratchet, XChaCha20-Poly1305 for messages, and AES-256-GCM for files and per-frame media E2EE.
 
@@ -21,11 +22,14 @@ TURN/STUN relay is used only when a direct path cannot be formed.
 - Per-frame media encryption over WebRTC (where the browser supports Insertable Streams)
 - Screen sharing during calls
 - Connection modes: Direct P2P, Relay-Only (hides your IP behind TURN, fails closed), LAN-Only
-- Room passwords, a host approval lobby, host moderation (kick, remote mute/camera-off)
-- Rotatable invite links and QR invites
+- Join by room code or invite, with passwords enforced on both paths
+- Optional host approval (off by default), room locking and signed host moderation
+- QR invites; legacy capability rooms also support invite rotation
 - Disappearing / burn-after-read messages
 - Call verification via a Short Authentication String (SAS)
-- An unauthenticated demo REST API to mint rooms, links, and QR codes programmatically
+- REST room API with authenticated developer keys and limited community provisioning
+- WhatsApp number/OTP developer login, payment receipts and administrator plan approval
+- Separate admin-only WhatsApp control panel in `services/whatsapp-bot`
 - Embeddable via iframe
 
 ## Quick start
@@ -39,12 +43,18 @@ npm run dev
 
 Then open http://localhost:3000.
 
+For the admin bot panel, run `npm run bot` and open http://127.0.0.1:3001. Sign in using
+`services/whatsapp-bot/admin-password.txt`, then configure administrator numbers and payment
+details and pair the bot account. See [bot setup](services/whatsapp-bot/README.md). Customers use
+`/developer` and WhatsApp; they have no access to bot settings or payment approval.
+
 ### Scripts
 
 | Script | Command | Purpose |
 |--------|---------|---------|
 | `npm run dev` | `node scripts/dev-full.mjs` | Runs Next.js **and** the local signaling server together |
 | `npm run signaling` | `node services/signaling-server/server.js` | Runs the signaling server on its own |
+| `npm run bot` | `node services/whatsapp-bot/server.mjs` | Standalone bot and admin panel on :3001 |
 | `npm run build` | `next build` | Production build |
 | `npm start` | `next start` | Serve the production build |
 | `npm run test:security` | crypto V3 suite | Cryptographic protocol tests |

@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { privateJSON } from '@/lib/server/privateRequest';
+import { sameOrigin } from '@/lib/server/developerSession';
 
 if (!globalThis._muvlkRooms) {
   globalThis._muvlkRooms = new Map();
@@ -127,13 +129,15 @@ export async function GET() {
 }
 
 export async function POST(request) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin.' }, { status: 403 });
   try {
-    const { email } = await request.json();
-    if (!email || !email.includes('@') || !email.includes('.')) {
+    const { email } = await privateJSON(request, 512);
+    if (typeof email !== 'string' || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: 'Please enter a valid email address' }, { status: 400 });
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    if (globalThis._muvlkSubscribers.size >= 10000) return NextResponse.json({ error: 'Please try again later.' }, { status: 503 });
     globalThis._muvlkSubscribers.add(cleanEmail);
 
     // NOTE: This is an in-memory Set that resets on restart. No emails are sent.

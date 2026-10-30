@@ -17,6 +17,7 @@ import {
 import { hkdfExtract, hkdfExpand } from './keySchedule.js';
 import {
   RatchetSessionState,
+  SkippedKeyStore,
   zeroizeKey,
   RATCHET_POLICY,
   PQ_REKEY_STATE,
@@ -308,6 +309,8 @@ export async function ratchetEncrypt(session, plaintextStr, messageType = MESSAG
     zeroizeKey(ecMessageKey);
     zeroizeKey(pqMessageKey);
     if (finalMessageKey) zeroizeKey(finalMessageKey);
+    if (session.ecSendChain !== nextEcSendChain) zeroizeKey(nextEcSendChain);
+    if (session.pqSendChain !== nextPqSendChain) zeroizeKey(nextPqSendChain);
   }
 }
 
@@ -318,7 +321,58 @@ export async function ratchetEncrypt(session, plaintextStr, messageType = MESSAG
  * Validates header, performs DH ratchet step if a new public key arrived,
  * recovers skipped keys if needed, and only commits state after AEAD verification succeeds.
  */
+const RECEIVE_KEY_FIELDS = [
+  'ecRatchetRoot', 'ecReceiveChain', 'pqRatchetRoot', 'pqSendChain',
+  'pqReceiveChain', 'pendingPQCandidateRoot', 'pendingPQSendChain',
+  'pendingPQReceiveChain',
+];
+
 export async function ratchetDecrypt(session, wireEnvelope) {
+  // Unauthenticated counters, DH headers and PQ promotion operate on disposable
+  // candidate state. Preserve concurrent send-only changes when committing.
+  const candidate = Object.assign(Object.create(Object.getPrototypeOf(session)), session);
+  for (const field of RECEIVE_KEY_FIELDS) {
+    if (candidate[field]) candidate[field] = new Uint8Array(candidate[field]);
+  }
+  if (candidate.localKEMKeyPair) {
+    candidate.localKEMKeyPair = {
+      ...candidate.localKEMKeyPair,
+      secretKey: new Uint8Array(candidate.localKEMKeyPair.secretKey),
+    };
+  }
+  candidate.skippedKeys = new SkippedKeyStore(session.skippedKeys.policy);
+  for (const [id, entry] of session.skippedKeys.store) {
+    candidate.skippedKeys.store.set(id, {
+      ...entry,
+      ecKey: new Uint8Array(entry.ecKey),
+      pqKey: new Uint8Array(entry.pqKey),
+    });
+  }
+  const before = { ...candidate };
+  try {
+    const result = await decryptRatchetCandidate(candidate, wireEnvelope);
+    for (const field of Object.keys(before)) {
+      if (field === 'skippedKeys' || candidate[field] === before[field]) continue;
+      zeroizeKey(session[field]);
+      if (field === 'localKEMKeyPair') zeroizeKey(session.localKEMKeyPair?.secretKey);
+      session[field] = candidate[field];
+    }
+    session.skippedKeys.clear();
+    session.skippedKeys.store = candidate.skippedKeys.store;
+    candidate.skippedKeys.store = new Map();
+    return result;
+  } finally {
+    for (const field of RECEIVE_KEY_FIELDS) {
+      if (before[field] !== session[field]) zeroizeKey(before[field]);
+      if (candidate[field] !== session[field]) zeroizeKey(candidate[field]);
+    }
+    if (before.localKEMKeyPair !== session.localKEMKeyPair) zeroizeKey(before.localKEMKeyPair?.secretKey);
+    if (candidate.localKEMKeyPair !== session.localKEMKeyPair) zeroizeKey(candidate.localKEMKeyPair?.secretKey);
+    candidate.skippedKeys.clear();
+  }
+}
+
+async function decryptRatchetCandidate(session, wireEnvelope) {
   const { header, ciphertext } = parseEnvelopeFromWire(wireEnvelope);
 
   // 1. Structural and session validation
@@ -334,12 +388,14 @@ export async function ratchetDecrypt(session, wireEnvelope) {
   if (header.SenderID !== session.theirPeerId) {
     throw new Error(`ratchetDecrypt: SenderID mismatch (got ${header.SenderID}, expected ${session.theirPeerId})`);
   }
+  if (header.RecipientID !== session.myPeerId) throw new Error('ratchetDecrypt: RecipientID mismatch');
 
   // 2. Check Skipped Keys Store first (skipped messages from past generations)
   if (session.skippedKeys.has(header.RatchetGeneration, header.MessageCounter)) {
-    const { ecKey, pqKey } = session.skippedKeys.consume(header.RatchetGeneration, header.MessageCounter);
+    const { ecKey, pqKey } = session.skippedKeys.peek(header.RatchetGeneration, header.MessageCounter);
+    let hybridKey, plaintextBytes;
     try {
-      const hybridKey = await deriveHybridMessageKey({
+      hybridKey = await deriveHybridMessageKey({
         ecMessageKey: ecKey,
         pqMessageKey: pqKey,
         sessionId: session.sessionId,
@@ -350,8 +406,9 @@ export async function ratchetDecrypt(session, wireEnvelope) {
         recipientId: session.myPeerId,
       });
       const aad = serializeEnvelopeAAD(header);
-      const plaintextBytes = decryptMessageV3(ciphertext, hybridKey, header.Nonce, aad);
-      zeroizeKey(hybridKey);
+      plaintextBytes = decryptMessageV3(ciphertext, hybridKey, header.Nonce, aad);
+      const consumed = session.skippedKeys.consume(header.RatchetGeneration, header.MessageCounter);
+      zeroizeKey(consumed.ecKey); zeroizeKey(consumed.pqKey);
       return {
         plaintext: new TextDecoder().decode(plaintextBytes),
         header,
@@ -359,6 +416,8 @@ export async function ratchetDecrypt(session, wireEnvelope) {
     } finally {
       zeroizeKey(ecKey);
       zeroizeKey(pqKey);
+      zeroizeKey(hybridKey);
+      zeroizeKey(plaintextBytes);
     }
   }
 
@@ -463,7 +522,7 @@ export async function ratchetDecrypt(session, wireEnvelope) {
     hkdfExpand(pqPrk, 'muvlk-v3/pq-ratchet/pq-next-chain', 32),
   ]);
 
-  let candidateHybridKey = null;
+  let candidateHybridKey = null, plaintextBytes = null;
 
   try {
     candidateHybridKey = await deriveHybridMessageKey({
@@ -479,7 +538,7 @@ export async function ratchetDecrypt(session, wireEnvelope) {
 
     // 7. Attempt AEAD Decryption
     const aad = serializeEnvelopeAAD(header);
-    const plaintextBytes = decryptMessageV3(ciphertext, candidateHybridKey, header.Nonce, aad);
+    plaintextBytes = decryptMessageV3(ciphertext, candidateHybridKey, header.Nonce, aad);
 
     // 8. COMMIT TRANSACTION: Successful AEAD commit advances receive chain
     zeroizeKey(session.ecReceiveChain);
@@ -512,6 +571,9 @@ export async function ratchetDecrypt(session, wireEnvelope) {
     zeroizeKey(candidateEcMsgKey);
     zeroizeKey(candidatePqMsgKey);
     if (candidateHybridKey) zeroizeKey(candidateHybridKey);
+    zeroizeKey(plaintextBytes);
+    if (session.ecReceiveChain !== nextEcRecvChain) zeroizeKey(nextEcRecvChain);
+    if (session.pqReceiveChain !== nextPqRecvChain) zeroizeKey(nextPqRecvChain);
   }
 }
 
@@ -519,6 +581,9 @@ export async function ratchetDecrypt(session, wireEnvelope) {
  * Fast-forward receive chain, storing intermediate skipped keys in the bounded cache.
  */
 async function fastForwardReceiveChain(session, targetCounter) {
+  if (targetCounter - session.ecRecvCounter > RATCHET_POLICY.MAX_RATCHET_DISTANCE) {
+    throw new Error('ratchetDecrypt: previous chain distance exceeds MAX_RATCHET_DISTANCE');
+  }
   while (session.ecRecvCounter < targetCounter) {
     const ecPrk = await crypto.subtle.importKey('raw', session.ecReceiveChain, { name: 'HMAC', hash: 'SHA-512' }, false, ['sign']);
     const [ecKey, nextEcChain] = await Promise.all([

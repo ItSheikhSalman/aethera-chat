@@ -1,167 +1,98 @@
-# MUVLK Developer Guide
+# Muvlk developer guide
 
-This guide is for developers who want to bring MUVLK's encrypted P2P rooms into their own product:
-embedding a room in a page, creating rooms programmatically, and linking users directly into a room.
+Add encrypted chat, voice, video and screen sharing using the room API and an embed. The website, signaling service and WhatsApp bot can be operated separately.
 
-For the exact request/response contract, see [API.md](API.md). For deployment, see
-[SELF_HOSTING.md](SELF_HOSTING.md).
+## Account access
 
-> Reminder: the REST API is an **unauthenticated demo registry** with in-memory, per-instance state
-> (see [API.md](API.md)). Design your integration accordingly, and host your own signaling + TURN
-> before exposing rooms to real users.
+1. Enter your WhatsApp number at `/developer`.
+2. Open the configured bot and send only `login` or `otp`.
+3. Enter its eight-digit code on the website using the same number. It expires after 10 minutes and works once.
+4. Choose a plan on the website, pay using the account instructions, and confirm the payment with its transaction ID. There is no screenshot upload. The bot sends payment details only to the administrator, with your name and verified number.
+5. After an administrator replies `done` to the review message, create API keys at `/console`.
 
-## Integration overview
+Customers cannot configure the bot, view other accounts, review payments or activate their own plans. The separate bot control panel is for administrators only. See [bot setup](../services/whatsapp-bot/README.md).
 
-A typical integration has three steps:
+## Provision from your backend
 
-1. **Obtain an API Key** — generate a developer API Key in the Developer Console (`/console`).
-2. **Provision a room** — call `POST /api/v1/rooms` from your backend to get a `roomId`, the room
-   URLs, a QR code, an `iframeSnippet`, and a `manageToken`.
-3. **Bring users in** — either embed the room via iframe, or link users directly to a room URL.
-4. **Clean up (optional)** — call `DELETE /api/v1/rooms?roomId=...` with the `manageToken` when done.
+Use `POST /api/v1/rooms` with a valid API key in the Authorization header. [API.md](API.md) contains the full contract. Community room creation without a key is supported with a lower shared limit. A supplied invalid key is rejected.
 
-## API Authentication
+Store the returned management token privately. Give the private `hostUrl` only to your meeting host. Send guests the `roomUrl` or six-character `roomId`. A configured room password is required for both code and invite joins. Approval is optional and off by default.
 
-All programmatic REST API and WebSocket connections require an API Key. 
+Keep the API key in a backend environment secret. Your backend sends `Authorization: Bearer muvlk_sk_...`
+over HTTPS; the browser receives only the room URLs it needs. Revoke a key in the console to immediately
+disable subsequent authenticated requests. Developer logout also revokes the old session cookie.
 
-To authenticate:
-- In REST requests: Send the key as a Bearer token (`Authorization: Bearer muvlk_sk_...`)
-- In WebSockets: Include the key in the URL query parameters (`wss://your-host/v1?apiKey=muvlk_sk_...`)
-- In embedded iframes: the key can be passed via `localStorage` or URL query if your frontend integration uses the Client SDK.
+The host must open the room to establish its peer connection. API provisioning alone does not start a call.
 
-## Embedding via iframe
+## Embed an existing room
 
-`POST /api/v1/rooms` returns both an `embedUrl` (`/chat/<roomId>?embed=true`) and a ready-to-paste
-`iframeSnippet`. The snippet already includes the media permissions a call needs:
-
-```html
-<iframe
-  src="https://your-host/chat/AB7K9M?embed=true"
-  allow="camera; microphone; display-capture; autoplay"
-  style="width:100%;height:650px;border:none;border-radius:16px;">
-</iframe>
-```
-
-The `allow` attribute is required so the embedded room can request camera, microphone, screen-share
-(`display-capture`), and audio autoplay from within the iframe. Without it, calls and screen sharing
-inside the embed will be blocked by the browser's permissions policy.
-
-Serve the embedding page over HTTPS so the browser will grant camera/microphone access.
-
-### React example
+Use the returned participant embed URL:
 
 ```jsx
-import { useEffect, useState } from 'react';
-
-export function MuvlkRoom({ apiBase }) {
-  const [room, setRoom] = useState(null);
-
-  useEffect(() => {
-    // In production, create the room from your own backend so the manageToken
-    // stays server-side rather than being exposed to the browser.
-    fetch(`${apiBase}/api/v1/rooms`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: 'Support call', expiresInMinutes: 30 }),
-    })
-      .then((r) => r.json())
-      .then(setRoom);
-  }, [apiBase]);
-
-  if (!room) return <p>Creating secure room…</p>;
-
+export function Meeting({ embedUrl }) {
   return (
     <iframe
-      title="MUVLK secure room"
-      src={room.embedUrl}
-      allow="camera; microphone; display-capture; autoplay"
-      style={{ width: '100%', height: 650, border: 'none', borderRadius: 16 }}
+      src={embedUrl}
+      title="Muvlk meeting"
+      allow="camera; microphone; display-capture; autoplay; clipboard-write"
+      style={{ width: '100%', height: 650, border: 0, borderRadius: 12 }}
     />
   );
 }
 ```
 
-## Creating rooms via the REST API
+Both the embedding website and service need HTTPS in production. The parent's Permissions-Policy must permit the Muvlk origin to use camera, microphone and display capture. Users must also grant browser permissions.
 
-Create rooms from your **backend** so the `manageToken` never reaches untrusted clients.
+For a host embed, use the actual private returned `hostUrl` and add `embed=true` to its query while keeping its fragment. A `host=true` query flag cannot grant authority.
 
-```bash
-curl -X POST https://your-host/api/v1/rooms \
-  -H "Authorization: Bearer muvlk_sk_your_key_here" \
-  -H "Content-Type: application/json" \
-  -d '{ "title": "Support call", "expiresInMinutes": 30, "maxParticipants": 4 }'
+## Browser SDK
+
+Load `sdk.js` from your Muvlk service. Its default service origin is derived from the script URL.
+
+```html
+<script src="https://YOUR_MUVLK_HOST/sdk.js"></script>
+<div id="meeting"></div>
 ```
+
+After your backend provisions a room:
 
 ```js
-// Node / server-side
-const res = await fetch('https://your-host/api/v1/rooms', {
-  method: 'POST',
-  headers: { 
-    'Content-Type': 'application/json',
-    'Authorization': 'Bearer muvlk_sk_your_key_here'
-  },
-  body: JSON.stringify({ title: 'Support call', expiresInMinutes: 30, maxParticipants: 4 }),
+const instance = Muvlk.createRoom({
+  container: '#meeting',
+  url: room.embedUrl,
+  theme: 'light',
+  user: 'Guest',
+  onReady(event) { console.log(event.event); },
 });
-const room = await res.json();
-
-// Persist what you need:
-//   room.roomUrl      -> send to the participant
-//   room.hostUrl      -> open for your agent/host
-//   room.embedUrl     -> use in an <iframe>
-//   room.qrCode       -> PNG data URL for a scannable invite
-//   room.manageToken  -> keep secret; needed to DELETE the room
+// Later:
+instance.destroy();
 ```
 
-Useful body fields (full list in [API.md](API.md)):
+`createRoom` mounts an existing room; it does not provision a new API room. There is no implicit demo room. Alternatively pass `room: room.roomId`, or use the `<muvlk-room url="RETURNED_EMBED_URL">` custom element. `generateRoomCode()` proposes a code to use as API `customCode`; it does not register it.
 
-- `title` — room title.
-- `password` — mark the room password-protected.
-- `expiresInMinutes` — room lifetime (default 120).
-- `customCode` — supply your own 6-character alphanumeric code instead of a random one.
-- `maxParticipants` — clamped to 2–50.
+Callbacks only accept events from the mounted iframe and its expected origin. They expose encrypted envelopes when archive integration is enabled. Do not put API keys into iframe query strings, browser localStorage or frontend source.
 
-To close a room programmatically:
+## Encryption and archives
 
-```js
-await fetch(`https://your-host/api/v1/rooms?roomId=${room.roomId}`, {
-  method: 'DELETE',
-  headers: { 'x-manage-token': room.manageToken },
-});
-```
+Protocol V3 selects its cryptographic suite according to room policy. V3 uses hybrid X25519 and ML-KEM key establishment; the negotiated suite determines the ML-KEM variant and identity signatures. Message protection uses a hybrid ratchet and authenticated encryption. Host moderation uses ECDSA P-256 signatures.
 
-## Linking users directly
+Calls have WebRTC transport encryption. Extra per-frame AES-256-GCM encryption defaults ON in supported
+browsers unless explicitly disabled, and requires both participants to enable it. If either side is OFF
+or unsupported, the call uses DTLS-SRTP alone. Verify safety numbers through an independent channel when
+confirming identity. Files use independent random encryption keys and nonce prefixes per recipient.
 
-You can also drop users straight into a room without an iframe by navigating them to a room URL:
+To archive encrypted messages, send a base64 32-byte X25519 public key as `persistence.publicKey` and an HTTPS URL as `persistence.webhookUrl` during API creation. The returned embed URL carries these options. Keep archive private keys in your own trusted backend.
 
-- `roomUrl` — `https://your-host/chat/<roomId>` — join as a participant.
-- `hostUrl` — `https://your-host/chat/<roomId>?host=true` — enter as the host.
-- `embedUrl` — `https://your-host/chat/<roomId>?embed=true` — the embed-optimized view.
+## Operation
 
-### Secure invite links
+- Configure the signaling server and coturn for users on different networks.
+- Serve Next.js as a single long-running process. OTP codes and rate limits remain in memory.
+- Persist `MUVLK_DATA_DIR` for encrypted room/account/billing/key records.
+- Persist the encrypted session-revocation ledger in the same directory; logout revocations survive restart.
+- Require HTTPS/WSS outside loopback. Set `TRUST_PROXY=1` only behind a trusted proxy that sanitizes forwarded headers and prevents direct app access.
+- Directory rooms survive restart until expiry; outstanding OTP codes expire on restart.
+- Keep a random persistent `SESSION_SECRET` of at least 32 characters. An optional independent `MUVLK_STORAGE_SECRET` encrypts account/room files. Retain these secrets separately from exported data backups.
+- Keep bot auth sessions/settings private and durable. The bot folder has its own dependencies, tests and Dockerfile.
+- Use shared storage before scaling to multiple Next.js instances.
 
-For end-to-end security, participants generally need the room's **secret**, not just the code. MUVLK's
-in-app invite link carries the secret in the URL fragment:
-
-```
-https://your-host/j/<ROOMCODE>#<secret>
-```
-
-The fragment (everything after `#`) is never sent to the server; the `/j/<roomId>` bootstrap page reads
-it in the browser, stores it locally, and forwards the user into `/chat/<roomId>`. A room secret may
-carry an expiry suffix (`<secret>_exp<epoch-ms>`); expired links are rejected.
-
-The REST API mints room codes and links but does **not** generate this in-browser room secret — that is
-created client-side when a host starts a room (see [ARCHITECTURE.md](ARCHITECTURE.md)). If you link a
-user to a bare `roomUrl`/code with no secret and no password, MUVLK fails closed and asks for a secure
-invite link. In practice, use the host flow to generate and share the `/j/<room>#<secret>` link, or set
-a room `password` that guests enter when joining by code.
-
-## Things to keep in mind
-
-- **HTTPS + permissions.** Camera, microphone, and screen capture require a secure context and the
-  iframe `allow` attribute shown above.
-- **Same infrastructure.** The embedded/linked room connects to whatever signaling server and TURN the
-  frontend was built to use (see [SELF_HOSTING.md](SELF_HOSTING.md)). Point the frontend at your own
-  signaling/TURN before going live.
-- **No server-side content.** Messages, files, and media never pass through the API or signaling
-  server in plaintext; integrations cannot read conversation content by design.
+See [SELF_HOSTING.md](SELF_HOSTING.md) for transport deployment.

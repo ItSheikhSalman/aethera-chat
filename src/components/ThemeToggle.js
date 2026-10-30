@@ -8,16 +8,16 @@ import { useEffect, useState } from 'react';
 // applied pre-paint by the no-flash script in app/layout.js; this component only
 // reads what that script already set and lets the user change it.
 //
-// First visit (no stored choice) follows the OS preference; once the user picks,
-// the choice is remembered. The button is self-contained and inherits the host
+// First visit uses light; once the user picks, the choice is remembered.
+// The button is self-contained and inherits the host
 // nav's sizing via the optional `className`.
 
 const STORAGE_KEY = 'muvlk-theme';
-const META_LIGHT = '#f4f5f9';
-const META_DARK = '#07070d';
+const META_LIGHT = '#ffffff';
+const META_DARK = '#171b24';
 
 function currentTheme() {
-  if (typeof document === 'undefined') return 'dark';
+  if (typeof document === 'undefined') return 'light';
   return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
 }
 
@@ -32,28 +32,13 @@ function applyTheme(theme) {
 }
 
 export default function ThemeToggle({ className = '', title }) {
-  const [theme, setTheme] = useState('dark');
+  const [theme, setTheme] = useState('light');
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setTheme(currentTheme());
     setMounted(true);
 
-    // If the user has NOT pinned a choice, follow live OS-preference changes.
-    let mql;
-    const onChange = (e) => {
-      try {
-        if (localStorage.getItem(STORAGE_KEY)) return; // user pinned — ignore OS
-      } catch (_) { /* ignore */ }
-      const next = e.matches ? 'light' : 'dark';
-      applyTheme(next);
-      setTheme(next);
-    };
-    try {
-      mql = window.matchMedia('(prefers-color-scheme: light)');
-      mql.addEventListener('change', onChange);
-    } catch (_) { /* ignore */ }
-    return () => { try { mql && mql.removeEventListener('change', onChange); } catch (_) { /* ignore */ } };
   }, []);
 
   const toggle = () => {

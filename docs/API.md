@@ -1,221 +1,108 @@
-# MUVLK REST API — `/api/v1/rooms`
+# Muvlk room API
 
-This is the full reference for the room-registry REST API implemented in
-`src/app/api/v1/rooms/route.js`. It lets you create, inspect, and delete room entries, and returns the
-links and QR codes needed to bring participants into a room.
+Provision rooms on your backend using `/api/v1/rooms`. Keep API keys, host links and management tokens private. Participants need only a room code or the returned participant link; configured passwords and host approval still apply.
 
-## What this API is (and isn't)
+## Authentication and limits
 
-Be honest with yourself about what this endpoint does:
+An active paid account can create API keys in `/console` after WhatsApp verification and payment approval. Send the key in `Authorization: Bearer YOUR_API_KEY` or `x-api-key`. Invalid, revoked or expired supplied keys return 401.
 
-- It is an **unauthenticated demo room registry**. There is no user database, no key store, and no way
-  to verify a caller. Any `Authorization`/`x-api-key` header you send is accepted but ignored, and the
-  response always reports `authenticated: false`.
-- The registry is **in-memory and per-instance**. Room entries live in `globalThis` maps on the server
-  process that handled the request. They are not shared across instances, do not survive a restart, and
-  are pruned as they expire. Behind multiple instances or a serverless platform that spins processes up
-  and down, a room created on one instance may not be visible on another.
-- Rooms and peers are **peer-to-peer**. The actual chat/call security and connectivity happen directly
-  between browsers (see [ARCHITECTURE.md](ARCHITECTURE.md)). This API does not carry any message, media,
-  key, or password content — it only mints room codes, links, and QR images, and tracks lightweight
-  presence for the `GET` status view.
+Community requests without a key are also supported. Creation is limited to 20 requests per minute across community callers, or 60 per minute per authenticated key. Both paid plans currently use the same creation limit.
 
-Because of this, treat the API as a convenience for provisioning rooms and generating links, not as a
-security boundary.
+Responses use `Cache-Control: no-store`. CORS permits GET, POST, DELETE and OPTIONS, with Content-Type, Authorization, x-api-key and x-manage-token headers. OPTIONS returns 204.
 
-> **Important (Phase 2 Update):** Both the REST API endpoints and the WebSocket signaling server now require a Developer API Key for authentication. Generate a key from the Developer Console and pass it via the `Authorization: Bearer <KEY>` header (REST) or `?apiKey=<KEY>` query parameter (WebSocket).
+## POST /api/v1/rooms
 
-## CORS
+Send a JSON object. All fields are optional.
 
-All responses include permissive CORS headers so the API can be called from any origin:
+| Field | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| title | string | Private room | Display name, at most 100 characters |
+| password | string | Empty | Required for every new participant when set; at most 128 characters |
+| requiresApproval | boolean | false | Host reviews each join request when true |
+| customCode | string | Generated | Six letters/numbers; an existing code is rejected |
+| expiresInMinutes | number | 240 | Clamped to 5-1440 minutes |
+| persistence.publicKey | string | Omitted | Base64 32-byte X25519 archive public key |
+| persistence.webhookUrl | string | Omitted | HTTPS archive destination, used with publicKey |
 
-```
-Access-Control-Allow-Origin: *
-Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS
-Access-Control-Allow-Headers: Content-Type, Authorization, x-api-key
-```
-
-### `OPTIONS /api/v1/rooms`
-
-Preflight handler. Returns `204 No Content` with the CORS headers above.
-
----
-
-## `POST /api/v1/rooms` — create a room
-
-Creates a room entry and returns its links, QR code, and a management token.
-
-### Request body (JSON, all fields optional)
-
-| Field | Type | Default | Notes |
-|-------|------|---------|-------|
-| `title` | string | `"Encrypted P2P Meeting"` | Human-readable room title. |
-| `password` | string | `""` | If set, the room is marked as password-protected (`hasPassword: true`). |
-| `expiresInMinutes` | number | `120` | Room lifetime in minutes. Non-numeric values fall back to 120. |
-| `customCode` | string | — | If provided, used as the room code. Must be **exactly 6 alphanumeric characters** (`^[A-Z0-9]{6}$`, upper-cased). Otherwise a random 6-char code is generated. |
-| `maxParticipants` | number | `12` | Clamped to the range **2–50**. |
-
-If `customCode` is provided but does not match `^[A-Z0-9]{6}$` (after trimming and upper-casing), the
-API responds `400`:
-
-```json
-{ "error": "customCode must be exactly 6 alphanumeric characters" }
-```
-
-### Response — `201 Created`
-
-```json
-{
-  "success": true,
-  "roomId": "AB7K9M",
-  "hostUrl": "https://your-host/chat/AB7K9M?host=true",
-  "roomUrl": "https://your-host/chat/AB7K9M",
-  "embedUrl": "https://your-host/chat/AB7K9M?embed=true",
-  "qrCode": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg...",
-  "title": "Encrypted P2P Meeting",
-  "authenticated": false,
-  "tier": "Community (unauthenticated · self-hosted demo)",
-  "manageToken": "3f9a...<48 hex chars>",
-  "hasPassword": false,
-  "createdAt": "2026-09-22T10:00:00.000Z",
-  "expiresAt": "2026-09-22T12:00:00.000Z",
-  "expiresInMinutes": 120,
-  "iframeSnippet": "<iframe src=\"https://your-host/chat/AB7K9M?embed=true\" allow=\"camera; microphone; display-capture; autoplay\" style=\"width:100%;height:650px;border:none;border-radius:16px;\"></iframe>"
-}
-```
-
-Field reference:
-
-| Field | Description |
-|-------|-------------|
-| `roomId` | The 6-character room code (upper-case). |
-| `hostUrl` | Room URL with `?host=true` — open this to enter as the host. |
-| `roomUrl` | Plain room URL for participants. |
-| `embedUrl` | Room URL with `?embed=true` — intended for iframe embedding. |
-| `qrCode` | A PNG **data URL** (320px, high error correction) encoding `roomUrl`. May be an empty string if QR generation failed. |
-| `authenticated` | Always `false` — this endpoint cannot authenticate callers. |
-| `tier` | Always `"Community (unauthenticated · self-hosted demo)"`. |
-| `manageToken` | Secret hex token (24 random bytes) **required to delete this room**. Keep it private; store it if you intend to close the room via the API later. |
-| `hasPassword` | Whether a `password` was supplied at creation. |
-| `iframeSnippet` | A ready-to-paste `<iframe>` referencing `embedUrl` with `allow="camera; microphone; display-capture; autoplay"`. |
-
-The origin used to build the URLs is derived from the request's `Host` and `X-Forwarded-Proto`
-headers, falling back to `https://muvlk.vercel.app`.
-
-### Example — curl
-
-```bash
-curl -X POST https://your-host/api/v1/rooms \
-  -H "Content-Type: application/json" \
-  -d '{
-        "title": "Design sync",
-        "password": "hunter2",
-        "expiresInMinutes": 60,
-        "maxParticipants": 8
-      }'
-```
-
-### Example — JavaScript
+`maxParticipants` is not enforced by this endpoint. Actual meeting capacity depends on browsers, available bandwidth and the full-mesh peer topology.
 
 ```js
-const res = await fetch('https://your-host/api/v1/rooms', {
+// Run on your backend; the API key does not belong in frontend bundles.
+const response = await fetch(serviceOrigin + '/api/v1/rooms', {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ title: 'Design sync', expiresInMinutes: 60 }),
+  headers: {
+    'Content-Type': 'application/json',
+    Authorization: 'Bearer ' + process.env.MUVLK_API_KEY,
+  },
+  body: JSON.stringify({
+    title: 'Design review',
+    password: 'a-private-room-password',
+    requiresApproval: true,
+    expiresInMinutes: 60,
+  }),
 });
-const room = await res.json();
-console.log(room.roomUrl);       // share with participants
-console.log(room.manageToken);   // keep secret — needed to DELETE
+if (!response.ok) throw new Error('Room creation failed: ' + response.status);
+const room = await response.json();
+// Give room.hostUrl only to the host. Share room.roomUrl with guests.
 ```
 
----
+The 201 response includes:
 
-## `GET /api/v1/rooms?roomId=<CODE>` — inspect a room
+| Field | Meaning |
+| --- | --- |
+| success | true |
+| roomId | Six-character room code |
+| hostUrl | Private host URL with a capability in its fragment |
+| roomUrl | Participant invite at /j/CODE |
+| embedUrl | Participant embed at /chat/CODE?embed=true |
+| iframeSnippet | Ready-to-use participant iframe |
+| qrCode | PNG data URL for the participant link |
+| manageToken | Private room-management credential |
+| hasPassword, requiresApproval | Current access policy |
+| authenticated, tier | Whether an API key was verified and its plan |
+| createdAt, expiresAt, expiresInMinutes | Provisioning timestamp and expiry |
 
-Returns status and active presence for a room. The `roomId` query parameter is required (it is trimmed
-and upper-cased). **The password is never returned.**
+`?host=true` does not grant host access. Open the actual returned `hostUrl`; the browser consumes its private fragment and removes it from the address bar.
 
-### Response — `200 OK`
+Invalid input and duplicate codes return 400. Invalid supplied API keys return 401; creation rate limits return 429.
 
-```json
-{
-  "exists": true,
-  "roomId": "AB7K9M",
-  "active": true,
-  "isExpired": false,
-  "participantCount": 2,
-  "peers": [
-    {
-      "peerId": "sv_AB7K9M_host_init",
-      "username": "Host",
-      "isHost": true,
-      "lastSeen": "2026-09-22T10:04:59.000Z"
-    }
-  ],
-  "metadata": {
-    "title": "Encrypted P2P Meeting",
-    "hasPassword": false,
-    "createdAt": "2026-09-22T10:00:00.000Z",
-    "expiresAt": "2026-09-22T12:00:00.000Z",
-    "maxParticipants": 12
-  }
-}
-```
+## GET /api/v1/rooms?roomId=CODE
 
-| Field | Description |
-|-------|-------------|
-| `exists` | Whether the room is known to this instance. |
-| `active` | `true` when there is at least one active peer and the room has not expired. |
-| `isExpired` | `true` if the stored `expiresAt` is in the past. |
-| `participantCount` | Number of peers seen within the last 15 seconds. |
-| `peers` | Active peers (`peerId`, `username`, `isHost`, `lastSeen`). Peers not seen within 15 seconds are pruned. |
-| `metadata` | `title`, `hasPassword`, `createdAt`, `expiresAt`, `maxParticipants`. Never includes the password. |
+Returns `{ exists: true, roomId, metadata }`. Public metadata contains roomId, title, hasPassword, requiresApproval, locked and expiresAt. It contains no password hash, room authentication secret or management credential. This endpoint does not report live participant counts.
 
-### Error responses
+An unknown or expired code returns 404.
 
-- `400` — `{ "error": "roomId query parameter is required" }`
-- `404` — `{ "exists": false, "error": "Room not found or expired" }`
+## DELETE /api/v1/rooms?roomId=CODE
 
----
+Send `x-manage-token: TOKEN` using the token from room creation. Valid requests return 200 and close directory access to new participants. Incorrect credentials return 403. Existing peer connections continue until the host ends the room or participants leave.
 
-## `DELETE /api/v1/rooms?roomId=<CODE>` — close a room
+## Website room access
 
-Deletes a room entry. This requires the **management token** returned when the room was created, so an
-attacker cannot close a room just by guessing its 6-character code.
+`/api/rooms` backs the browser's room-code join flow. The host's management token authorizes lock/unlock, password changes and approval-policy changes. Setting a password checks subsequent joins; it does not expel admitted participants. Passwords are salted and hashed with scrypt. The server provisions room authentication material after validating access.
 
-Provide the token in **either**:
+## Accounts and payments
 
-- the `x-manage-token` request header, or
-- a `manageToken` query parameter.
+Customers enter their WhatsApp number at `/developer`, send `login` to the bot and submit the eight-digit OTP with the same number. Codes last 10 minutes, are single use and are throttled.
 
-The token is compared to the stored one in constant-ish time over the strings.
+Only the single words login and otp request a code. Website verification sends a login-success notification automatically. Ordinary WhatsApp messages are ignored.
 
-### Responses
+POST /api/v1/billing/checkout creates an account-owned order and returns paymentUrl (/checkout/ORDER_ID). POST /api/v1/billing/submit accepts same-origin authenticated JSON with orderId and transactionId (required). Uploads are rejected. Confirmation queues payment details only for the configured administrator, including the customer name and verified number; it does not activate a subscription.
 
-- `200 OK` — `{ "success": true, "message": "Room <CODE> has been deleted." }`
-- `403 Forbidden` — `{ "error": "Invalid or missing management token" }` (room exists but token wrong/absent)
-- `404 Not Found` — `{ "error": "Room not found" }` (no such room)
-- `400` — `{ "error": "roomId query parameter is required" }`
+An administrator replies done to the delivered review message. The authenticated bot bridge passes replyTo with that exact WhatsApp message ID. The server checks the administrator and recorded recipient/message/order before approval. Repeated approvals are idempotent. Screenshot storage and the receipt-download endpoint have been removed.
 
-### Example — curl
+GET/POST /api/wa/outbox are private bot-bridge endpoints authenticated with the shared secret. The bot sends text notifications and acknowledges message IDs. The customer receives an activation-success message after approval, never the payment review details. Orders, approvals and pending notifications share durable billing storage. Whop checkout/login endpoints remain disabled.
 
-```bash
-curl -X DELETE "https://your-host/api/v1/rooms?roomId=AB7K9M" \
-  -H "x-manage-token: 3f9a...<the token from creation>"
-```
+See [the bot setup guide](../services/whatsapp-bot/README.md) for customer and admin commands.
 
-### Example — JavaScript
+## Storage and deployment
 
-```js
-await fetch(`https://your-host/api/v1/rooms?roomId=${roomId}`, {
-  method: 'DELETE',
-  headers: { 'x-manage-token': manageToken },
-});
-```
+Keep developer API keys in your backend's secret configuration and send them only in the Authorization
+header over HTTPS. Remote HTTP private routes and WS signaling are rejected. Browser credential
+mutations require same-origin checks and bounded JSON bodies. Developer cookies are encrypted,
+HttpOnly, SameSite Strict and Secure in production; logout persists hashed revocations, including
+across restarts. Do not send API keys in SDK embeds or signaling query strings. Private host URLs and
+management tokens grant authority and must only be shared with the intended host/backend.
 
----
+Rate limits and OTP codes are in process memory and reset on restart. Room directory entries, subscriptions, billing audit records and hashed API keys use authenticated AES-256-GCM encrypted files under `MUVLK_DATA_DIR` (default `data/`). Rooms survive restart until expiry or closure. Keep the persistent server secret: changing or losing it makes records unreadable. Use a single persistent Next.js process and durable disk. Multiple instances need shared stores before deployment. Chat and call traffic uses browser-to-browser WebRTC; cross-network connectivity needs configured signaling and TURN.
 
-## Error format
-
-Unexpected server errors return `500` with `{ "error": "<message>" }`. All responses (including errors)
-carry the CORS headers described above.
+See [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) and [SELF_HOSTING.md](SELF_HOSTING.md).

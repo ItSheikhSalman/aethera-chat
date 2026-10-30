@@ -2,8 +2,7 @@ import React from 'react';
 
 export const MuvlkLogo = ({ size = 24, className = "" }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
-    <path d="M4 18V6L10 13L12 11L14 13L20 6V18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-    <circle cx="12" cy="11" r="2" fill="currentColor" />
+    <path d="M3 18V6a2 2 0 0 1 2-2h2l5 6 5-6h2a2 2 0 0 1 2 2v12h-4V10l-5 6-5-6v8H3Z" fill="currentColor" />
   </svg>
 );
 

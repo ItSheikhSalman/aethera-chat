@@ -1,66 +1,20 @@
 import { NextResponse } from 'next/server';
 import { verifyWhatsAppOTP } from '@/lib/server/whatsappAuth';
 import { signSession, SESSION_COOKIE, cookieOptions } from '@/lib/server/session';
-import { getSubscription, markPaidByEmail } from '@/lib/server/billing';
-
+import { sameOrigin } from '@/lib/server/developerSession';
+import { queueWhatsAppNotification } from '@/lib/server/whatsappOutbox';
+import { privateJSON } from '@/lib/server/privateRequest';
 export const dynamic = 'force-dynamic';
-
 export async function POST(request) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin.' }, { status: 403 });
   try {
-    let body = {};
-    try {
-      body = await request.json();
-    } catch {
-      body = {};
-    }
-
-    const { phone, code, email } = body;
-    if (!code) {
-      return NextResponse.json(
-        { error: 'Please enter the 6-digit WhatsApp verification code.' },
-        { status: 400 }
-      );
-    }
-
-    const verification = verifyWhatsAppOTP({ phone, code, email });
-    const userEmail = verification.email;
-    const userPhone = verification.phone;
-
-    // Check if account has an existing subscription; if not, activate Developer Plan automatically
-    let sub = getSubscription(userEmail);
-    if (!sub) {
-      // Auto-activate Developer tier for WhatsApp authenticated developers (free/direct access)
-      await markPaidByEmail(userEmail, 'developer');
-      sub = getSubscription(userEmail);
-    }
-
-    const plan = sub?.planId || 'developer';
-
-    const token = signSession({
-      email: userEmail,
-      phone: userPhone,
-      plan,
-      authMethod: 'whatsapp',
-    });
-
-    const response = NextResponse.json({
-      success: true,
-      message: 'WhatsApp authentication successful.',
-      user: {
-        email: userEmail,
-        phone: userPhone,
-        plan,
-        authMethod: 'whatsapp',
-      },
-    });
-
+    const body = await privateJSON(request, 2048);
+    // Account identity comes only from the bot-verified sender.
+    const identity = verifyWhatsAppOTP({ code: body.code, phone: body.phone, rateKey: process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local' : 'local' });
+    const token = signSession({ email: identity.email, phone: identity.phone, name: identity.name, authMethod: 'whatsapp' });
+    const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
     response.cookies.set(SESSION_COOKIE, token, cookieOptions());
-
+    await queueWhatsAppNotification({ type: 'login_success', to: identity.phone, text: 'Login successful.\nYou are now signed in to your MUVLK workspace.' }).catch(() => console.error('[WhatsApp] Login-success notification could not be queued.'));
     return response;
-  } catch (err) {
-    return NextResponse.json(
-      { error: err.message || 'Invalid or expired verification code.' },
-      { status: 400 }
-    );
-  }
+  } catch (error) { return NextResponse.json({ error: error.message }, { status: /Too many/.test(error.message) ? 429 : 400 }); }
 }

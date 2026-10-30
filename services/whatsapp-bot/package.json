@@ -1,0 +1,15 @@
+﻿{
+    "name":  "muvlk-whatsapp-bot",
+    "version":  "1.0.0",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "start":  "node server.mjs",
+                    "test":  "node test.mjs"
+                },
+    "dependencies":  {
+                         "qrcode":  "1.5.4",
+                         "pino":  "^10.4.0",
+                         "@whiskeysockets/baileys":  "^7.0.0-rc14"
+                     }
+}

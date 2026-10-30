@@ -16,11 +16,15 @@ algorithms does not make the JavaScript implementation a FIPS-validated cryptogr
   encryption, forward secrecy, and post-compromise security across a conversation. Sender, session,
   key epoch, and counter are bound into the AEAD, and a replay guard rejects duplicates.
 - **Files** are encrypted with AES-256-GCM, chunked, with each chunk bound by a canonical AAD to its
-  file, session, sender, recipient, and position — so chunks can't be reordered, swapped, or replayed.
+  file, session, sender, recipient, and position. Each recipient gets an independent random file key
+  and nonce prefix, even for the same file, avoiding cross-recipient GCM key/nonce reuse.
 - **Media** is protected by WebRTC's DTLS-SRTP and, where the browser supports Insertable Streams,
   an additional per-frame AES-256-GCM end-to-end layer with per-direction keying and a replay window.
+  The extra layer defaults ON for supported browsers unless a saved preference explicitly disables it.
+  It attaches only when both participants enable it. One-sided enablement uses DTLS-SRTP alone.
+  Replacement RTP senders share a counter allocator within their call worker to avoid nonce reuse.
 
-Key establishment is a **hybrid post-quantum handshake**: X25519 (classical) combined with ML-KEM-768
+Key establishment is a **hybrid post-quantum handshake**: X25519 (classical) combined with ML-KEM-768/1024
 (post-quantum, FIPS 203). Breaking either primitive alone does not compromise the session, so recorded
 traffic is not trivially decryptable by a future quantum adversary that only defeats the classical part.
 
@@ -49,7 +53,13 @@ surfacing raw IP addresses.
 The signaling server only brokers rendezvous and SDP/ICE. It rejects application message types, routes
 encrypted binary envelopes to a single recipient by reading an authenticated cleartext header without
 decrypting the payload, and enforces origin allow-listing, size limits, and rate limits. It does not
-see plaintext, keys, or media.
+see SDP/ICE plaintext, secret encryption keys, or media. The public rendezvous routing ID and private
+signaling root have separate domain-separated derivations. Each sender/session derives a separate
+payload key from that root. Knowing the routing ID alone cannot decrypt SDP/ICE. Clients reject
+plaintext OFFER/ANSWER/ICE injection and refuse a plaintext fallback when encryption keys are absent.
+Remote signaling requires WSS; unencrypted WS is allowed only on loopback for local development.
+The relay can still see routing/presence metadata and disrupt connections. The website's room directory
+is a separate trusted component and holds room capabilities, as described in the threat model.
 
 ### Host authority with anti-replay
 
@@ -64,6 +74,36 @@ A Short Authentication String derived from the call key lets participants confir
 hold the same key, detecting a machine-in-the-middle on the call.
 
 ### Browser hardening
+
+The developer session cookie uses AES-256-GCM with a domain-separated key and fresh
+nonce. Identity is not readable from the cookie. Older signed-only cookies require
+signing in again. Cookies are HttpOnly, SameSite Strict and Secure in production. Logout persists
+only the credential's SHA-256 hash and expiry in an encrypted revocation ledger, so a captured cookie
+cannot authenticate after logout or a server restart. Browser mutations require same-origin checks;
+bounded JSON parsing rejects oversized requests. Developer, checkout and API responses use no-store/no-referrer
+policies. Remote bot bridges require HTTPS; local loopback HTTP is allowed. Bridge
+fetches reject redirects so credentials and OTP responses cannot follow a redirect.
+
+The live chat path requires a fresh-key hybrid ratchet. Ratchet initialization
+failure cannot select a static-key message fallback. Chat, edits, reactions, typing
+and receipts use authenticated ratchet protection with randomized 512-byte padding
+buckets. Padding hides exact content length, not every traffic pattern. A forged
+delayed packet does not consume its legitimate skipped-message key. Conversation
+logs are disabled and real developer keys never enter signaling URLs.
+
+Unauthenticated ratchet packets do not advance receive state. Message parsers bound identifiers,
+ciphertext and counters and reject malformed or noncanonical base64 before decryption. Developer keys
+are hashed at rest and validated against current subscriptions and revocations. Invalid credentials
+do not trigger account-store rewrites. Private production HTTP routes and remote SDK embeds require
+HTTPS. Behind TLS termination, set `TRUST_PROXY=1` only when the proxy sanitizes forwarded headers and
+the application cannot be reached directly.
+
+Account and room-directory files and the bot's WhatsApp authentication files use
+authenticated AES-256-GCM encryption at rest. Legacy plaintext records migrate
+without retaining plaintext backups. Persistent secrets are required after restart;
+changing them requires a migration. This does not protect against an attacker who
+also steals the secrets or controls the running server. Bot settings/passwords remain
+private deployment credentials.
 
 In production the app serves a strict, per-request **nonce-based CSP** (`strict-dynamic`, no
 `unsafe-inline`, no `unsafe-eval`) plus `X-Content-Type-Options`, `Referrer-Policy`,
@@ -94,9 +134,8 @@ In production the app serves a strict, per-request **nonce-based CSP** (`strict-
 - **Metadata exposure.** Like any WebRTC system, IP addresses, connection timing, and traffic volume are
   visible to the signaling server, TURN relay, ISPs, and network observers. MUVLK does not claim to hide
   all metadata. In Direct mode, each peer's network address can be visible to the other participant.
-- **The unauthenticated demo REST API.** `/api/v1/rooms` has no caller authentication (`authenticated`
-  is always `false`), stores state in memory per-instance, and merely mints codes/links/QRs. It is not a
-  security boundary — do not rely on it to gate access. See [API.md](API.md).
+- **Public room creation.** Community room creation is intentionally available without an API key. A supplied developer key must be active and valid. Room management requires its private token, password-protected joins check the password, and host approval remains a separate signed gate. See [API.md](API.md).
+- **A compromised website host.** Directory joins receive the room capability from the trusted website after its access checks. The server holds that capability and receives room passwords over HTTPS. Client cryptography cannot defend against malicious JavaScript delivered by the website or hide directory metadata from its operator.
 - **Malicious admitted participants.** Anyone the host admits can, of course, read and record what is
   shared with them; host approval limits *who* joins, not what an admitted peer does with the content.
 - **Traffic analysis and endpoint identification** by a global passive adversary.
@@ -107,7 +146,29 @@ In production the app serves a strict, per-request **nonce-based CSP** (`strict-
   provide high entropy; the CSPRNG invite secret is the strong source. Share the full invite link.
 - **Loss of end-to-end frame media encryption on unsupported browsers.** If Insertable Streams are
   unavailable, media falls back to WebRTC transport encryption (DTLS-SRTP) without the extra per-frame
-  E2EE layer.
+  E2EE layer. The same applies when either participant explicitly disables extra frame encryption.
+
+## Reproducible internal checks
+
+Run from the project directory:
+
+```sh
+node scripts/test-security-hardening.mjs
+node scripts/test-key-change-proof.mjs --mitm
+node scripts/test-call-encryption-proof.mjs
+npm run test:security
+```
+
+The key-change and MITM tests use production cryptography with simulated transport. The call proof
+uses production frame transforms with simulated RTP/Worker endpoints. Neither is a live internet
+penetration test. Reports are written under `artifacts/` without production credentials.
+
+After building with `NEXT_DIST_DIR=.next-build-check`, `node scripts/test-developer-browser.mjs` checks
+the production website using isolated account storage, headless Chrome and mocked WhatsApp delivery.
+It covers OTP login, admin payment review, key issuance/use/revocation, request bounds and captured-cookie
+rejection after logout. `node scripts/test-room-privacy-browser.mjs` checks room access and encrypted
+chat using isolated local services and real browser WebRTC. External audit and deployment checks remain
+necessary before public use; these checks do not establish that compromise is impossible.
 
 ## Reporting
 

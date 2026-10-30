@@ -1,205 +1,58 @@
 'use client';
-
-import { useParams } from 'next/navigation';
-import { useEffect, useState, Suspense } from 'react';
-import { useRouter } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import ChatRoom from '@/components/ChatRoom';
+import AppNav from '@/components/AppNav';
+import ProductIcon from '@/components/ProductIcon';
+import './join.css';
 
 export default function ChatRoomPage() {
-  return (
-    <Suspense fallback={
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: '12px' }}>
-        <div className="spinner" />
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>Loading secure room...</p>
-      </div>
-    }>
-      <ChatRoomContent />
-    </Suspense>
-  );
-}
-
-function ChatRoomContent() {
-  const params = useParams();
-  const router = useRouter();
-  const roomId = params?.roomId;
-
-  const [username, setUsername] = useState('');
-  const [isHost, setIsHost] = useState(false);
-  const [roomPassword, setRoomPassword] = useState('');
-  const [inviteSecret, setInviteSecret] = useState('');
-  const [inviteToken, setInviteToken] = useState('');
-  const [secretResolved, setSecretResolved] = useState(false);
-  const [failedClosed, setFailedClosed] = useState(false);
-  const [hostAuthorityPrivKeyJwk, setHostAuthorityPrivKeyJwk] = useState(null);
-  const [hostAuthorityPubHex, setHostAuthorityPubHex] = useState(null);
-  const [guestNameInput, setGuestNameInput] = useState('');
-  const [connectionMode, setConnectionMode] = useState('direct');
-
-  useEffect(() => {
-    if (!roomId) {
-      router.push('/');
-      return;
+  const { roomId } = useParams(), router = useRouter();
+  const [room,setRoom]=useState(null),[entry,setEntry]=useState(null),[name,setName]=useState(''),[password,setPassword]=useState(''),[routing,setRouting]=useState('direct');
+  const [error,setError]=useState(''),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
+  useEffect(()=>{
+    let alive=true;
+    async function prepare(){
+      if(!/^[A-Z0-9]{6}$/.test(roomId||''))throw new Error('This room code is invalid.');
+      const prefix='muvlk:room:'+roomId+':';
+      let setup=null;
+      const hash=new URLSearchParams(location.hash.slice(1));
+      if(hash.has('host')){
+        try { setup=JSON.parse(atob(hash.get('host').replace(/-/g,'+').replace(/_/g,'/'))); } catch { throw new Error('This host link is invalid.'); }
+        history.replaceState(null,'',location.pathname+location.search);
+      }else{
+        try{const value=sessionStorage.getItem(prefix+'setup');if(value)setup=JSON.parse(value);}catch{}
+      }
+      if(setup){
+        if(setup.roomId!==roomId||!/^[a-f0-9]{64}$/.test(setup.secret||'')||!setup.hostPriv||!setup.hostPub)throw new Error('This host link is invalid.');
+        if(!alive)return;
+        setEntry({...setup,username:setup.username||'Host',isHost:true});
+        setLoading(false);return;
+      }
+      const remembered=sessionStorage.getItem(prefix+'username')||'';
+      const mode=sessionStorage.getItem(prefix+'connectionMode')||'direct';
+      if(alive){setName(remembered);setRouting(mode);}
+      const response=await fetch('/api/rooms?roomId='+encodeURIComponent(roomId),{cache:'no-store'});
+      const details=await response.json();if(!response.ok)throw new Error(details.error);
+      if(!alive)return;setRoom(details);setLoading(false);
+      if(remembered&&!details.hasPassword&&!details.locked){
+        const result=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'join',roomId})});
+        const credentials=await result.json();if(!result.ok)throw new Error(credentials.error);
+        if(alive)setEntry({...credentials,username:remembered,isHost:false,connectionMode:mode});
+      }
     }
-
-    if (typeof window !== 'undefined') {
-      const storedRole = sessionStorage.getItem(`muvlk:room:${roomId}:role`);
-      const storedUsername = sessionStorage.getItem(`muvlk:room:${roomId}:username`);
-      const storedAuth = sessionStorage.getItem(`muvlk:room:${roomId}:auth`);
-
-      if (!storedAuth) {
-        // FAIL CLOSED: No room auth secret found for this session
-        setFailedClosed(true);
-        setSecretResolved(true);
-        return;
-      }
-
-      // Extract host authority public key from invite secret if present
-      // Format: <secret>_<hostPubKeyHex>  where <secret> is either a CSPRNG
-      // invite capability (no-password room) or a `PW:<base64>` marker (password
-      // room). The host authority pubkey, when present, is 130 hex chars.
-      let authSecret = storedAuth;
-      const parts = storedAuth.split('_');
-      const lastPart = parts[parts.length - 1];
-      if (lastPart && lastPart.length === 130 && /^[0-9a-f]+$/i.test(lastPart)) {
-        setHostAuthorityPubHex(lastPart);
-        // Remove the pubkey from the auth secret for room auth derivation
-        authSecret = parts.slice(0, -1).join('_');
-      }
-
-      // Split the surviving capability into its two admission models. Password
-      // rooms carry `PW:<base64>` → derive rendezvous from the password so an
-      // invite-link holder and a code+password joiner converge. Everything else
-      // is a CSPRNG invite capability.
-      let resolvedInviteSecret = '';
-      let resolvedPassword = '';
-      if (authSecret.startsWith('PW:')) {
-        try {
-          resolvedPassword = decodeURIComponent(atob(authSecret.slice(3)));
-        } catch (e) {
-          resolvedPassword = '';
-        }
-      } else {
-        resolvedInviteSecret = authSecret;
-      }
-
-      // Load host private authority key if we are the host
-      if (storedRole === 'host') {
-        const privKeyStr = sessionStorage.getItem(`muvlk:room:${roomId}:hostPriv`);
-        if (privKeyStr) {
-          try {
-            setHostAuthorityPrivKeyJwk(JSON.parse(privKeyStr));
-          } catch (e) {
-            console.warn('Failed to parse host authority private key');
-          }
-        }
-      }
-
-      setIsHost(storedRole === 'host');
-      setUsername(storedUsername || '');
-      setRoomPassword(resolvedPassword);
-      setInviteSecret(resolvedInviteSecret);
-      setInviteToken(authSecret);
-      setConnectionMode(sessionStorage.getItem(`muvlk:room:${roomId}:connectionMode`) || 'direct');
-      setSecretResolved(true);
-    }
-  }, [roomId, router]);
-
-  if (failedClosed) {
-    return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex', flexDirection: 'column' }}>
-        <div style={{ color: 'var(--accent-red)', marginBottom: '16px' }}>
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-        </div>
-        <h2 style={{ color: 'var(--text-primary)', marginBottom: '8px' }}>Secure Invite Required</h2>
-        <p style={{ color: 'var(--text-secondary)', textAlign: 'center', maxWidth: '400px' }}>
-          You cannot join this room directly via the room code alone. Please ask the host for a Secure Invite link to obtain the cryptographic capability.
-        </p>
-        <button className="btn btn-primary" style={{ marginTop: 24 }} onClick={() => router.push('/')}>
-          Return to Home
-        </button>
-      </div>
-    );
+    prepare().catch(e=>{if(alive){setError(e.message);setLoading(false);}});
+    return()=>{alive=false;};
+  },[roomId,retry]);
+  async function join(event){
+    event.preventDefault();setBusy(true);setError('');
+    try{
+      const response=await fetch('/api/rooms',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'join',roomId,password})});
+      const credentials=await response.json();if(!response.ok)throw new Error(credentials.error);
+      setPassword('');setEntry({...credentials,username:name.trim(),isHost:false,connectionMode:routing});
+    }catch(e){setError(e.message);}finally{setBusy(false);}
   }
-
-  if (!roomId || !secretResolved) {
-    return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex', flexDirection: 'row', gap: '12px' }}>
-        <div className="spinner" />
-        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
-          Loading secure room...
-        </p>
-      </div>
-    );
-  }
-
-  if (!username) {
-    const handleGuestSubmit = (e) => {
-      e?.preventDefault();
-      const clean = guestNameInput.trim();
-      if (!clean) return;
-      sessionStorage.setItem(`muvlk:room:${roomId}:username`, clean);
-      setUsername(clean);
-    };
-
-    return (
-      <div className="chat-hub" style={{ justifyContent: 'center', alignItems: 'center', height: '100dvh', display: 'flex' }}>
-        <div className="modal-content" style={{ maxWidth: '420px', width: '90%', padding: '32px' }}>
-          <div style={{ textAlign: 'center', marginBottom: '24px' }}>
-            <div style={{ display: 'inline-flex', padding: '12px', background: 'rgba(16, 185, 129, 0.12)', borderRadius: '12px', color: 'var(--primary)', marginBottom: '16px' }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                <circle cx="12" cy="7" r="4"></circle>
-              </svg>
-            </div>
-            <h2 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '8px' }}>
-              Join Secure Room
-            </h2>
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-              Enter your display name to request admission to room <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{roomId}</span>.
-            </p>
-          </div>
-
-          <form onSubmit={handleGuestSubmit}>
-            <div className="input-group" style={{ marginBottom: '20px' }}>
-              <label htmlFor="guest-name-input">Your Display Name</label>
-              <input
-                id="guest-name-input"
-                type="text"
-                className="input-field"
-                placeholder="Enter your display name"
-                value={guestNameInput}
-                onChange={(e) => setGuestNameInput(e.target.value)}
-                autoFocus
-                maxLength={24}
-                required
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-primary btn-lg"
-              style={{ width: '100%' }}
-              disabled={!guestNameInput.trim()}
-            >
-              Request Admission
-            </button>
-          </form>
-        </div>
-      </div>
-    );
-  }
-
-  // Map the URL/session state strings to the ConnectionMode enum expected by PeerManager
-  const mappedConnectionMode = connectionMode === 'relay' ? 'RELAY_ONLY' : 
-                               connectionMode === 'lan' ? 'LAN_ONLY' : 'DIRECT';
-
-  // Join approval defaults ON for secure rooms (§15). Possession of a valid
-  // invite proves the room capability; it does NOT imply human admission.
-  // This must be passed explicitly — PeerManager defaults requiresApproval to
-  // false, so omitting it silently auto-admits every guest.
-  return <ChatRoom roomId={roomId} username={username} isHost={isHost} options={{ password: roomPassword, inviteSecret, inviteToken, requiresApproval: true, hostAuthorityPrivKeyJwk, hostAuthorityPubHex, connectionMode: mappedConnectionMode }} />;
+  if(entry)return <ChatRoom roomId={roomId} username={entry.username} isHost={entry.isHost} options={{inviteSecret:entry.secret,inviteToken:entry.secret,requiresApproval:entry.requiresApproval,hostAuthorityPrivKeyJwk:entry.hostPriv||null,hostAuthorityPubHex:entry.hostPub,connectionMode:entry.connectionMode||routing,directoryToken:entry.manageToken||'',directoryRoom:true,hasPassword:entry.hasPassword}}/>;
+  return <div className="room-entry-page"><AppNav/><main className="room-entry-main"><Link href="/" className="room-entry-back"><ProductIcon name="chevron" size={15}/>Back to Muvlk</Link><div className="room-entry-layout"><section className="room-entry-intro"><span className="section-kicker">YOUR PEOPLE. YOUR SPACE.</span><h2>The conversation<br/>starts here.</h2><p>Join your host for messages, calls and shared ideas in one private room.</p><div className="room-entry-assurance"><ProductIcon name="shield" size={20}/>Messages are encrypted between participants.</div></section><section className="room-entry-card"><div className="welcome-symbol"><ProductIcon name={room?.hasPassword?'lock':'video'} size={30}/></div><span className="section-kicker">ROOM {roomId}</span><h1>{loading?'Finding your room...':room?'You\'re invited.':'Let\'s get you connected.'}</h1><p>{room?room.locked?'The host has locked this room. Ask them to unlock it.':room.hasPassword?'Enter your name and the password shared by your host.':'Pick a name and join the conversation.':'Use a room code or link shared by your host.'}</p>{error&&<div className="product-alert" role="alert">{error}</div>}{room&&!room.locked&&<form className="product-form" onSubmit={join}><label htmlFor="guest-name-input">Your display name</label><input id="guest-name-input" placeholder="Enter your display name" value={name} onChange={e=>setName(e.target.value)} maxLength={24} required autoFocus/><>{room.hasPassword&&<><label htmlFor="guest-password">Room password</label><input id="guest-password" type="password" value={password} onChange={e=>setPassword(e.target.value)} autoComplete="off" maxLength={128} required/></>}</><button className="product-button" disabled={busy||!name.trim()||(room.hasPassword&&!password)}>{busy?'Connecting...':room.requiresApproval?'Request Admission':'Join room'}<ProductIcon name="chevron" size={16}/></button><div className="room-entry-note"><ProductIcon name="shield" size={15}/>{room.requiresApproval?'Your host will approve your request.':'Join directly. No host approval required.'}</div></form>}{!loading&&!room&&<div className="room-entry-actions"><button className="product-button" onClick={()=>{setError('');setLoading(true);setRetry(value=>value+1);}}>Try again<ProductIcon name="refresh" size={16}/></button><button className="product-text-button" onClick={()=>router.push('/?action=join')}>Enter a different code</button><p className="room-entry-note">If this room has ended, ask your host for a new invite.</p></div>}</section></div></main></div>;
 }
-

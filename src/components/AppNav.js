@@ -5,8 +5,11 @@
 // the section label and any right-side action nodes it needs.
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import ThemeToggle from '@/components/ThemeToggle';
 import { MuvlkLogo } from '@/components/Icons';
+import ProductIcon from '@/components/ProductIcon';
+import { useState } from 'react';
 
 /**
  * @param {object}   props
@@ -14,20 +17,26 @@ import { MuvlkLogo } from '@/components/Icons';
  * @param {React.ReactNode} [props.actions] right-side action nodes (buttons/links)
  */
 export default function AppNav({ section = '', actions = null }) {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
   return (
     <header className="mvc-header">
       <div className="mvc-header-brand">
-        <Link href="/" className="mvc-header-logo">
-          <MuvlkLogo size={22} className="mvc-logo-svg" />
-          MUVLK
+        <Link href="/" className="mvc-header-logo" aria-label="Muvlk home">
+          <span className="product-mark"><MuvlkLogo size={23} className="mvc-logo-svg" /></span>
+          muvlk
         </Link>
         {section ? <span className="mvc-pill">{section}</span> : null}
       </div>
-      <nav className="mvc-header-actions">
-        <Link href="/status" className="mvc-btn mvc-btn-ghost">Status</Link>
-        <Link href="/docs" className="mvc-btn mvc-btn-ghost">Docs</Link>
+      <button className="nav-mobile-toggle" aria-expanded={open} aria-controls="main-nav" onClick={() => setOpen(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}><ProductIcon name={open ? 'close' : 'grid'} /></button>
+      <nav id="main-nav" className={`mvc-header-actions ${open ? 'is-open' : ''}`} aria-label="Main navigation">
+        <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className="nav-product">Overview</Link>
+        <Link href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>Guide</Link>
+        <Link href="/developer" aria-current={pathname === '/developer' ? 'page' : undefined}>Developers</Link>
+        <Link href="/status" aria-current={pathname === '/status' ? 'page' : undefined} className="nav-status">Status</Link>
         {actions}
         <ThemeToggle />
+        <Link href="/?action=join#start" className="nav-join">Join a room <ProductIcon name="arrow" size={14} /></Link>
       </nav>
     </header>
   );

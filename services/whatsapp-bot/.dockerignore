@@ -1,0 +1,12 @@
+node_modules
+settings.json
+settings.json.tmp
+admin-password.txt
+notification-delivery.json
+notification-delivery.json.tmp
+auth_session
+auth_session.backup-*
+.env
+.env.local
+*.log
+.git

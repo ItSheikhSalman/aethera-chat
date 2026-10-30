@@ -2,12 +2,11 @@
  * MUVLK plan catalogue. Developer access is PAID-ONLY: there is no free signup.
  * The `community` plan is kept for reference/legacy self-hosting but marked
  * `hidden` so it is never offered for checkout or shown in the developer portal.
- * Prices are charged via the configured provider (Whop primary, Binance fallback).
+ * Payment transaction IDs are submitted on the website and reviewed on WhatsApp.
  * `apiKeyQuota` is enforced by the API-key store.
  *
  * Each paid plan is billable monthly OR yearly. Yearly is priced at 10x the
- * monthly rate (i.e. 2 months free). Each (plan, interval) pair maps to its own
- * Whop plan id via whop.js (WHOP_PLAN_DEVELOPER / WHOP_PLAN_DEVELOPER_YEARLY …).
+ * monthly rate (i.e. 2 months free).
  * The top-level priceUsdt/interval mirror the monthly price for any legacy code.
  */
 export const PLANS = [
@@ -39,9 +38,9 @@ export const PLANS = [
     tagline: 'For building real integrations.',
     features: [
       '5 API keys',
-      'Authenticated room API (verified tier)',
-      'Higher rate limits',
-      'Email support',
+      'Authenticated room API',
+      'Video, voice and screen sharing',
+      'Payment review through WhatsApp',
     ],
   },
   {
@@ -57,9 +56,9 @@ export const PLANS = [
     tagline: 'Production workloads and teams.',
     features: [
       '50 API keys',
-      'Priority authenticated API',
-      'Highest rate limits',
-      'Priority support',
+      'Authenticated room API',
+      'Video, voice and screen sharing',
+      'Payment review through WhatsApp',
     ],
   },
 ];

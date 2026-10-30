@@ -1,3 +1,4 @@
+import { privacyLog } from '../privacyLog.js';
 // ============================================================
 // MUVLK Phase 6 — Signaling Client
 // WebSocket client for MUVLK self-hosted signaling server.
@@ -32,6 +33,7 @@ import {
   parseOuterHeader,
 } from './signalingCrypto.js';
 import { randomBytes } from '@noble/hashes/utils.js';
+const PRIVATE_SIGNAL_TYPES = new Set([SignalingMessageType.OFFER, SignalingMessageType.ANSWER, SignalingMessageType.ICE_CANDIDATE]);
 
 /**
  * SignalingClient — connects to MUVLK self-hosted signaling server.
@@ -60,6 +62,8 @@ export class SignalingClient {
    * @param {Uint8Array} [options.roomInstanceId]
    */
   constructor(signalingUrl, options = {}) {
+    const target = new URL(signalingUrl);
+    if (target.username || target.password || (target.protocol !== 'wss:' && !(target.protocol === 'ws:' && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)))) throw new Error('Signaling requires WSS outside local testing');
     this.signalingUrl = signalingUrl;
     this.transportPeerId = options.transportPeerId || generateTransportPeerId();
     this.rendezvousId = options.rendezvousId || randomBytes(32);
@@ -311,19 +315,20 @@ export class SignalingClient {
       } else {
         // Text/JSON control message
         msg = JSON.parse(rawData);
+        if (PRIVATE_SIGNAL_TYPES.has(msg?.type)) throw new Error('Unencrypted SDP/ICE signaling rejected');
       }
 
       if (!msg || !msg.type) return;
 
       // Reject application message types (Correction #12)
       if (REJECTED_APP_MESSAGE_SET.has(msg.type)) {
-        console.warn('[Signaling] Rejected application message type from server:', msg.type);
+        privacyLog.warn('[Signaling] Rejected application message type from server:', msg.type);
         return;
       }
 
       // Validate message type
       if (!VALID_SIGNALING_TYPES.has(msg.type)) {
-        console.warn('[Signaling] Unknown message type:', msg.type);
+        privacyLog.warn('[Signaling] Unknown message type:', msg.type);
         return;
       }
 
@@ -398,9 +403,9 @@ export class SignalingClient {
 
         case SignalingMessageType.ERROR:
           if (msg.message && msg.message.toLowerCase().includes('turn credential')) {
-            console.warn('[Signaling] Optional TURN service is not configured on server (operating on direct/STUN candidates)');
+            privacyLog.warn('[Signaling] Optional TURN service is not configured on server (operating on direct/STUN candidates)');
           } else {
-            console.error('[Signaling] Server error:', msg.message);
+            privacyLog.error('[Signaling] Server error:', msg.message);
           }
           if (this.onSignalingError) this.onSignalingError(msg.message);
           break;
@@ -409,7 +414,7 @@ export class SignalingClient {
           break;
       }
     } catch (err) {
-      console.error('[Signaling] Message handling error:', err.message);
+      privacyLog.error('[Signaling] Message handling error:', err.message);
     }
   }
 
@@ -492,14 +497,7 @@ export class SignalingClient {
       // Send as binary
       this.ws.send(envelope.buffer);
     } else {
-      // Plaintext fallback (development/testing only)
-      this._sendControlMessage({
-        type: messageType,
-        rendezvousId: transportPeerIdToHex(this.rendezvousId),
-        from: transportPeerIdToHex(this.transportPeerId),
-        to: toPeerHex,
-        payload: payloadJson,
-      });
+      throw new Error('A secret signaling encryption key is required');
     }
   }
 
@@ -511,6 +509,7 @@ export class SignalingClient {
   _decryptIncomingEnvelope(envelope) {
     const { outerHeader, nonce, ciphertext } = deserializeSignalingEnvelope(envelope);
     const parsed = parseOuterHeader(outerHeader);
+    if (transportPeerIdToHex(parsed.rendezvousId) !== transportPeerIdToHex(this.rendezvousId) || transportPeerIdToHex(parsed.recipientTransportPeerId) !== transportPeerIdToHex(this.transportPeerId)) throw new Error('Signaling room or recipient mismatch');
 
     // Derive sender's generation-specific session key (Point 3)
     const sessionKey = this.signalingRoot
@@ -561,7 +560,7 @@ export class SignalingClient {
 
         // Set pong timeout
         this._pongTimeout = setTimeout(() => {
-          console.warn('[Signaling] Pong timeout — connection may be dead');
+          privacyLog.warn('[Signaling] Pong timeout — connection may be dead');
           if (this.ws) {
             try { this.ws.close(); } catch (e) { /* ignore */ }
           }
@@ -592,7 +591,7 @@ export class SignalingClient {
     );
     this._reconnectAttempt++;
 
-    console.log(`[Signaling] Reconnecting in ${delay}ms (attempt ${this._reconnectAttempt})...`);
+    privacyLog.log(`[Signaling] Reconnecting in ${delay}ms (attempt ${this._reconnectAttempt})...`);
 
     this._reconnectTimer = setTimeout(async () => {
       if (this.destroyed) return;
@@ -601,7 +600,7 @@ export class SignalingClient {
         // Re-join room after reconnect
         this.joinRoom();
       } catch (err) {
-        console.error('[Signaling] Reconnect failed:', err.message);
+        privacyLog.error('[Signaling] Reconnect failed:', err.message);
         this._scheduleReconnect();
       }
     }, delay);

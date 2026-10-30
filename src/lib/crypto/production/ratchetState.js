@@ -129,6 +129,12 @@ export class SkippedKeyStore {
   /**
    * Consume a skipped message key. Returns the keys and removes them from the store.
    */
+  peek(ecGeneration, counter) {
+    this.pruneExpired();
+    const entry = this.store.get(this._makeKey(ecGeneration, counter));
+    return entry ? { ecKey: new Uint8Array(entry.ecKey), pqKey: new Uint8Array(entry.pqKey) } : null;
+  }
+
   consume(ecGeneration, counter) {
     this.pruneExpired();
     const id = this._makeKey(ecGeneration, counter);

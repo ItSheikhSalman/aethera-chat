@@ -1,3 +1,4 @@
+import { privacyLog } from '../../privacyLog.js';
 // ============================================================
 // SecureVault Chat — 5-Layer Onion Encryption Engine
 // Layer 1: AES-256-GCM (ECDH Shared Key)
@@ -522,7 +523,7 @@ export async function encrypt5Layer(plaintext, sharedKey) {
   // Layer 5: Session AES-GCM
   const afterL5 = await encryptLayer5(afterL4, sharedKey);
 
-  console.log(`[Encryption] 5-Layer complete: ${data.byteLength}B → ${afterL5.byteLength}B`);
+  privacyLog.log(`[Encryption] 5-Layer complete: ${data.byteLength}B → ${afterL5.byteLength}B`);
 
   return toBase64(afterL5);
 }
@@ -552,7 +553,7 @@ export async function decrypt5Layer(encryptedBase64, sharedKey) {
   const afterL1 = await decryptLayer1(afterL2, sharedKey);
 
   const plaintext = new TextDecoder().decode(afterL1);
-  console.log(`[Decryption] 5-Layer complete: ${data.byteLength}B → ${afterL1.byteLength}B`);
+  privacyLog.log(`[Decryption] 5-Layer complete: ${data.byteLength}B → ${afterL1.byteLength}B`);
 
   return plaintext;
 }
@@ -740,7 +741,7 @@ export async function encrypt100Layer(plaintext, sharedKey) {
   // Layer 100: Session-Unique AES-256-GCM Outermost Envelope
   current = await encryptLayer5(current, sharedKey);
 
-  console.log(`[Encryption] Legacy Extreme100 v1 complete: ${data.byteLength}B → ${current.byteLength}B`);
+  privacyLog.log(`[Encryption] Legacy Extreme100 v1 complete: ${data.byteLength}B → ${current.byteLength}B`);
   return 'm100:' + toBase64(current);
 }
 
@@ -805,7 +806,7 @@ export async function decrypt100Layer(encryptedPayload, sharedKey) {
   current = await decryptLayer1(current, sharedKey);
 
   const plaintext = new TextDecoder().decode(current);
-  console.log(`[Decryption] Legacy Extreme100 v1 decrypt complete: ${data.byteLength}B → ${current.byteLength}B`);
+  privacyLog.log(`[Decryption] Legacy Extreme100 v1 decrypt complete: ${data.byteLength}B → ${current.byteLength}B`);
   return plaintext;
 }
 
