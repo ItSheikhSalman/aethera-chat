@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import { createRequire } from 'node:module';
 import { randomBytes, createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { forwardIntegration } from '../../src/lib/server/integrationProxy.js';
 
@@ -193,7 +194,7 @@ test('per-application capacity and expired device slots remain bounded until bac
 let child, base, disabledChild, disabledBase;
 const sockets = new Set();
 async function start(enabled, extra = {}) {
-  const child = spawn(process.execPath, ['services/signaling-server/server.js'], { env: { ...process.env,
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./server.js', import.meta.url))], { env: { ...process.env,
     NODE_ENV: 'development', PORT: '0', SIGNALING_HOST: '127.0.0.1', ALLOWED_ORIGINS: standardOrigin,
     SELF_PING_URL: '', RENDER_EXTERNAL_URL: '', MUVLK_INTEGRATION_ENABLED: enabled ? '1' : '0',
     MUVLK_INTEGRATION_APPLICATIONS: JSON.stringify(registry), MAX_JOINS_PER_IP_PER_MINUTE: '200', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 async function refused(script, environment) {
-  const child = spawn(process.execPath, [script], { env: { ...process.env, ...environment }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../../' + script, import.meta.url))], { env: { ...process.env, ...environment }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   let output = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { output += data; });
   const timeout = setTimeout(() => child.kill(), 5000);
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
