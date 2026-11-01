@@ -124,7 +124,8 @@ async function main() {
     console.log(JSON.stringify({ valid: true, counts: reconcileRecords(backup.records), initializedStores: backup.initializedStores || [], digest: backup.digest })); return;
   } else if (['export-db', 'restore-empty-db', 'verify-restored-db'].includes(command)) {
     if (command === 'restore-empty-db' && !args.includes('--quiesced')) throw new Error('Quiescence confirmation required.');
-    const client = new pg.Client(databaseOptions());
+    // Operator credentials never fall back to the website runtime login.
+    const client = new pg.Client(databaseOptions(process.env, { migration: true }));
     client.on('error', () => {}); // Subsequent query/commit rejects; CLI reports only a sanitized failure.
     try {
       await client.connect();

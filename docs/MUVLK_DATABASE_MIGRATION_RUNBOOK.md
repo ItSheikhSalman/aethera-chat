@@ -4,16 +4,19 @@ Status: IMPLEMENTED / TESTED with synthetic local PostgreSQL 17.6.
 Historical production migration: BLOCKED BY EXTERNAL DEPENDENCY and approval.
 No live customer, payment, pairing or account records were inspected or changed.
 
-This runbook supplements `RENDER_SHARED_STATE_RELEASE.md`. PostgreSQL shared
+Supabase is now the preferred provider; use `SUPABASE_SHARED_STATE.md` for the
+connection/role setup. `RENDER_SHARED_STATE_RELEASE.md` remains an alternative.
+PostgreSQL shared
 state is for website billing/authentication/control metadata, not standard chat
 history. The optional developer ciphertext adapter uses a separate schema and
 must not be confused with this migration.
 
 ## Preconditions and inventory
 
-1. Approve non-expiring Render PostgreSQL, verified TLS, database capacity,
-   protected backups, retention and a successful restoration rehearsal. Do not
-   use expiring Free PostgreSQL for permanent billing. No resource is provisioned
+1. Approve durable PostgreSQL with the required availability, verified TLS,
+   database capacity, protected backups, retention and a restoration rehearsal.
+   Supabase Free can pause and does not include downloadable managed backups;
+   expiring Render Free PostgreSQL is not permanent billing storage. No resource is provisioned
    by the source repository or normal web requests.
 2. Identify the authoritative historical writer and record cutoff. An empty or
    missing local file on Vercel is not proof that historical records are empty.
@@ -60,11 +63,12 @@ offline legacy copy. Neither is a production recovery shortcut.
 Create a separate migration owner and runtime LOGIN role. Runtime must not own
 the database, inherit other roles, or have superuser/CREATEDB/CREATEROLE/
 REPLICATION/BYPASSRLS. Restrict CONNECT/network access; remove unrelated grants.
-Use the verified external Render TLS endpoint unless a private endpoint's CA and
-hostname verification have actually been established. No `sslmode` query options
+Use the verified provider direct endpoint or an approved session pooler for the
+operator connection; never the transaction pooler. No `sslmode` query options
 or certificate-verification bypasses are accepted.
 
-With `MUVLK_STATE_DATABASE_URL` set to the migration owner:
+With `MUVLK_STATE_MIGRATION_DATABASE_URL` set to the migration owner, its separate
+CA configuration, and `MUVLK_STATE_MIGRATION_DATABASE_MODE=direct` (or `session`):
 
 ```sh
 node scripts/state/transfer.mjs restore-empty-db --input backups/pre-migration.muvlk-state-backup --runtime-role muvlk_runtime --quiesced
@@ -91,7 +95,8 @@ never drop the schema and retry or assume the source backup reflects later write
 1. Use the runtime role in staging; verify `/api/healthz`, OTP single use,
    authorized manual approval, duplicate approval, revocation, notification
    claims/ACKs, origin isolation and room creation/join. Use synthetic data.
-2. Verify real Render TLS/ACLs, outages, pool budget (four per Node process),
+2. Verify real provider TLS/ACLs, outages, pool budget (default one for transaction
+   pooling, four for direct/session per Node process),
    restart, backup restore and monitoring. Local tests do not verify provider HA.
 3. Take coordinated encrypted website and bot backups and record identifiers,
    cutoff, source/deployment IDs, count digest, encryption-key IDs and the sole
@@ -110,5 +115,5 @@ node scripts/state/transfer.mjs verify --input backups/checkpoint.muvlk-state-ba
 ```
 
 The CLI does not install a backup scheduler or off-service retention. Approve and
-verify those controls in Render. Recovery objectives must reflect actual backups.
+verify those controls for the selected provider. Recovery objectives must reflect actual backups.
 See `MUVLK_ROLLBACK_RUNBOOK.md` before changing any active writer.

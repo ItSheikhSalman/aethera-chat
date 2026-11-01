@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import pg from 'pg';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { checkServerIdentity } from 'node:tls';
+import { X509Certificate } from 'node:crypto';
 import { openStore, sealStore } from './storeEnvelope.js';
 import { validateState, STATE_DEFAULTS } from './stateSchema.js';
 
@@ -14,19 +15,45 @@ export class StateCommitUncertain extends StateUnavailable {
   constructor() { super(); this.code = 'STATE_COMMIT_UNCERTAIN'; }
 }
 
-export function databaseOptions(env = process.env) {
+export function databaseOptions(env = process.env, { migration = false } = {}) {
+  try { return checkedDatabaseOptions(env, migration); }
+  catch { throw new StateUnavailable(); }
+}
+
+function checkedDatabaseOptions(env, migration) {
+  const prefix = migration ? 'MUVLK_STATE_MIGRATION' : 'MUVLK_STATE';
+  const mode = env[`${prefix}_DATABASE_MODE`] || 'direct';
+  if (!['direct', 'session', 'transaction'].includes(mode) || (migration && mode === 'transaction')) throw new StateUnavailable();
   let url;
-  try { url = new URL(env.MUVLK_STATE_DATABASE_URL); } catch { throw new StateUnavailable(); }
+  try { url = new URL(env[`${prefix}_DATABASE_URL`]); } catch { throw new StateUnavailable(); }
   // URL SSL options can override node-postgres's explicit verification policy.
   if (!['postgres:', 'postgresql:'].includes(url.protocol) || url.search || url.hash || !url.username || !url.pathname.slice(1)) throw new StateUnavailable();
+  const caFile = env[`${prefix}_DATABASE_CA_FILE`], caBase64 = env[`${prefix}_DATABASE_CA_PEM_BASE64`];
+  if (caFile && caBase64) throw new StateUnavailable();
+  let ca;
+  if (caBase64) {
+    if (caBase64.length > 131072 || Buffer.from(caBase64, 'base64').toString('base64') !== caBase64) throw new StateUnavailable();
+    ca = Buffer.from(caBase64, 'base64').toString('utf8');
+  } else if (caFile) ca = fs.readFileSync(caFile, 'utf8');
+  if (ca !== undefined) {
+    const certificates = ca.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+    if (ca.length > 98304 || !certificates?.length || ca.replace(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g, '').trim()) throw new StateUnavailable();
+    for (const certificate of certificates) new X509Certificate(certificate);
+  }
   const localTest = env.MUVLK_STATE_TEST_DATABASE === '1' && env.NODE_ENV === 'test' && !env.VERCEL && !env.RENDER && ['127.0.0.1', '[::1]'].includes(url.hostname);
   const ssl = localTest ? false : {
     rejectUnauthorized: true,
     // pg omits SNI for literal IPs; always verify the actual configured host.
     checkServerIdentity: (_hostname, cert) => checkServerIdentity(url.hostname.replace(/^\[|\]$/g, ''), cert),
-    ...(env.MUVLK_STATE_DATABASE_CA_FILE ? { ca: fs.readFileSync(env.MUVLK_STATE_DATABASE_CA_FILE, 'utf8') } : {}),
+    ...(ca ? { ca } : {}),
   };
-  return { connectionString: url.href, ssl, max: 4, connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000, statement_timeout: 15000, query_timeout: 20000, application_name: 'muvlk-website-state' };
+  const poolMax = env.MUVLK_STATE_POOL_MAX || (mode === 'transaction' ? '1' : '4');
+  if (!/^[1-4]$/.test(poolMax)) throw new StateUnavailable();
+  // Supavisor transaction mode must not depend on startup/session GUCs.
+  // node-postgres unnamed, sequential queries need no prepared-statement toggle.
+  return { connectionString: url.href, ssl, max: migration ? 1 : Number(poolMax), connectionTimeoutMillis: 5000, idleTimeoutMillis: 10000,
+    ...(mode === 'transaction' ? {} : { statement_timeout: 15000 }), query_timeout: 20000,
+    application_name: migration ? 'muvlk-state-migration' : 'muvlk-website-state' };
 }
 
 export function statePool() {
@@ -38,9 +65,36 @@ export function statePool() {
 }
 export async function closeStatePool() { const current = pool; pool = undefined; if (current) await current.end(); }
 
+async function transactionTimeouts(client) {
+  await client.query("SET LOCAL statement_timeout = '15s'");
+  await client.query("SET LOCAL lock_timeout = '5s'");
+  await client.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
+}
+
+// Even reads use transaction-local deadlines; pooled backends retain no settings.
+async function readRows(sql, values) {
+  let client, begun = false, broken = false;
+  const onError = () => { broken = true; };
+  try {
+    client = await statePool().connect(); client.on('error', onError);
+    await client.query('BEGIN READ ONLY'); begun = true;
+    await transactionTimeouts(client);
+    const result = await client.query(sql, values);
+    await client.query('COMMIT'); begun = false;
+    if (broken) throw new StateUnavailable();
+    return result;
+  } catch { broken = true; throw new StateUnavailable(); }
+  finally {
+    if (client) {
+      if (begun) try { await client.query('ROLLBACK'); } catch { broken = true; }
+      client.release(broken); client.removeListener('error', onError);
+    }
+  }
+}
+
 export async function checkStateReadiness() {
   try {
-    const result = await statePool().query('SELECT name, envelope FROM muvlk_state.records WHERE name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [Object.keys(STATE_DEFAULTS)]);
+    const result = await readRows('SELECT name, envelope FROM muvlk_state.records WHERE name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [Object.keys(STATE_DEFAULTS)]);
     if (result.rowCount !== Object.keys(STATE_DEFAULTS).length) throw new StateUnavailable();
     for (const row of result.rows) decode(row.name, row);
   } catch { throw new StateUnavailable(); }
@@ -65,7 +119,7 @@ export async function readPostgresStore(name) {
     return structuredClone(active.records.get(name));
   }
   try {
-    const { rows } = await statePool().query('SELECT envelope FROM muvlk_state.records WHERE name = $1 AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [name]);
+    const { rows } = await readRows('SELECT envelope FROM muvlk_state.records WHERE name = $1 AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [name]);
     return decode(name, rows[0]);
   } catch { throw new StateUnavailable(); }
 }
@@ -109,8 +163,7 @@ export async function postgresTransaction(names, callback) {
       client = await statePool().connect();
       client.on('error', onConnectionError);
       await client.query('BEGIN'); begun = true;
-      await client.query("SET LOCAL lock_timeout = '5s'");
-      await client.query("SET LOCAL idle_in_transaction_session_timeout = '30s'");
+      await transactionTimeouts(client);
       const marker = await client.query('SELECT version FROM muvlk_state.checkpoint WHERE id = 1 FOR SHARE');
       if (marker.rows[0]?.version !== 1) throw new StateUnavailable();
     } catch { throw new StateUnavailable(); }

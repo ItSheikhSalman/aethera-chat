@@ -23,25 +23,28 @@ Node 24.x, `muvlk.vercel.app`; Render `muvlk`, main/root
 and `/v1`; Vercel `vercel-signaling`, main/root `services/vercel-signaling`,
 Nitro, Node 24.x, `muvlk-signaling.vercel.app`. No dashboard settings were changed.
 
-| Consideration | A: Existing Vercel website + Render Postgres | B: Approved Render website + Render Postgres |
+| Consideration | A: Existing Vercel website + Supabase Postgres | B: Approved Render website + durable Postgres |
 | --- | --- | --- |
 | Deployment/change scope | Smallest change; existing site/domain stays | New root Node service and approved URL/callback cutover |
-| Cost | Existing website plan plus approved durable Render DB | Approved website compute plus durable DB and bot storage |
+| Cost | Existing website plan plus approved database/backup policy | Approved website compute plus durable DB and bot storage |
 | Cold starts/reliability | Existing Vercel execution model; validate DB reuse | Free may sleep; sustained billing availability needs suitable approved service |
-| Connections | Four per Node instance; bound burst/concurrent-instance total | Four per process; bound service instance count |
+| Connections | Transaction pooler: default one per Node instance; bound aggregate | Default four for direct/session, one for transaction; bound aggregate |
 | Resource needs | Existing Next footprint; external verified-TLS DB path | Next build/runtime memory and CPU must be measured on chosen plan |
 | Operations/rollback | Preserve domain; schema-compatible rollback | Service monitoring plus DNS/link/cookie migration and dual-host rollback control |
 | URL preservation | `muvlk.vercel.app` retained | Render cannot take ownership of a Vercel subdomain; approved domain/redirect plan required |
 | Billing safety | Same migration/quiescence/backup requirements | Same, plus prohibit overlapping website writers during cutover |
 
-Recommendation: preserve architecture A for the first safe release; it requires
-no new provider account, with PostgreSQL in the existing Render account. B remains
+Recommendation: preserve architecture A, with user-approved Supabase as the
+preferred PostgreSQL provider; see `SUPABASE_SHARED_STATE.md`. B remains
 prepared if the user approves moving the website. No paid resource currently has
 approval, so neither database cutover nor automatic site migration is authorized.
 Account-specific pricing, DB limits and uptime/backups must be verified before
 resource approval; no fixed costs or 24/7 availability are claimed.
 
-- [ ] Approve a non-expiring Render database, capacity and restoration/backup policy.
+- [ ] Authorize a disposable Supabase test connection and run hosted workflow,
+  concurrency, outage and restoration validation; local PostgreSQL is not Supavisor.
+- [ ] Approve production database capacity, pausing/availability policy and
+  off-site backup/restore coverage. Supabase Free alone is not evidence of these.
 - [ ] Verify certificate AND hostname, connection/network restrictions, separate
   migration/runtime roles, secret isolation and total pool budgets.
 - [ ] Authenticate authoritative historical data, reconcile and rehearse the
@@ -73,5 +76,5 @@ resource approval; no fixed costs or 24/7 availability are claimed.
   run approved smoke tests. Never label hosting successful from a Git push alone.
 
 Server-only configuration names and exact commands are maintained in
-`RENDER_SHARED_STATE_RELEASE.md`, `RENDER_DEPLOYMENT_GUIDE.md` and the migration
+`SUPABASE_SHARED_STATE.md`, `RENDER_DEPLOYMENT_GUIDE.md` and the migration
 runbook. No payment records, environment values or infrastructure are changed here.

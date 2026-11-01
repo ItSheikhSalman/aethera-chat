@@ -1,6 +1,9 @@
 # Shared state in the existing Render account
 
-This release uses the existing Render account. No new provider account is needed.
+Provider update: Supabase PostgreSQL is now preferred; see
+[SUPABASE_SHARED_STATE.md](SUPABASE_SHARED_STATE.md) for the current Vercel runtime
+and separate operator connection configuration. The Render database instructions
+below are retained as an alternative, not a request to provision resources.
 No service, database, plan, environment variable or production record was changed
 while preparing these source changes. `render.yaml` still starts signaling only.
 
@@ -47,7 +50,11 @@ Only server-side environment names are used:
 | --- | --- |
 | `MUVLK_STATE_BACKEND=postgres` | Select shared state; Render/Vercel reject file fallback |
 | `MUVLK_STATE_DATABASE_URL` | Runtime-role PostgreSQL URL, stored as a Render/Vercel secret |
-| `MUVLK_STATE_DATABASE_CA_FILE` | Optional trusted CA file; certificate and hostname verification remain enabled |
+| `MUVLK_STATE_DATABASE_CA_FILE` / `MUVLK_STATE_DATABASE_CA_PEM_BASE64` | Alternative trusted CA sources; certificate and hostname verification remain enabled |
+| `MUVLK_STATE_DATABASE_MODE` / `MUVLK_STATE_POOL_MAX` | direct/session: default four connections; transaction: default one; cap 1-4 |
+| `MUVLK_STATE_MIGRATION_DATABASE_URL` | Separate operator-only URL required by transfer CLI |
+| `MUVLK_STATE_MIGRATION_DATABASE_MODE` | direct or session, never transaction |
+| `MUVLK_STATE_MIGRATION_DATABASE_CA_FILE` / `MUVLK_STATE_MIGRATION_DATABASE_CA_PEM_BASE64` | Independently configured operator CA |
 | `MUVLK_STORAGE_SECRET` | Preserve the existing effective storage root exactly |
 | `SESSION_SECRET` | Preserve session identity and OTP-verifier derivation across instances |
 
@@ -90,7 +97,8 @@ state. Encrypted backup bundles preserve the original document envelopes.
    roles. Restrict database CONNECT access and remove unrelated default grants.
    Keep the operator credential separate. The importer creates the schema and
    grants only schema USAGE, SELECT and specific UPDATE columns to that role.
-5. Point the CLI's server-side database URL at the **migration owner**, then:
+5. Set `MUVLK_STATE_MIGRATION_DATABASE_URL` to the **migration owner** and its
+   separate CA configuration, then:
 
    ```sh
    node scripts/state/transfer.mjs restore-empty-db --input backups/pre-migration.muvlk-state-backup --runtime-role muvlk_runtime --quiesced

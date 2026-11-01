@@ -1,5 +1,11 @@
 # Muvlk final source candidate
 
+Provider follow-up: the user now prefers Supabase PostgreSQL. The evidence below
+describes the original local candidate; current configuration and additional
+validation are in `SUPABASE_SHARED_STATE.md` and `SUPABASE_INTEGRATION_REPORT.md`.
+The earlier Render-only database recommendation is superseded. Hosting stays
+Vercel website plus Render signaling; no production migration has occurred.
+
 Date: 2026-11-01. Classification: **IMPLEMENTED / TESTED locally; production
 release BLOCKED BY EXTERNAL DEPENDENCY and final approval.** This is not a claim
 of full production validation, universal browser support or independent audit.

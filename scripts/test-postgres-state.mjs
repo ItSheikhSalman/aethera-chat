@@ -83,11 +83,57 @@ try {
   await check('Least privilege denies insertion, deletion, checkpoint mutation and DDL', async () => {
     for (const sql of ["DELETE FROM muvlk_state.records", "INSERT INTO muvlk_state.records SELECT * FROM muvlk_state.records", 'UPDATE muvlk_state.checkpoint SET version = 1', 'CREATE TABLE muvlk_state.unexpected(id int)']) await assert.rejects(statePool().query(sql), /permission denied/);
   });
+  await check('Operator CLI uses separate credentials and verifies the encrypted restore', async () => {
+    const baseline = path.join(folder, 'baseline.encrypted.json');
+    const result = await promisify(execFile)(process.execPath, ['scripts/state/transfer.mjs', 'verify-restored-db', '--input', baseline], {
+      windowsHide: true, timeout: 30000,
+      env: { ...process.env, MUVLK_STATE_MIGRATION_DATABASE_URL: adminUrl.href, MUVLK_STATE_MIGRATION_DATABASE_MODE: 'direct' },
+    });
+    assert.ok(result.stdout.includes('"verified":true'));
+  });
+  await check('Transaction-local deadlines apply to reads and writes without leaking backend settings', async () => {
+    await closeStatePool();
+    const priorMode = process.env.MUVLK_STATE_DATABASE_MODE;
+    process.env.MUVLK_STATE_DATABASE_MODE = 'transaction';
+    const original = pg.Client.prototype.query, observations = [];
+    pg.Client.prototype.query = async function(sql, ...args) {
+      if (this.connectionParameters.application_name === 'muvlk-website-state' && typeof sql === 'string' && sql.startsWith('SELECT') && sql.includes('muvlk_state.')) {
+        const settings = await original.call(this, "SELECT current_setting('statement_timeout') AS statement, current_setting('lock_timeout') AS lock, current_setting('idle_in_transaction_session_timeout') AS idle");
+        observations.push(settings.rows[0]);
+      }
+      return original.call(this, sql, ...args);
+    };
+    try {
+      await readStore('billing'); await checkStateReadiness();
+      await updateStore('billing', {}, () => {});
+      assert.ok(observations.length >= 4);
+      for (const settings of observations) assert.deepEqual(settings, { statement: '15s', lock: '5s', idle: '30s' });
+      assert.equal((await statePool().query('SHOW statement_timeout')).rows[0].statement_timeout, '0');
+    } finally {
+      pg.Client.prototype.query = original; await closeStatePool();
+      if (priorMode === undefined) delete process.env.MUVLK_STATE_DATABASE_MODE;
+      else process.env.MUVLK_STATE_DATABASE_MODE = priorMode;
+    }
+  });
+  await check('Exhausted application pool times out safely and recovers without replay', async () => {
+    const held = [], current = statePool(); let calls = 0;
+    try {
+      for (let i = 0; i < current.options.max; i++) held.push(await current.connect());
+      await assert.rejects(updateStore('billing', {}, () => { calls++; }), /unavailable/);
+      assert.equal(calls, 0); assert.equal(current.totalCount, current.options.max);
+    } finally { for (const client of held) client.release(); }
+    await checkStateReadiness();
+  });
   if (process.env.MUVLK_TEST_PG_CA) await check('Production TLS handshake verifies a trusted certificate and rejects an untrusted server', async () => {
     const code="const {statePool}=await import('./src/lib/server/postgresState.js');try{await statePool().query('SELECT 1');console.log('verified')}catch(e){console.log(e.code||e.name)}";
     const trusted=await child(code,{}, {NODE_ENV:'production',MUVLK_STATE_DATABASE_CA_FILE:process.env.MUVLK_TEST_PG_CA});
     if(trusted!=='verified')console.log('Synthetic TLS failure code: '+trusted.replace(/[^A-Z_]/g,''));
     assert.equal(trusted,'verified');
+    const caBase64 = Buffer.from(await fs.readFile(process.env.MUVLK_TEST_PG_CA)).toString('base64');
+    assert.equal(await child(code, {}, { NODE_ENV: 'production', MUVLK_STATE_DATABASE_CA_FILE: '', MUVLK_STATE_DATABASE_CA_PEM_BASE64: caBase64 }), 'verified');
+    const { probeConnection } = await import('./state/probe-supabase.mjs');
+    const probe = await probeConnection(databaseOptions({ ...process.env, NODE_ENV: 'production', MUVLK_STATE_DATABASE_CA_FILE: process.env.MUVLK_TEST_PG_CA }), runtimeRole, true);
+    assert.equal(probe.verifiedTLS, true); assert.equal(probe.runtimeGrantsChecked, true);
     assert.notEqual(await child(code,{}, {NODE_ENV:'production',MUVLK_STATE_DATABASE_CA_FILE:''}), 'verified');
   });
   await check('Concurrent transactions do not lose updates; deterministic multi-store locks', async () => {
@@ -236,7 +282,7 @@ try {
     const {testPostgresHistory}=await import('./test-postgres-history.mjs');
     metrics.history=await testPostgresHistory({owner,runtimeRole,connectionString:process.env.MUVLK_STATE_DATABASE_URL});
   });
-  await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:true,checks,metrics,postgres:(await owner.query('SHOW server_version')).rows[0].server_version,syntheticOnly:true,productionTouched:false},null,2));
+  await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:true,checks,metrics,postgres:(await owner.query('SHOW server_version')).rows[0].server_version,databaseMode:process.env.MUVLK_STATE_DATABASE_MODE||'direct',supabaseHosted:false,syntheticOnly:true,productionTouched:false},null,2));
   console.log('Evidence: '+folder);
 } catch(error) {
   await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:false,checks,error:error.name,syntheticOnly:true},null,2));

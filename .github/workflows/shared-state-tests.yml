@@ -8,6 +8,7 @@ on:
       - 'src/app/api/**'
       - 'scripts/state/**'
       - 'scripts/test-postgres-state.mjs'
+      - 'scripts/test-postgres-config.mjs'
       - 'scripts/test-postgres-local.mjs'
       - 'scripts/test-postgres-http.mjs'
       - 'scripts/test-postgres-history.mjs'
@@ -22,6 +23,9 @@ jobs:
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    strategy:
+      matrix:
+        database-mode: [direct, transaction]
     services:
       postgres:
         image: postgres:17
@@ -44,16 +48,18 @@ jobs:
       - run: npm --prefix packages/sdk ci
       - run: npm run sdk:build
       - run: node scripts/test-state-migration.mjs
+      - run: node --test scripts/test-postgres-config.mjs
       - run: npm run test:state
         env:
           MUVLK_STATE_TEST_DATABASE: '1'
           MUVLK_STATE_TEST_ADMIN_URL: postgresql://postgres:test@127.0.0.1:5432/muvlk_test_ci
           MUVLK_TEST_PG_HISTORY: '1'
+          MUVLK_STATE_DATABASE_MODE: ${{ matrix.database-mode }}
       - name: Retain sanitized test results only
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: shared-state-results
+          name: shared-state-results-${{ matrix.database-mode }}
           path: |
             artifacts/postgres-state-*/result.json
             artifacts/state-migration-*/result.json

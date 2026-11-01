@@ -1,5 +1,19 @@
 # Chat and video work: continuation memory
 
+## Latest follow-up: Supabase shared state
+
+The user approved Supabase PostgreSQL as preferred, superseding earlier
+Render-only database guidance. Preserve Vercel website and Render signaling.
+Source base: `6a2b45b3576b1758eb51ac80726775e6d470778e`, integration branch only.
+Read `docs/SUPABASE_SHARED_STATE.md` and `docs/SUPABASE_INTEGRATION_REPORT.md` for
+the follow-up checkpoint, actual tests and remaining provider validation gates.
+No paid resource, production secret, historical billing migration, main update
+or deployment is authorized. Live tests require an explicitly authorized
+disposable Supabase project and credentials via a secure local environment file,
+never chat. Do not repoint the destructive loopback harness at a hosted database.
+Existing unrelated `.max/project-context.json` and `hpke-reference.tmp.md` remain
+untouched. Snapshot: `artifacts/workspace-snapshots/supabase-EfftPt`.
+
 ## Latest checkpoint: final production candidate
 
 Updated 2026-11-01. Continue from `integration/signaling-bot-monorepo`; starting

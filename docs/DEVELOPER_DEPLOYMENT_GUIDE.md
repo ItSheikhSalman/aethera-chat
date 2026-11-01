@@ -16,6 +16,17 @@ Set server-only `MUVLK_STATE_BACKEND=postgres` and `MUVLK_STATE_DATABASE_URL`,
 preserve `MUVLK_STORAGE_SECRET` and `SESSION_SECRET`, and verify database
 certificate/hostname, roles, backups and authoritative historical migration.
 
+For the preferred Supabase provider, use the server-side transaction pooler with
+`MUVLK_STATE_DATABASE_MODE=transaction` and default `MUVLK_STATE_POOL_MAX=1`.
+Choose a verified CA file or `MUVLK_STATE_DATABASE_CA_PEM_BASE64`; never disable
+certificate or hostname verification. The operator transfer CLI requires a
+separate `MUVLK_STATE_MIGRATION_DATABASE_URL` using direct/session mode and its
+own CA configuration. Migration credentials must not be installed in the website.
+No Supabase Auth, Realtime, browser database client or automatic schema setup is
+used. Free projects may pause and require independently managed off-site backup
+and restoration controls. Provider workflow tests and production approval remain
+release gates; local PostgreSQL tests do not establish hosted pooler behavior.
+
 `/api/healthz` reports ready/unavailable without database details. A
 `state_unavailable` 503 is recoverable when storage returns; a
 `state_commit_uncertain` response requires checking durable operation status
