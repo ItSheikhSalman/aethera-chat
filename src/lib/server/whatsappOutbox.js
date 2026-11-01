@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { readStore, updateStore } from './store.js';
+import { readStore, updateStore } from './sharedStore.js';
 import { normalizePhone } from './whatsappAuth.js';
 
 const EMPTY = { orders: [], subscriptions: {}, audit: [] };
@@ -17,15 +17,23 @@ export function appendWhatsAppNotification(data, notification) {
 export async function queueWhatsAppNotification(notification) {
   return updateStore('billing', EMPTY, data => appendWhatsAppNotification(data, notification));
 }
-export function pendingWhatsAppNotifications() {
+export async function claimWhatsAppNotifications() {
+  return updateStore('billing', EMPTY, data => {
+    const now = Date.now();
+    const claimed = (data.whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer') && (!item.leaseUntil || item.leaseUntil <= now)).slice(0, 20);
+    for (const item of claimed) { item.leaseUntil = now + 300000; item.deliveryAttempts = (item.deliveryAttempts || 0) + 1; item.lastAttemptAt = new Date(now).toISOString(); }
+    return claimed;
+  });
+}
+export async function pendingWhatsAppNotifications() {
   // Suppress customer payment-detail messages queued by the previous flow.
-  return (readStore('billing', EMPTY).whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer')).slice(0, 20);
+  return ((await readStore('billing', EMPTY)).whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer')).slice(0, 20);
 }
-export function findWhatsAppNotification(id) {
-  return (readStore('billing', EMPTY).whatsappNotifications || []).find(item => item.id === id) || null;
+export async function findWhatsAppNotification(id) {
+  return ((await readStore('billing', EMPTY)).whatsappNotifications || []).find(item => item.id === id) || null;
 }
-export function findPaymentReviewMessage(admin, messageId) {
-  return (readStore('billing', EMPTY).whatsappNotifications || []).find(item => item.type === 'payment_review' && item.to === normalizePhone(admin) && item.messageId === messageId && item.deliveredAt) || null;
+export async function findPaymentReviewMessage(admin, messageId) {
+  return ((await readStore('billing', EMPTY)).whatsappNotifications || []).find(item => item.type === 'payment_review' && item.to === normalizePhone(admin) && item.messageId === messageId && item.deliveredAt) || null;
 }
 export async function markWhatsAppNotificationDelivered({ id, messageId }) {
   if (!/^[a-zA-Z0-9_.:-]{1,200}$/.test(messageId || '')) throw new Error('A valid WhatsApp message ID is required.');

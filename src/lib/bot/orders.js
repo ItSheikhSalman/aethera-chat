@@ -1,4 +1,4 @@
-import { readStore, updateStore } from '../server/store';
+import { readStore, updateStore } from '../server/sharedStore.js';
 import { issueKey } from '../server/apiKeys';
 import { getOrder } from '../server/billing';
 import { getPlan } from '../payments/plans';
@@ -23,8 +23,8 @@ export async function linkOrder({ orderId, providerId, to, email, planId }) {
   });
 }
 
-export function getBotOrder(orderId) {
-  const data = readStore(STORE, FALLBACK);
+export async function getBotOrder(orderId) {
+  const data = (await readStore(STORE, FALLBACK));
   return data.links[orderId] || null;
 }
 
@@ -46,7 +46,7 @@ export function keyMessage(planName, raw) {
  */
 export async function fulfillBotOrder(orderId) {
   // Only fulfill against an order the billing layer has actually marked PAID.
-  const order = getOrder(orderId);
+  const order = (await getOrder(orderId));
   if (!order || order.status !== 'PAID') return { fulfilled: false, reason: 'not-paid' };
 
   // Atomically claim: flip fulfilled=true and grab the link in one update so a

@@ -1,0 +1,55 @@
+# Legacy Nitro disposition
+
+Date: 2026-11-01. Status: **source/consumer audit complete; operational isolation
+prepared, not executed**. No source was deleted and no live setting was changed.
+
+## Verified dependency boundary
+
+The official website's inspected public chat bundle embeds Render
+`wss://muvlk.onrender.com/v1`. Its CSP permits Render, not the Nitro hostname.
+Current source has no Nitro rewrite or proxy. The verified legacy Vercel project
+remains `vercel-signaling`, root `services/vercel-signaling`, branch `main`,
+Node 24, domain `muvlk-signaling.vercel.app`.
+
+The prior read-only probe returned HTTP 200 at Nitro `/health`, but a WebSocket
+upgrade at `/api/signal` returned 426. Health alone does not establish socket
+compatibility. Current Vercel documentation supports WebSockets with Fluid
+compute; this retained adapter's deployed behavior has not been validated.
+
+The package's fresh audit still reports 13 affected dependency packages: two
+high, eight moderate and three low. `node-forge` and `source-map-js` are the high
+findings. The JSON handler trusts caller-supplied rendezvous IDs without the
+supported Render room/grant authority. A dependency-only fix would not establish
+equivalent authorization or cross-instance behavior.
+
+Unknown cached/external consumers cannot be excluded from repository source or
+safe public probes. No automatic redirect, route removal, Git disconnection,
+deployment protection change or domain retirement has been applied.
+
+## Safe operator sequence
+
+1. Review aggregate request/upgrade logs over the supported client-retention
+   window and inventory owned integrations. Avoid exporting customer identities,
+   messages or credentials. Record source commit, deployment ID and effective
+   configuration for rollback.
+2. If consumers exist, migrate them to Render's actual `/v1` protocol and
+   authentication, then validate expiry/revocation, origin/room authority,
+   cross-application isolation, reconnect and load. A URL replacement is not
+   protocol migration. Keep the old service available until that migration is
+   verified; do not describe the current prototype as secure production signaling.
+3. When evidence establishes that no required consumers remain, obtain approval
+   to isolate automatic deployments **and** public access, then retire the alias
+   safely. Merely stopping new builds leaves the vulnerable deployment public.
+4. Preserve its source/history and rollback reference. Do not fold this change
+   into the signaling-only Render service or enable the combined bot on Free.
+
+If Nitro must remain a supported production service, first patch its independent
+dependency tree, implement supported admission/grant/revocation semantics, verify
+the effective Vercel upgrade adapter and shared instance state, then run the same
+authorization/transport acceptance tests. These are not certified or completed
+by this retirement plan. No active-service rewrite was justified by the available
+consumer evidence.
+
+The target release uses the existing Render account for supported hosting/state.
+Retiring the older Vercel project is an operational action requiring approval;
+publishing this plan does not perform it.

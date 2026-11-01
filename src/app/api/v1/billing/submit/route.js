@@ -4,7 +4,7 @@ import { submitPaymentProof, findManualOrder, publicManualOrder } from '@/lib/se
 
 export const dynamic = 'force-dynamic';
 export async function POST(request) {
-  const session = developerSession(request);
+  const session = (await developerSession(request));
   if (!session) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin.' }, { status: 403 });
   try {
@@ -21,7 +21,7 @@ export async function POST(request) {
     const body = JSON.parse(raw);
     if ('screenshot' in body || 'proof' in body) return NextResponse.json({ error: 'Uploads are not supported. Submit only your transaction ID.' }, { status: 400 });
     const orderId = String(body.orderId || '');
-    const existing = findManualOrder(orderId);
+    const existing = (await findManualOrder(orderId));
     if (!existing || existing.phone !== session.phone) return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
     const order = await submitPaymentProof({ phone: session.phone, orderId, transactionId: body.transactionId, name: session.name });
     return NextResponse.json({ success: true, order: publicManualOrder(order) }, { headers: { 'Cache-Control': 'no-store' } });

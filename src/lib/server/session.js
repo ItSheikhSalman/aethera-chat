@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { serverKey } from './serverKeys.js';
-import { readStore, updateStore } from './store.js';
+import { readStore, updateStore } from './sharedStore.js';
 
 /**
  * Encrypted-session helper with persistent logout revocation.
@@ -39,7 +39,7 @@ export function signSession(payload) {
 }
 
 /** Verify + decode a token. Returns the payload or null if invalid/expired. */
-export function verifySession(token) {
+export async function verifySession(token) {
   if (typeof token !== 'string' || token.length > 4096 || !/^v2\.[A-Za-z0-9_-]+$/.test(token)) return null;
   let key;
   try {
@@ -53,15 +53,15 @@ export function verifySession(token) {
     try { payload = JSON.parse(plaintext.toString('utf8')); } finally { plaintext.fill(0); }
     if (!Number.isSafeInteger(payload.exp) || payload.exp <= Math.floor(Date.now() / 1000)) return null;
     if (payload.iat !== undefined && (!Number.isSafeInteger(payload.iat) || payload.iat > Math.floor(Date.now() / 1000) + 60 || payload.exp - payload.iat > MAX_AGE_SECONDS)) return null;
-    if (readStore('revoked_sessions', { tokens: {} }).tokens[revocationHash(token)]) return null;
+    if ((await readStore('revoked_sessions', { tokens: {} })).tokens[revocationHash(token)]) return null;
     return payload;
-  } catch { return null; }
+  } catch (error) { if (error.name === 'StateUnavailable') throw error; return null; }
   finally { key?.fill(0); }
 }
 
 /** Revocation survives restarts; persist a hash, never the session credential. */
 export async function revokeSession(token) {
-  const session = verifySession(token);
+  const session = (await verifySession(token));
   if (!session) return;
   await updateStore('revoked_sessions', { tokens: {} }, data => {
     const now = Math.floor(Date.now() / 1000);

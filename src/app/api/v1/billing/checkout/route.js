@@ -3,7 +3,7 @@ import { developerSession, sameOrigin } from '@/lib/server/developerSession';
 import { createManualOrder, publicManualOrder } from '@/lib/server/manualBilling';
 import { privateJSON } from '@/lib/server/privateRequest';
 export async function POST(request) {
-  const session = developerSession(request);
+  const session = (await developerSession(request));
   if (!session || !sameOrigin(request)) return NextResponse.json({ error: 'Sign in with WhatsApp to choose a plan.' }, { status: 401 });
   try {
     const { planId, interval, methodId } = await privateJSON(request, 1024);

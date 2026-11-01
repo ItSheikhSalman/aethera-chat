@@ -10,7 +10,7 @@ export async function POST(request) {
   try {
     const body = await privateJSON(request, 2048);
     // Account identity comes only from the bot-verified sender.
-    const identity = verifyWhatsAppOTP({ code: body.code, phone: body.phone, rateKey: process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local' : 'local' });
+    const identity = (await verifyWhatsAppOTP({ code: body.code, phone: body.phone, rateKey: process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local' : 'local' }));
     const token = signSession({ email: identity.email, phone: identity.phone, name: identity.name, authMethod: 'whatsapp' });
     const response = NextResponse.json({ success: true }, { headers: { 'Cache-Control': 'no-store' } });
     response.cookies.set(SESSION_COOKIE, token, cookieOptions());

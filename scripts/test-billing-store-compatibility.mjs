@@ -15,8 +15,9 @@ const previous = execFileSync('git', ['show', main + ':src/lib/server/store.js']
 const current = fs.readFileSync('src/lib/server/store.js', 'utf8');
 const dependency = pathToFileURL(path.join(root, 'src/lib/server/serverKeys.js')).href;
 for (const [name, source] of [['previous', previous], ['current', current]]) {
-  assert.ok(source.includes("from './serverKeys.js'"));
-  fs.writeFileSync(path.join(folder, name + '.mjs'), source.replace("from './serverKeys.js'", 'from ' + JSON.stringify(dependency)));
+  const envelopeDependency = pathToFileURL(path.join(root, 'src/lib/server/storeEnvelope.js')).href;
+  assert.ok(source.includes(name === 'previous' ? "from './serverKeys.js'" : "from './storeEnvelope.js'"));
+  fs.writeFileSync(path.join(folder, name + '.mjs'), source.replace("from './serverKeys.js'", 'from ' + JSON.stringify(dependency)).replace("from './storeEnvelope.js'", 'from ' + JSON.stringify(envelopeDependency)));
 }
 fs.writeFileSync(path.join(folder, 'worker.mjs'), `
 import assert from 'node:assert/strict';

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
-import { readStore, writeStore, updateStore } from './store.js';
+import { readStore, updateStore } from './sharedStore.js';
 const scrypt = promisify(crypto.scrypt);
 let passwordJobs = 0;
 async function passwordDigest(password, salt) {
@@ -9,96 +9,82 @@ async function passwordDigest(password, salt) {
   try { return await scrypt(password, salt, 32); }
   finally { passwordJobs--; }
 }
-const rooms = globalThis.__muvlkDirectory ||= new Map();
-const attempts = globalThis.__muvlkRoomAttempts ||= new Map();
-const limits = globalThis.__muvlkDirectoryLimits ||= new Map();
 const EMPTY = { rooms: [] };
-let imported = Boolean(globalThis.__muvlkEncryptedDirectoryMigrated);
-function refreshRooms() {
-  const data = readStore('rooms', EMPTY), now = Date.now();
-  const live = data.rooms.filter(room => room.expiresAt > now);
-  let changed = live.length !== data.rooms.length;
-  if (!imported) {
-    for (const room of rooms.values()) {
-      if (room.expiresAt > now && !live.some(value => value.roomId === room.roomId)) { live.push(room); changed = true; }
-    }
+const LIMITS = { attempts: {}, limits: {} };
+export async function rateLimitRoom(key, limit = 30) {
+  const allowed = await updateStore('room_limits', LIMITS, state => {
+    const now = Date.now();
+    for (const [id, value] of Object.entries(state.limits)) if (value.until <= now) delete state.limits[id];
+    const id = crypto.createHash('sha256').update(key).digest('hex');
+    if (!state.limits[id] && Object.keys(state.limits).length >= 20000) return false;
+    const bucket = state.limits[id] ||= { count: 0, until: now + 60000 };
+    return ++bucket.count <= limit;
+  });
+  if (!allowed) throw new Error('Too many requests. Please wait a minute.');
+}
+async function liveRoom(id) {
+  const data = await readStore('rooms', EMPTY);
+  if (data.rooms.some(room => room.expiresAt <= Date.now())) {
+    await updateStore('rooms', EMPTY, current => { current.rooms = current.rooms.filter(room => room.expiresAt > Date.now()); });
   }
-  if (changed) writeStore('rooms', { rooms: live });
-  imported = true; globalThis.__muvlkEncryptedDirectoryMigrated = true;
-  rooms.clear();
-  for (const room of live) rooms.set(room.roomId, room);
+  return data.rooms.find(room => room.roomId === String(id || '').trim().toUpperCase() && room.expiresAt > Date.now()) || null;
 }
-export function rateLimitRoom(key, limit = 30) {
-  const now = Date.now();
-  for (const [id, value] of limits) if (value.until <= now) limits.delete(id);
-  const bucket = limits.get(key) || { count: 0, until: now + 60000 };
-  if (++bucket.count > limit || limits.size > 20000) throw new Error('Too many requests. Please wait a minute.');
-  limits.set(key, bucket);
-}
-function liveRoom(id) {
-  refreshRooms();
-  const room = rooms.get(String(id || '').trim().toUpperCase());
-  if (!room || room.expiresAt <= Date.now()) { if (room) rooms.delete(room.roomId); return null; }
-  return room;
-}
-export function publicRoom(id) {
-  const room = liveRoom(id);
+export async function publicRoom(id) {
+  const room = (await liveRoom(id));
   if (!room) return null;
   return { roomId: room.roomId, title: room.title, hasPassword: Boolean(room.passwordHash), requiresApproval: room.requiresApproval, locked: room.locked, expiresAt: new Date(room.expiresAt).toISOString() };
 }
 export async function registerRoom({ title = 'Private room', password = '', requiresApproval = false, hostPub, expiresInMinutes = 240, customCode = '' }) {
-  refreshRooms();
-  for (const [id, value] of rooms) if (value.expiresAt <= Date.now()) rooms.delete(id);
-  if (rooms.size >= 10000) throw new Error('Room capacity reached. Please try again later.');
   if (!/^[a-f0-9]{130}$/i.test(hostPub || '')) throw new Error('A valid host public key is required.');
   if (typeof password !== 'string' || password.length > 128) throw new Error('Password must be at most 128 characters.');
   if (customCode && !/^[A-Z0-9]{6}$/.test(customCode)) throw new Error('Room code must be six letters or numbers.');
   let roomId = customCode;
-  if (roomId && liveRoom(roomId)) throw new Error('This room code is already in use.');
-  if (!roomId) do { roomId = Array.from(crypto.randomBytes(6), n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join(''); } while (rooms.has(roomId));
+  if (roomId && (await liveRoom(roomId))) throw new Error('This room code is already in use.');
+  if (!roomId) do { roomId = Array.from(crypto.randomBytes(6), n => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n % 32]).join(''); } while (await liveRoom(roomId));
   const salt = crypto.randomBytes(16).toString('hex');
   const room = { roomId, title: String(title).slice(0, 100), requiresApproval: Boolean(requiresApproval), hostPub, secret: crypto.randomBytes(32).toString('hex'), manageToken: crypto.randomBytes(32).toString('hex'), salt, passwordHash: password ? (await passwordDigest(password, salt)).toString('hex') : null, locked: false, expiresAt: Date.now() + Math.min(1440, Math.max(5, Number(expiresInMinutes) || 240)) * 60000 };
-  if (liveRoom(roomId)) throw new Error('This room code is already in use.');
+  if ((await liveRoom(roomId))) throw new Error('This room code is already in use.');
   await updateStore('rooms', EMPTY, data => {
     data.rooms = data.rooms.filter(value => value.expiresAt > Date.now());
     if (data.rooms.some(value => value.roomId === roomId)) throw new Error('This room code is already in use.');
     if (data.rooms.length >= 10000) throw new Error('Room capacity reached. Please try again later.');
     data.rooms.push(room);
   });
-  return { ...publicRoom(roomId), secret: room.secret, hostPub: room.hostPub, manageToken: room.manageToken };
+  return { ...(await publicRoom(roomId)), secret: room.secret, hostPub: room.hostPub, manageToken: room.manageToken };
 }
 export async function joinDirectoryRoom({ roomId, password = '', client = 'local' }) {
-  const room = liveRoom(roomId);
+  const room = (await liveRoom(roomId));
   if (!room) throw new Error('Room not found or expired. Check the code with your host.');
   if (room.locked) throw new Error('The host has locked this room.');
-  const key = client + ':' + room.roomId;
-  const now = Date.now();
-  for (const [id, value] of attempts) if (value.until <= now) attempts.delete(id);
-  if (!attempts.has(key) && attempts.size >= 20000) throw new Error('Room access is busy. Please retry shortly.');
-  const entry = attempts.get(key) || { count: 0, until: now + 60000 };
-  if (entry.count >= 5) throw new Error('Too many incorrect passwords. Try again in one minute.');
+  const key = crypto.createHash('sha256').update(client + ':' + room.roomId).digest('hex');
+  const allowed = await updateStore('room_limits', LIMITS, state => {
+    const now = Date.now();
+    for (const [id, value] of Object.entries(state.attempts)) if (value.until <= now) delete state.attempts[id];
+    if (!state.attempts[key] && Object.keys(state.attempts).length >= 20000) return false;
+    const entry = state.attempts[key] ||= { count: 0, until: now + 60000 };
+    return ++entry.count <= 5;
+  });
+  if (!allowed) throw new Error('Too many incorrect passwords. Try again in one minute.');
   if (room.passwordHash) {
     const expectedHash = room.passwordHash;
     if (typeof password !== 'string' || !password || password.length > 128) throw new Error('Enter the room password.');
-    entry.count++; attempts.set(key, entry);
     const actual = await passwordDigest(password, room.salt);
     if (!crypto.timingSafeEqual(actual, Buffer.from(expectedHash, 'hex'))) throw new Error('Incorrect room password. Please try again.');
   }
-  const current = liveRoom(roomId);
+  const current = (await liveRoom(roomId));
   if (!current || current.secret !== room.secret) throw new Error('Room not found or expired.');
   if (current.locked) throw new Error('The host has locked this room.');
   if (current.passwordHash !== room.passwordHash) throw new Error('Room access changed while checking your password. Please try again.');
-  attempts.delete(key);
-  return { ...publicRoom(room.roomId), secret: room.secret, hostPub: room.hostPub };
+  await updateStore('room_limits', LIMITS, state => { delete state.attempts[key]; });
+  return { ...(await publicRoom(room.roomId)), secret: room.secret, hostPub: room.hostPub };
 }
 export async function manageDirectoryRoom(id, token, changes) {
-  const room = liveRoom(id);
+  const room = (await liveRoom(id));
   if (!room || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(room.manageToken))) throw new Error('Invalid room management credentials.');
   if (changes.end) return updateStore('rooms', EMPTY, data => {
     const current = data.rooms.find(value => value.roomId === room.roomId);
     if (!current || current.manageToken !== token) throw new Error('Invalid room management credentials.');
     data.rooms = data.rooms.filter(value => value !== current);
-    rooms.delete(room.roomId);
     return { ended: true };
   });
   let nextHash;
@@ -113,5 +99,5 @@ export async function manageDirectoryRoom(id, token, changes) {
     if (typeof changes.requiresApproval === 'boolean') current.requiresApproval = changes.requiresApproval;
     if (typeof changes.locked === 'boolean') current.locked = changes.locked;
   });
-  return publicRoom(room.roomId);
+  return (await publicRoom(room.roomId));
 }

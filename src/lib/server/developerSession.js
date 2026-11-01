@@ -1,7 +1,7 @@
 import { verifySession, SESSION_COOKIE } from './session.js';
-export function developerSession(request) {
+export async function developerSession(request) {
   try {
-    const session = verifySession(request.cookies.get(SESSION_COOKIE)?.value);
+    const session = (await verifySession(request.cookies.get(SESSION_COOKIE)?.value));
     return session?.authMethod === 'whatsapp' && session.phone && session.email === session.phone + '@whatsapp.muvlk.io' ? session : null;
   } catch { return null; }
 }

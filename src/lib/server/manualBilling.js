@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { readStore, updateStore } from './store.js';
+import { readStore, updateStore } from './sharedStore.js';
 import { getPlan, getPlanPrice } from '../payments/plans.js';
 import { normalizePhone, normalizeWhatsAppName, accountEmail, adminNumbers, botConfigured } from './whatsappAuth.js';
 import { readBotSettings, botSetting } from './botSettings.js';
@@ -15,11 +15,11 @@ export function paymentConfiguration() {
   } catch { /* Missing configuration is shown as unavailable. */ }
   return { configured: botConfigured() && adminNumbers().length > 0 && methods.length > 0, methods };
 }
-export function customerOrders(phone) {
-  return readStore(STORE, EMPTY).orders.filter(o => o.phone === normalizePhone(phone)).slice(0, 30);
+export async function customerOrders(phone) {
+  return (await readStore(STORE, EMPTY)).orders.filter(o => o.phone === normalizePhone(phone)).slice(0, 30);
 }
-export function findManualOrder(id) {
-  return readStore(STORE, EMPTY).orders.find(o => o.orderId === id && o.provider === 'whatsapp') || null;
+export async function findManualOrder(id) {
+  return (await readStore(STORE, EMPTY)).orders.find(o => o.orderId === id && o.provider === 'whatsapp') || null;
 }
 export function publicManualOrder(order) {
   const { proof, reviewedBy, ...publicOrder } = order;
@@ -86,7 +86,7 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
     return order;
   });
 }
-export function pendingReviews(admin) {
+export async function pendingReviews(admin) {
   if (!adminNumbers().includes(normalizePhone(admin))) throw new Error('Administrator access required.');
-  return readStore(STORE, EMPTY).orders.filter(o => o.provider === 'whatsapp' && o.status === 'SUBMITTED').slice(0, 30);
+  return (await readStore(STORE, EMPTY)).orders.filter(o => o.provider === 'whatsapp' && o.status === 'SUBMITTED').slice(0, 30);
 }

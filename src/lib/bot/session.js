@@ -1,4 +1,4 @@
-import { readStore, updateStore } from '../server/store';
+import { readStore, updateStore } from '../server/sharedStore.js';
 
 /**
  * Per-conversation state, keyed by "<providerId>:<from>". Kept tiny and
@@ -9,8 +9,8 @@ const FALLBACK = { sessions: {} };
 
 const keyFor = (providerId, from) => `${providerId}:${from}`;
 
-export function getSession(providerId, from) {
-  const data = readStore(STORE, FALLBACK);
+export async function getSession(providerId, from) {
+  const data = (await readStore(STORE, FALLBACK));
   return data.sessions[keyFor(providerId, from)] || { state: 'START', data: {} };
 }
 

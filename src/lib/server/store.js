@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'node:crypto';
-import { serverKey } from './serverKeys.js';
+import { openStore, sealStore } from './storeEnvelope.js';
 
 /**
  * Tiny durable JSON store for the self-hosted single-instance deployment.
@@ -14,6 +14,7 @@ import { serverKey } from './serverKeys.js';
 const DATA_DIR = path.resolve(process.env.MUVLK_DATA_DIR || path.join(process.cwd(), 'data'));
 
 function ensureDir() {
+  if (process.env.MUVLK_STATE_BACKEND === 'postgres' || process.env.VERCEL || process.env.RENDER) throw new Error('Hosted account state requires PostgreSQL.');
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
   }
@@ -37,15 +38,7 @@ export function readStore(name, fallback = {}) {
       writeStore(name, record);
       return record;
     }
-    const key = serverKey('storage');
-    let plaintext;
-    try {
-      const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(record.nonce, 'base64'));
-      decipher.setAAD(Buffer.from('muvlk-store-v1:' + name));
-      decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
-      plaintext = Buffer.concat([decipher.update(Buffer.from(record.ciphertext, 'base64')), decipher.final()]);
-      return JSON.parse(plaintext.toString('utf8'));
-    } finally { key.fill(0); plaintext?.fill(0); }
+    return openStore(name, record);
   } catch (err) {
     console.error('[store] Account storage could not be authenticated or read.');
     throw new Error('Account storage is unavailable. Please contact the operator.');
@@ -56,14 +49,11 @@ export function writeStore(name, data) {
   ensureDir();
   const fp = filePath(name);
   const tmp = `${fp}.${crypto.randomUUID()}.tmp`;
-  const key = serverKey('storage'), nonce = crypto.randomBytes(12);
   try {
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
-    cipher.setAAD(Buffer.from('muvlk-store-v1:' + name));
-    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
+    const record = sealStore(name, data);
     const descriptor = fs.openSync(tmp, 'wx', 0o600);
     try {
-      fs.writeFileSync(descriptor, JSON.stringify({ format: 'muvlk-store-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') }));
+      fs.writeFileSync(descriptor, JSON.stringify(record));
       fs.fsyncSync(descriptor);
     } finally { fs.closeSync(descriptor); }
     fs.renameSync(tmp, fp);
@@ -72,7 +62,6 @@ export function writeStore(name, data) {
       try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
     }
   } finally {
-    key.fill(0);
     try { fs.unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   }
 }

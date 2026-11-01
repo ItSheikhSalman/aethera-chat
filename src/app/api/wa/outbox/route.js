@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { isBotRequest } from '@/lib/server/whatsappAuth';
-import { pendingWhatsAppNotifications, markWhatsAppNotificationDelivered } from '@/lib/server/whatsappOutbox';
+import { claimWhatsAppNotifications, markWhatsAppNotificationDelivered } from '@/lib/server/whatsappOutbox';
 import { privateJSON } from '@/lib/server/privateRequest';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request) {
   if (!isBotRequest(request)) return NextResponse.json({ error: 'Unauthorized bot bridge.' }, { status: 401 });
-  const notifications = pendingWhatsAppNotifications().map(item => ({ id: item.id, to: item.to, text: item.text, type: item.type }));
+  const notifications = (await claimWhatsAppNotifications()).map(item => ({ id: item.id, to: item.to, text: item.text, type: item.type }));
   return NextResponse.json({ notifications }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(request) {

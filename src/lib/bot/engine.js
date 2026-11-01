@@ -14,7 +14,7 @@ export async function handleMessage({ from, text = '', replyTo, name }) {
     const url = botSetting('MUVLK_PUBLIC_URL', 'publicUrl', 'http://localhost:3000').replace(/\/$/, '');
     result.replies.push('Your login code: *' + code + '*\n\nEnter it at ' + url + '/developer\nValid for 10 minutes.');
   } else if (command === 'done' && replyTo && adminNumbers().includes(phone)) {
-    const review = findPaymentReviewMessage(phone, replyTo);
+    const review = (await findPaymentReviewMessage(phone, replyTo));
     if (!review) return result;
     const order = await reviewPayment({ admin: phone, orderId: review.orderId, approve: true });
     result.replies.push('Plan approved. ' + getPlan(order.planId).name + ' is active for +' + order.phone + '.\nOrder: ' + order.orderId);

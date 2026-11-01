@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { readStore, updateStore } from './store.js';
+import { readStore, updateStore } from './sharedStore.js';
 import { getPlan } from '../payments/plans.js';
 
 /**
@@ -44,13 +44,13 @@ export async function attachCheckout(orderId, { prepayId, checkoutUrl }) {
   });
 }
 
-export function getOrder(orderId) {
-  const data = readStore(STORE, FALLBACK);
+export async function getOrder(orderId) {
+  const data = (await readStore(STORE, FALLBACK));
   return data.orders.find((x) => x.orderId === orderId) || null;
 }
 
-export function listOrders(email) {
-  const data = readStore(STORE, FALLBACK);
+export async function listOrders(email) {
+  const data = (await readStore(STORE, FALLBACK));
   return data.orders.filter((o) => (email ? o.email === String(email).toLowerCase() : true));
 }
 
@@ -117,15 +117,15 @@ export async function deactivateByEmail(email) {
   });
 }
 
-export function getSubscription(email) {
-  const data = readStore(STORE, FALLBACK);
+export async function getSubscription(email) {
+  const data = (await readStore(STORE, FALLBACK));
   const sub = data.subscriptions[String(email).toLowerCase()] || null;
   if (sub?.expiresAt && Date.parse(sub.expiresAt) <= Date.now()) return { ...sub, status: 'expired' };
   return sub;
 }
 
 /** Is there an ACTIVE paid subscription for this email? (paywall gate) */
-export function hasActiveSubscription(email) {
-  const sub = getSubscription(email);
+export async function hasActiveSubscription(email) {
+  const sub = (await getSubscription(email));
   return Boolean(sub && sub.status === 'active');
 }

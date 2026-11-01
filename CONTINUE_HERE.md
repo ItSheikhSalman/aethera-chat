@@ -1,6 +1,100 @@
 # Chat and video work: continuation memory
 
-## Latest checkpoint: release-blocker fixes, feature-branch backup
+## Latest checkpoint: PostgreSQL shared-state implementation
+
+Updated 2026-11-01. The user authorized implementing durable shared state and
+committing/pushing reviewed source only to `integration/signaling-bot-monorepo`.
+They explicitly want the existing Render account for all hosting/state; no new
+provider account, paid resource, production mutation or main release is approved.
+The current Vercel website and existing Render signaling remain untouched until
+approved cutover. Do not ask again for the verified hosting configuration below.
+
+Read `docs/FINAL_PRODUCTION_FIX_REPORT.md`, `docs/RENDER_SHARED_STATE_RELEASE.md`
+and `docs/NITRO_RETIREMENT_PLAN.md`. The PostgreSQL adapter preserves the existing
+encrypted envelope and billing rules. Website callers now await shared state;
+transactions coordinate billing/keys, OTP single use/budgets and bot-event results.
+Outbox claims/ACKs and room metadata/limits are shared. Hosted Vercel/Render code
+refuses the filesystem fallback. No database schema or missing records initialize
+automatically; migration/backup tools require explicit offline/empty-target steps.
+
+Final local evidence: PostgreSQL 17 groups including real server restart, verified
+TLS, connection-loss rollback, concurrent approval/OTP/key/outbox tests; 11 offline
+migration guards; full Phase 1-5/browser/bot/signaling suites and production build
+pass. Nitro dependency audit still fails with 13 affected packages (2 high);
+other audited packages pass. See report for exact commands and artifact manifests.
+Fault tests found and fixed a checked-out PostgreSQL client crash and an IP-host
+TLS verification mismatch; final reruns pass. Test clusters were stopped.
+
+Render Free Postgres expires after 30 days. Production requires an approved
+non-expiring Render database with verified backup/restore. Its internal TLS uses
+self-signed certificates without verify-full support; use the external URL with
+verified TLS and appropriate network rules unless a verified private path is
+established. Do not weaken TLS. No resources were provisioned or credentials read.
+Keep the existing standalone bot and signaling-only Render service unchanged.
+
+Nitro has no current official website caller, but unknown external consumers remain
+unverified. Only an isolation/retirement plan was prepared; no active service was
+disabled. Main remains blocked on Render migration/staging/rollback and an approved
+Nitro disposition. Do not describe documentation as completed operational isolation.
+
+Source base/remote at final preflight: `da21d9a17010e4398e4bb923ec1d27bca7753159`.
+Resolve the new checkpoint with `git log -1 --format=%H -- docs/FINAL_PRODUCTION_FIX_REPORT.md`
+and verify the integration remote. Main remains `ccd0cb7`, Phase 5 `3be0e42`,
+original bot `1fd75c8`; preserve all three. Snapshot:
+`artifacts/workspace-snapshots/shared-state-R6vpNn`. Keep unrelated
+`.max/project-context.json` and `hpke-reference.tmp.md` unchanged/uncommitted.
+
+## Historical checkpoint: final production deployment audit
+
+Updated 2026-11-01. Read `docs/FINAL_PRODUCTION_DEPLOYMENT_AUDIT.md` first.
+The user supplied verified dashboard configuration; do not request it again:
+
+- Vercel `muvlk`: `ItSheikhSalman/aethera-chat`, main, root `./`, Next.js
+  defaults, Node 24.x, `muvlk.vercel.app`.
+- Vercel `vercel-signaling`: same repository/main, root
+  `services/vercel-signaling`, Nitro, Node 24.x, `muvlk-signaling.vercel.app`.
+- Render `muvlk`: same repository/main, root `services/signaling-server`,
+  Virginia/US East, actual build `npm install`, `/healthz`, WebSocket `/v1`.
+  Source Blueprint recommends `npm ci`; no setting was changed.
+
+Local/fetched integration HEAD is `da21d9a17010e4398e4bb923ec1d27bca7753159`;
+main remains `ccd0cb7678ac12d9a44fa7f6c0890a042e6d7e64` and is an ancestor.
+This task is audit only: no main or feature push, commit, deployment, production
+configuration/secret changes, purchases, customer-record access or real sends.
+
+The current public chat bundle directly embeds `wss://muvlk.onrender.com/v1`;
+CSP permits Render and not the Nitro hostname. Render health/socket probes pass.
+Nitro health returns 200 but its socket upgrade returns 426. Current official
+website code does not require Nitro; aggregate logs are still needed to exclude
+older/external consumers. Do not silently disable it. Its independent dependency
+audit still has 13 affected packages (2 high). Current Vercel provider docs support
+WebSockets with Fluid compute; do not repeat the obsolete categorical claim that
+Vercel cannot host WebSockets. Legacy adapter/runtime compatibility is unverified.
+
+Vercel documents a read-only filesystem and writable temporary scratch space.
+The local encrypted JSON billing/key/revocation/room stores are therefore not a
+durable shared Vercel backend. A synthetic independent-process test confirms OTP
+verification fails across processes. Recommend an approved shared transactional
+backend (PostgreSQL) or approved persistent single-writer host, with protected
+backup/reconciliation/restore. No adapter or database was introduced. Keep the
+existing bot unchanged in production and Render signaling-only; do not enable
+the combined bot on Free. Historical record completeness is unknown and private
+records were not inspected.
+
+Fresh production build, broad Phase 1-5, V3, signaling, billing/authentication,
+bot, browser, storage and isolation regressions pass. Root/SDK/signaling/bot
+dependency audits pass; Nitro fails. Evidence manifests and exact commands are
+in the report. Safe local code change: the legacy production-rendezvous diagnostic
+now requires an explicit validated target; its guard test opens zero sockets.
+No application, billing, V3 or deployment behavior changed.
+
+Snapshot: `artifacts/workspace-snapshots/production-audit-i9NkGy`. Preserve
+unrelated `.max/project-context.json` and `hpke-reference.tmp.md`, the Phase 5
+branch and original bot repository. Remaining release gates: durable shared
+state, approved Nitro disposition and verified cutover/rollback evidence.
+No repeated dashboard-tool attempt or hosting question is needed.
+
+## Historical checkpoint: release-blocker fixes, feature-branch backup
 
 Updated 2026-11-01. The user authorizes committing and pushing the reviewed
 formatting fixes, release-blocker documentation and synthetic billing tests

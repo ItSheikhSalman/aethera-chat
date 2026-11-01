@@ -29,11 +29,11 @@ const { createMediaCounterAllocator, setupSenderEncryption, setupReceiverDecrypt
 
 const mail = '12025550199@whatsapp.muvlk.io';
 const token = signSession({ phone: '12025550199', email: mail, authMethod: 'whatsapp' });
-check('Encrypted session authenticates before logout', verifySession(token)?.email === mail);
+check('Encrypted session authenticates before logout', (await verifySession(token))?.email === mail);
 await revokeSession(token);
-check('Captured session cookie is rejected after logout', verifySession(token) === null);
+check('Captured session cookie is rejected after logout', (await verifySession(token)) === null);
 check('Revocation stores only hashes and expiry', !JSON.stringify(readStore('revoked_sessions')).includes(token) && !JSON.stringify(readStore('revoked_sessions')).includes(mail));
-const restart = spawn(process.execPath, ['--input-type=module', '-e', "import {verifySession} from './src/lib/server/session.js';let value='';for await(const chunk of process.stdin)value+=chunk;console.log(verifySession(value)===null);"], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+const restart = spawn(process.execPath, ['--input-type=module', '-e', "import {verifySession} from './src/lib/server/session.js';let value='';for await(const chunk of process.stdin)value+=chunk;console.log((await verifySession(value))===null);"], { env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
 let restartOutput = ''; restart.stdout.on('data', data => { restartOutput += data; });
 restart.stdin.end(token);
 check('Logout revocation survives a fresh process', await new Promise(resolve => restart.on('exit', resolve)) === 0 && restartOutput.trim() === 'true');

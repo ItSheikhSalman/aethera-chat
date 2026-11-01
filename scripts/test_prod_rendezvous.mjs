@@ -1,12 +1,24 @@
 import crypto from 'crypto';
 
-const SIGNAL_URL = process.env.SIGNAL_URL || 'wss://muvlk.vercel.app/api/signal';
+// Legacy JSON/Nitro diagnostic, not a test of the authenticated /v1 protocol.
+// Require an explicit isolated target so running this file cannot create live rooms by default.
+export function legacyTestEndpoint(value = process.env.SIGNAL_URL) {
+  if (!value) throw new Error('Set SIGNAL_URL to an isolated legacy test service. No production target is selected by default.');
+  let url;
+  try { url = new URL(value); }
+  catch { throw new Error('SIGNAL_URL must be a valid isolated ws/wss endpoint.'); }
+  if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error('SIGNAL_URL must be a ws/wss endpoint without credentials, query parameters or a fragment.');
+  }
+  return url.href;
+}
 
 function randomHex(bytes) {
   return crypto.randomBytes(bytes).toString('hex');
 }
 
 export async function runRendezvousAttempt(runIndex = 1) {
+  const SIGNAL_URL = legacyTestEndpoint();
   const rendezvousId = randomHex(32); // 64 hex chars
   const hostPeerId = randomHex(16);   // 32 hex chars
   const guestPeerId = randomHex(16);  // 32 hex chars
@@ -133,6 +145,7 @@ export async function runRendezvousAttempt(runIndex = 1) {
 }
 
 async function main() {
+  const SIGNAL_URL = legacyTestEndpoint();
   console.log(`Starting rendezvous verification against: ${SIGNAL_URL}`);
   const runs = parseInt(process.argv[2] || '1', 10);
   const results = [];

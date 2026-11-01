@@ -1,5 +1,10 @@
 # Render deployment preparation
 
+Current shared-state implementation and the user's Render-only target are in
+`RENDER_SHARED_STATE_RELEASE.md`. Verified project/root/branch settings from the
+user are recorded in `FINAL_PRODUCTION_DEPLOYMENT_AUDIT.md`; those facts supersede
+the historical dashboard-unknown notes below. No production change was made.
+
 No deployment, production environment change, DNS change, database migration or
 paid resource provisioning is authorized by this source change.
 

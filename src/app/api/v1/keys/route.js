@@ -6,13 +6,13 @@ import { developerSession, sameOrigin } from '@/lib/server/developerSession';
 import { privateJSON } from '@/lib/server/privateRequest';
 const unauthorized = () => NextResponse.json({ error: 'Sign in with WhatsApp first.' }, { status: 401 });
 export async function GET(request) {
-  const session = developerSession(request);
+  const session = (await developerSession(request));
   if (!session) return unauthorized();
-  const sub = getSubscription(session.email), plan = sub?.status === 'active' ? getPlan(sub.planId) : null;
-  return NextResponse.json({ keys: listKeys(session.email), plan: plan?.id || 'community', quota: plan?.apiKeyQuota || 0, used: countActiveKeys(session.email) }, { headers: { 'Cache-Control': 'no-store' } });
+  const sub = (await getSubscription(session.email)), plan = sub?.status === 'active' ? getPlan(sub.planId) : null;
+  return NextResponse.json({ keys: (await listKeys(session.email)), plan: plan?.id || 'community', quota: plan?.apiKeyQuota || 0, used: (await countActiveKeys(session.email)) }, { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(request) {
-  const session = developerSession(request);
+  const session = (await developerSession(request));
   if (!session || !sameOrigin(request)) return unauthorized();
   try {
     const { name } = await privateJSON(request, 1024);
@@ -22,7 +22,7 @@ export async function POST(request) {
   } catch (error) { return NextResponse.json({ error: error.message }, { status: 403 }); }
 }
 export async function DELETE(request) {
-  const session = developerSession(request);
+  const session = (await developerSession(request));
   if (!session || !sameOrigin(request)) return unauthorized();
   const id = new URL(request.url).searchParams.get('id');
   if (!id) return NextResponse.json({ error: 'Key ID is required.' }, { status: 400 });

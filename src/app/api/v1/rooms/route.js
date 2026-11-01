@@ -15,7 +15,7 @@ export async function POST(request) {
     const rawKey = (request.headers.get('authorization') || request.headers.get('x-api-key') || '').replace(/^Bearer\s+/i, '').trim();
     const key = rawKey ? await verifyKey(rawKey) : null;
     if (rawKey && !key) return json({ error: 'Invalid, revoked or expired API key.' }, 401);
-    rateLimitRoom('api-create:' + (key?.id || 'community'), key ? 60 : 20);
+    (await rateLimitRoom('api-create:' + (key?.id || 'community'), key ? 60 : 20));
     const body = await privateJSON(request, 8192);
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Send a JSON object.' }, 400);
     const origin = requestOrigin(request);
@@ -48,7 +48,7 @@ export async function POST(request) {
   } catch (error) { return json({ error: error.message || 'Could not create room.' }, /Too many/.test(error.message) ? 429 : 400); }
 }
 export async function GET(request) {
-  const room = publicRoom(new URL(request.url).searchParams.get('roomId'));
+  const room = (await publicRoom(new URL(request.url).searchParams.get('roomId')));
   return room ? json({ exists: true, roomId: room.roomId, metadata: room }) : json({ exists: false, error: 'Room not found or expired.' }, 404);
 }
 export async function DELETE(request) {
