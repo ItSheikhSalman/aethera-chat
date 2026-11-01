@@ -1,5 +1,45 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: final production candidate
+
+Updated 2026-11-01. Continue from `integration/signaling-bot-monorepo`; starting
+HEAD was `0fb0410019ade9c3393182e4248ad2bb9d628339`. The current user authorizes
+reviewed/tested source commits and pushes to this integration branch only.
+No main push, deployment, paid resources, real billing migration or production
+credential/configuration changes. Do not automatically move Vercel to Render.
+
+Read `docs/MUVLK_FINAL_COMPLETION_REPORT.md`, the production checklist, security
+gap report, database migration and rollback runbooks. Resolve the candidate with
+`git log -1 --format=%H -- docs/MUVLK_FINAL_COMPLETION_REPORT.md` and verify the
+remote. Preserve Phase 5, original bot repo, `.max/project-context.json` and
+`hpke-reference.tmp.md`. Snapshot: `artifacts/workspace-snapshots/final-resume-T6J1p7`.
+
+New source hardens nested/uncertain PostgreSQL transactions, authenticated
+readiness, safe HTTP 503/CORS behavior, migration reconciliation/uncertain restore,
+role validation and bounded bot bridge responses. Real PostgreSQL 17.6 passes
+22 groups including SCRAM/TLS, multiple processes, restart, billing/OTP, HTTP and
+real Chrome account lifecycle; optional ciphertext driver passes seven groups.
+Full core/SDK/isolation/standard-room media/files and production build pass.
+Initial outdated bridge mock, HTTP status/cookie harness and stale docs build
+failures are preserved; corrected runs pass. See final report for exact artifacts.
+
+Nitro locked dependencies now have zero high/critical advisories but retain eight
+moderate/two low. Normal install/build/local WebSockets pass. Authorization parity,
+unknown external consumers and real Vercel compatibility remain unresolved; no
+live project was disabled. Source/history preserved.
+
+Production remains gated on approved non-expiring Render PostgreSQL, verified
+TLS/roles/backups/restoration, authoritative historical records, protected single
+bot restoration/lease, approved Nitro disposition and staging/rollback evidence.
+The current verified Vercel site and signaling-only Render configuration remain
+unchanged. Five-minute bot checks do not defeat Render sleep.
+
+Reproduce local DB tests with `scripts/test-postgres-local.mjs`, pointing
+`MUVLK_TEST_PG_BIN` and `MUVLK_TEST_OPENSSL` at installed test binaries. Optional
+HTTP/history/browser flags require the current production/SDK builds and Chrome.
+Only synthetic loopback data is allowed. Do not restart Phase 1-5 development or
+ask again for already verified project roots/production branch settings.
+
 ## Latest checkpoint: PostgreSQL shared-state implementation
 
 Updated 2026-11-01. The user authorized implementing durable shared state and

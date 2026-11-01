@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "nitropack dev",
     "build": "nitropack build",
-    "start": "node .output/server/index.mjs"
+    "start": "node .output/server/index.mjs",
+    "test": "npm run build && node test-local.mjs"
   },
   "dependencies": {
     "nitropack": "^2.13.4"

@@ -4,7 +4,24 @@ This is preparation guidance. The Phase 5 task does not deploy, publish packages
 
 ## Components and ownership
 
-Run Next.js for the website and HTTP forwarder, plus the existing long-running Node signaling service for `/v1` WebSockets and optional integration authority. Standard rooms do not need a message database. Existing encrypted room/account/billing files need a persistent data directory and stable server encryption secret. Serverless ephemeral filesystems do not provide durable shared account storage.
+Run Next.js for the website and HTTP forwarder, plus the existing long-running Node signaling service for `/v1` WebSockets and optional integration authority. Standard rooms do not need a message database. Hosted room/account/billing metadata uses encrypted PostgreSQL shared state; local single-process development retains a file backend. Serverless ephemeral filesystems do not provide durable shared account storage.
+
+## Website shared state
+
+The encrypted PostgreSQL adapter stores billing, subscriptions, API-key metadata,
+OTP budgets, revocations, bot-event deduplication, notification intent and
+room/control metadata. It does not store standard chat messages. Hosted
+Vercel/Render requests refuse local-file fallback and never create missing records.
+Set server-only `MUVLK_STATE_BACKEND=postgres` and `MUVLK_STATE_DATABASE_URL`,
+preserve `MUVLK_STORAGE_SECRET` and `SESSION_SECRET`, and verify database
+certificate/hostname, roles, backups and authoritative historical migration.
+
+`/api/healthz` reports ready/unavailable without database details. A
+`state_unavailable` 503 is recoverable when storage returns; a
+`state_commit_uncertain` response requires checking durable operation status
+before retrying. Do not blindly retry payment approval or key issuance.
+Render signaling remains separately hosted at `/v1`; no combined bot is enabled
+by selecting the database adapter. Production provisioning is not complete.
 
 Control requests and participant WebSockets must reach the same signaling authority. Sessions, token hashes, launches and views are bounded RAM state; restarts invalidate them. Distributed authority, transparent failover and multi-replica coordination are NOT IMPLEMENTED.
 

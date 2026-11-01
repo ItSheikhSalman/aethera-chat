@@ -1,0 +1,77 @@
+# Production approval checklist
+
+Classification: source candidate IMPLEMENTED / locally TESTED; production release
+BLOCKED BY EXTERNAL DEPENDENCY. Do not push main until all operational gates pass
+and the user explicitly approves the exact deployment impact.
+
+## Source checkpoint
+
+- [ ] Record the final integration commit from the publishing response and verify
+  `git ls-remote origin refs/heads/integration/signaling-bot-monorepo` matches it.
+- [ ] Fetch again; confirm `origin/main` is an ancestor. Stop if it diverged.
+  Use a normal fast-forward only; preserve Phase 5 and the original bot repository.
+- [ ] Review current CI results and local evidence in `MUVLK_FINAL_COMPLETION_REPORT.md`.
+  No claim that newly prepared CI has run until GitHub confirms an execution.
+- [ ] Review the remaining legacy dependency advisories and the approved Nitro
+  access/deployment disposition. A clean primary dependency audit is insufficient.
+
+## Hosting choice and prerequisites
+
+Current verified configuration remains Vercel `muvlk`, main/root `./`, Next.js,
+Node 24.x, `muvlk.vercel.app`; Render `muvlk`, main/root
+`services/signaling-server`, Virginia, observed build `npm install`, `/healthz`
+and `/v1`; Vercel `vercel-signaling`, main/root `services/vercel-signaling`,
+Nitro, Node 24.x, `muvlk-signaling.vercel.app`. No dashboard settings were changed.
+
+| Consideration | A: Existing Vercel website + Render Postgres | B: Approved Render website + Render Postgres |
+| --- | --- | --- |
+| Deployment/change scope | Smallest change; existing site/domain stays | New root Node service and approved URL/callback cutover |
+| Cost | Existing website plan plus approved durable Render DB | Approved website compute plus durable DB and bot storage |
+| Cold starts/reliability | Existing Vercel execution model; validate DB reuse | Free may sleep; sustained billing availability needs suitable approved service |
+| Connections | Four per Node instance; bound burst/concurrent-instance total | Four per process; bound service instance count |
+| Resource needs | Existing Next footprint; external verified-TLS DB path | Next build/runtime memory and CPU must be measured on chosen plan |
+| Operations/rollback | Preserve domain; schema-compatible rollback | Service monitoring plus DNS/link/cookie migration and dual-host rollback control |
+| URL preservation | `muvlk.vercel.app` retained | Render cannot take ownership of a Vercel subdomain; approved domain/redirect plan required |
+| Billing safety | Same migration/quiescence/backup requirements | Same, plus prohibit overlapping website writers during cutover |
+
+Recommendation: preserve architecture A for the first safe release; it requires
+no new provider account, with PostgreSQL in the existing Render account. B remains
+prepared if the user approves moving the website. No paid resource currently has
+approval, so neither database cutover nor automatic site migration is authorized.
+Account-specific pricing, DB limits and uptime/backups must be verified before
+resource approval; no fixed costs or 24/7 availability are claimed.
+
+- [ ] Approve a non-expiring Render database, capacity and restoration/backup policy.
+- [ ] Verify certificate AND hostname, connection/network restrictions, separate
+  migration/runtime roles, secret isolation and total pool budgets.
+- [ ] Authenticate authoritative historical data, reconcile and rehearse the
+  migration/restore runbook. Missing data is a blocker, never an empty default.
+- [ ] Verify staging website readiness and real provider outage/restart behavior.
+  Website health is `/api/healthz`; application errors must remain sanitized.
+- [ ] Preserve Render signaling-only startup and existing origin/TURN/grant settings.
+  Recommended locked build `npm ci` is a future approved configuration change;
+  the observed current command remains `npm install`.
+- [ ] If architecture B is approved, build root with `npm ci && npm run build`,
+  start `npm start -- --hostname 0.0.0.0`, use platform `PORT` and `/api/healthz`.
+- [ ] Preserve `NEXT_PUBLIC_SIGNALING_URL=wss://muvlk.onrender.com/v1` and the
+  existing exact origins. Browser bundles must never contain database credentials.
+
+## Bot, Nitro and release
+
+- [ ] Approve protected non-ephemeral bot storage and verify encrypted pairing,
+  inbox and delivery-ledger restoration with a sole lease owner. No combined bot
+  on Render Free. The five-minute internal monitor cannot wake a sleeping service.
+- [ ] Reconcile uncertain notifications before enabling sends. No test sends or
+  fabricated payments. Website PostgreSQL does not replace Baileys auth storage.
+- [ ] Inventory Nitro consumers from aggregate logs; approve retirement/isolation
+  of public access AND deployment triggers, or fund/approve a supported migration.
+  Local dependency patches do not supply equivalent authorization.
+- [ ] Record successful deployment/backup IDs and a database-compatible rollback.
+- [ ] Review final impact: main can trigger both Vercel projects and Render,
+  interrupting active signaling sessions. Approve the exact change explicitly.
+- [ ] After approval, normal fast-forward main; inspect actual deployments and
+  run approved smoke tests. Never label hosting successful from a Git push alone.
+
+Server-only configuration names and exact commands are maintained in
+`RENDER_SHARED_STATE_RELEASE.md`, `RENDER_DEPLOYMENT_GUIDE.md` and the migration
+runbook. No payment records, environment values or infrastructure are changed here.

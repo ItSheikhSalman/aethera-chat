@@ -67,7 +67,7 @@ const {eventFromMessage,sendEvent}=await import('../services/whatsapp-bot/bridge
 const event=eventFromMessage({key:{id:'reply-test'}},admin,{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'ADMINREVIEW1'}}});
 assert.equal(event.replyTo,'ADMINREVIEW1');
 assert.equal(eventFromMessage({key:{id:'normal'}},phone,{conversation:'hello there'}),null);
-await sendEvent(event,loadSettings(),async(url,options)=>{assert.ok(url.endsWith('/api/wa/webhook'));assert.equal(options.headers.Authorization,'Bearer '+loadSettings().bridgeSecret);return {ok:true,json:async()=>({ok:true,replies:[]})};});
+await sendEvent(event,loadSettings(),async(url,options)=>{assert.ok(url.endsWith('/api/wa/webhook'));assert.equal(options.headers.Authorization,'Bearer '+loadSettings().bridgeSecret);return Response.json({ok:true,replies:[]});});
 const {createControlServer}=await import('../services/whatsapp-bot/control.mjs');
 process.env.WHATSAPP_CONTROL_ORIGIN='https://bot.example.test';
 let sent=0,relinked=0,controlState={state:'disconnected'};const server=createControlServer({status:()=>controlState,connect:async()=>{},disconnect:async()=>{},relink:async()=>{relinked++;},send:async()=>{sent++;}});

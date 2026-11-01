@@ -11,7 +11,7 @@ while preparing these source changes. `render.yaml` still starts signaling only.
 - Use an approved **Render Postgres** database for website shared state. The
   application role needs no database-owner, schema-creation or role-management
   privileges. Migration uses a separate operator connection.
-- The user's target is the existing Render account for the website too. Prepare
+- The user's optional target is the existing Render account for the website too. Prepare
   a separate Node web service at repository root, Node 24,
   build `npm ci && npm run build`, start `npm start -- --hostname 0.0.0.0`.
   Next respects Render's `PORT`. The current Vercel service remains untouched
@@ -81,8 +81,10 @@ state. Encrypted backup bundles preserve the original document envelopes.
    `--convert-plaintext-copy` explicitly permits legacy plaintext conversion on
    the copy. `--new-install` permits missing historical documents only for an
    independently verified new installation. It must never hide lost history.
-   New OTP/dedup/rate-budget stores may be initialized because prior process-local
-   state cannot be migrated consistently; invalidate/reissue active OTPs at cutover.
+   New OTP/dedup/rate-budget stores require an explicit reviewed
+   `--initialize-new-stores otp,bot_events,room_limits` selection if absent.
+   Missing retained `bot_sessions`/`bot_orders` also require a separate explicit
+   decision, never an implicit default. Invalidate/reissue active OTPs at cutover.
 4. Have the approved database operator create a dedicated runtime LOGIN role
    without superuser, createdb, createrole, replication, bypass-RLS or inherited
    roles. Restrict database CONNECT access and remove unrelated default grants.
@@ -92,11 +94,15 @@ state. Encrypted backup bundles preserve the original document envelopes.
 
    ```sh
    node scripts/state/transfer.mjs restore-empty-db --input backups/pre-migration.muvlk-state-backup --runtime-role muvlk_runtime --quiesced
+   node scripts/state/transfer.mjs verify-restored-db --input backups/pre-migration.muvlk-state-backup
    ```
 
    The whole import is transactional. An existing schema refuses restoration;
    no overwrite, merge, truncate or deletion mode is provided. The checkpoint
    marker is created only after every required envelope authenticates.
+   Keep writers stopped until exact record/revision/envelope and source-digest
+   reconciliation succeeds. A lost COMMIT response returns an uncertain outcome;
+   reconnect and use `verify-restored-db`. Never drop or blindly retry a target.
 6. Switch the application URL to the runtime role in staging. Verify real Render
    TLS, permissions, concurrency, connection budgets, outages and restoration
    using synthetic records. Verify the existing provider/payment workflow with
@@ -114,6 +120,13 @@ state. Encrypted backup bundles preserve the original document envelopes.
    local backup tooling is not an automatically scheduled off-site backup service.
 
 ## Correctness and limits
+
+`GET /api/healthz` reports only ready/unavailable (200/503, no-store). The bounded
+pool verifies checkpoint, required rows, encryption and record shape. Concurrent
+probes coalesce and cache for three seconds; this cache never authorizes a user.
+Account handlers return sanitized `state_unavailable` 503 errors with Retry-After.
+`state_commit_uncertain` deliberately has no automatic retry instruction: check
+the durable operation status first. Legacy room API CORS remains on errors.
 
 Transactions lock declared documents in sorted order, then update their revisions
 conditionally. Key issuance locks billing and keys together. Payment approval,

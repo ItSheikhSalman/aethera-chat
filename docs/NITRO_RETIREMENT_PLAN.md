@@ -16,9 +16,12 @@ upgrade at `/api/signal` returned 426. Health alone does not establish socket
 compatibility. Current Vercel documentation supports WebSockets with Fluid
 compute; this retained adapter's deployed behavior has not been validated.
 
-The package's fresh audit still reports 13 affected dependency packages: two
-high, eight moderate and three low. `node-forge` and `source-map-js` are the high
-findings. The JSON handler trusts caller-supplied rendezvous IDs without the
+The final candidate updates the locked Nitro runtime to 2.13.5, node-forge to
+1.4.2 and source-map-js to 1.2.2. The audit falls from 13 affected packages (two
+high) to ten (eight moderate, two low, zero high/critical). Normal `npm ci`, build
+and real loopback HTTP/WebSocket lifecycle tests pass. Remaining advisories are
+tracked in `MUVLK_SECURITY_GAP_REPORT.md`. This is source remediation; the live
+deployment was not changed. The JSON handler trusts caller-supplied rendezvous IDs without the
 supported Render room/grant authority. A dependency-only fix would not establish
 equivalent authorization or cross-instance behavior.
 
@@ -43,8 +46,8 @@ deployment protection change or domain retirement has been applied.
 4. Preserve its source/history and rollback reference. Do not fold this change
    into the signaling-only Render service or enable the combined bot on Free.
 
-If Nitro must remain a supported production service, first patch its independent
-dependency tree, implement supported admission/grant/revocation semantics, verify
+If Nitro must remain a supported production service, address the remaining
+dependency advisories, implement supported admission/grant/revocation semantics, verify
 the effective Vercel upgrade adapter and shared instance state, then run the same
 authorization/transport acceptance tests. These are not certified or completed
 by this retirement plan. No active-service rewrite was justified by the available

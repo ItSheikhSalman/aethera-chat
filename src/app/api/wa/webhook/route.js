@@ -1,9 +1,10 @@
+import { withStateErrors, isStateError } from '@/lib/server/stateResponse';
 import { NextResponse } from 'next/server';
 import { isBotRequest, normalizePhone } from '@/lib/server/whatsappAuth';
 import { processBotEvent } from '@/lib/server/botEvents';
 import { privateJSON } from '@/lib/server/privateRequest';
 export const dynamic = 'force-dynamic';
-export async function POST(request) {
+export const POST = withStateErrors(async (request) => {
   if (!isBotRequest(request)) return NextResponse.json({ error: 'Unauthorized bot bridge.' }, { status: 401 });
   try {
     const body = await privateJSON(request, 16000);
@@ -13,5 +14,8 @@ export async function POST(request) {
     const result = await processBotEvent({ id: body.id, from: phone, text: body.text, replyTo: body.replyTo, name: typeof body.name === 'string' ? body.name : '' });
     if (result.limited) return NextResponse.json({ error: 'Please slow down.' }, { status: 429 });
     return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
-  } catch (error) { return NextResponse.json({ error: error.name === 'StateUnavailable' ? 'Bot state unavailable. Retry later.' : 'Invalid bot event.' }, { status: error.name === 'StateUnavailable' ? 503 : 400 }); }
-}
+  } catch (error) {
+    if (isStateError(error)) throw error;
+    return NextResponse.json({ error: 'Invalid bot event.' }, { status: 400 });
+  }
+});

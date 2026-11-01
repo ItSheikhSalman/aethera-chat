@@ -37,7 +37,7 @@ The Phase 1 control API is operator-enabled. Console keys provision standard roo
 
 IMPLEMENTED means callable source exists. TESTED means the named local automated checks passed, not that every network or device is supported. PARTIALLY IMPLEMENTED marks a narrower feature or open acceptance gate. NOT IMPLEMENTED means absent.
 
-Live database-engine validation, physical mobile/public TURN coverage, independent security review and distributed authority remain gaps. Local tests do not certify production readiness.
+Local PostgreSQL 17.6 tests now cover website shared state and the optional ciphertext adapter. Hosted database failover/backup validation, MongoDB replica-set testing, physical mobile/public TURN coverage, independent security review and distributed authority remain gaps. Local tests do not certify production readiness.
 `,
   'getting-started': `## A communication layer with explicit boundaries
 
@@ -193,7 +193,7 @@ Attachments are encrypted live transfers, not persistent objects. They are not s
 | Isolated-origin text UI | npm.cmd --prefix packages/isolated-interface run example | Build SDK and isolated package first; separate hostnames and independent mock login |
 | SDK media and attachments | npm.cmd run test:phase4:browser | Automated Chrome fixture with synthetic media and exact file-byte verification |
 
-The first application includes Ephemeral, Local, External and Hybrid selection. Its external adapter uses a reference ciphertext file backend. The storage-server guide shows PostgreSQL/MongoDB driver injection; live engine validation remains required. These examples are local test applications and must not be deployed as production authentication.
+The first application includes Ephemeral, Local, External and Hybrid selection. Its external adapter uses a reference ciphertext file backend. The storage-server guide shows PostgreSQL/MongoDB driver injection. The PostgreSQL driver has local 17.6 engine tests; MongoDB replica-set and hosted operational validation remain required. These examples are local test applications and must not be deployed as production authentication.
 
 ## Checked recipes
 
@@ -235,7 +235,7 @@ Authenticate independently on the controlled origin. Launches are one-use and ex
 
 ### Is a database required?
 
-No message database is mandatory for standard or Ephemeral messaging. Optional encrypted server metadata already uses disk. Persistent SDK history is opt-in.
+No message database is mandatory for standard or Ephemeral messaging. Hosted billing, authentication and room/control metadata use the encrypted PostgreSQL shared-state adapter; production provisioning and historical migration require operator approval. Local single-process development retains its file backend. Persistent SDK history is separate and opt-in.
 
 ### Is the SDK post-quantum?
 

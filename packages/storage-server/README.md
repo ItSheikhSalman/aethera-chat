@@ -146,11 +146,15 @@ driver-boundary suites. Exact final counts are in the
 Tests run actual adapter code with scripted injected driver boundaries and real
 SDK ciphertext validation, authenticated Request/Response handlers, durable
 cursor signing/rotation, parameters/index calls, transactions/rollback and conflict
-paths. They are **not live PostgreSQL or MongoDB engine tests**. No psql, mongod or
-Docker executable was found in the available environment. Run deployment gates
-against your own local/staging PostgreSQL and MongoDB replica set before calling
-these adapters production validated; test concurrent writers, crash/unknown
-commit, failover, permissions, TLS, backups and load. No such results are fabricated.
+paths. The final candidate also runs `scripts/test-postgres-history.mjs` through
+the guarded disposable shared-state harness with `MUVLK_TEST_PG_HISTORY=1`.
+Real PostgreSQL 17.6 passes concurrent idempotent writes, capacity rollback,
+recipient/account/application isolation, cursor reuse after pool restart,
+corruption rejection, expiry, deletion cutoffs and quota reconciliation.
+This optional ciphertext schema is separate from website billing/control state.
+MongoDB replica-set validation, provider failover, history-schema backup/restore,
+history-driver uncertain commits and production TLS/load remain deployment gates.
+See `docs/MUVLK_FINAL_COMPLETION_REPORT.md` from the repository root for evidence.
 
 MySQL can implement equivalent unique keys/row locks/transactions; Supabase must
 apply equivalent server authentication/RLS; Firebase requires transaction/security

@@ -1,6 +1,49 @@
 import { phoneNumber } from './settings.mjs';
 import { privateEndpoint } from './security.mjs';
 
+const MAX_RESPONSE_BYTES = 262144;
+const MAX_MESSAGES = 20;
+const MAX_TEXT_LENGTH = 4000;
+
+async function readBridgeResponse(response) {
+  const invalid = () => new Error('Invalid website bridge response.');
+  const length = response.headers?.get('content-length');
+  if (length !== null && length !== undefined && (!/^\d+$/.test(length) || !Number.isSafeInteger(Number(length)) || Number(length) > MAX_RESPONSE_BYTES)) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error('Website bridge response exceeds its bound.');
+  }
+  if (!response.body?.getReader) throw invalid();
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES) throw new Error('Website bridge response exceeds its bound.');
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  let payload;
+  try {
+    payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, size)));
+  } catch { throw invalid(); }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || payload.ok !== true) throw invalid();
+  const text = value => typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT_LENGTH;
+  const recipient = value => typeof value === 'string' && /^[1-9][0-9]{7,14}$/.test(value);
+  for (const key of ['replies', 'notifications', 'forwardProofTo']) {
+    if (payload[key] !== undefined && (!Array.isArray(payload[key]) || payload[key].length > MAX_MESSAGES)) throw invalid();
+  }
+  if (payload.replies?.some(value => !text(value)) ||
+      payload.notifications?.some(value => !value || typeof value !== 'object' || Array.isArray(value) || !recipient(value.to) || !text(value.text)) ||
+      payload.forwardProofTo?.some(value => !recipient(value))) throw invalid();
+  return payload;
+}
+
 export function isBotCommand(content) {
   const text = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
   const replyTo = content?.extendedTextMessage?.contextInfo?.stanzaId;
@@ -21,6 +64,10 @@ export async function sendEvent(event, config, fetcher = fetch) {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.bridgeSecret },
     body: JSON.stringify(event), signal: AbortSignal.timeout(15000), redirect: 'error',
   });
-  if (!response.ok) throw new Error('Website bridge returned ' + response.status + '. Check the API URL and shared bridge secret.');
-  return response.json();
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    throw new Error('Website bridge returned ' + response.status + '. Check the API URL and shared bridge secret.');
+  }
+  // Validate the complete bounded response before any WhatsApp reply can be sent.
+  return readBridgeResponse(response);
 }

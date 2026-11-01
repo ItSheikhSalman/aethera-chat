@@ -1,4 +1,5 @@
-﻿import { NextResponse } from 'next/server';
+import { withStateErrors, isStateError } from '@/lib/server/stateResponse';
+import { NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { verifyKey } from '@/lib/server/apiKeys';
 import { getPlan } from '@/lib/payments/plans';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-manage-token', 'Cache-Control': 'no-store' };
 const json = (body, status = 200) => NextResponse.json(body, { status, headers: cors });
 export function OPTIONS() { return new NextResponse(null, { status: 204, headers: cors }); }
-export async function POST(request) {
+export const POST = withStateErrors(async (request) => {
   try {
     const rawKey = (request.headers.get('authorization') || request.headers.get('x-api-key') || '').replace(/^Bearer\s+/i, '').trim();
     const key = rawKey ? await verifyKey(rawKey) : null;
@@ -45,16 +46,22 @@ export async function POST(request) {
       expiresInMinutes: Math.round((Date.parse(room.expiresAt) - Date.now()) / 60000),
       iframeSnippet: `<iframe src="${embedUrl.replace(/&/g, '&amp;')}" title="Muvlk room" allow="camera; microphone; display-capture; autoplay" style="width:100%;height:650px;border:0;border-radius:12px;"></iframe>`,
     }, 201);
-  } catch (error) { return json({ error: error.message || 'Could not create room.' }, /Too many/.test(error.message) ? 429 : 400); }
-}
-export async function GET(request) {
+  } catch (error) {
+    if (isStateError(error)) throw error;
+    return json({ error: error.message || 'Could not create room.' }, /Too many/.test(error.message) ? 429 : 400);
+  }
+}, { headers: cors });
+export const GET = withStateErrors(async (request) => {
   const room = (await publicRoom(new URL(request.url).searchParams.get('roomId')));
   return room ? json({ exists: true, roomId: room.roomId, metadata: room }) : json({ exists: false, error: 'Room not found or expired.' }, 404);
-}
-export async function DELETE(request) {
+}, { headers: cors });
+export const DELETE = withStateErrors(async (request) => {
   try {
     const url = new URL(request.url);
     await manageDirectoryRoom(url.searchParams.get('roomId'), request.headers.get('x-manage-token') || '', { end: true });
     return json({ success: true, message: 'Room closed to new participants.' });
-  } catch (error) { return json({ error: error.message }, 403); }
-}
+  } catch (error) {
+    if (isStateError(error)) throw error;
+    return json({ error: error.message }, 403);
+  }
+}, { headers: cors });

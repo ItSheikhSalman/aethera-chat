@@ -1,5 +1,10 @@
 # Final production fixes
 
+The subsequent final candidate is recorded in `MUVLK_FINAL_COMPLETION_REPORT.md`.
+It adds transaction/readiness/migration/bridge hardening, real PostgreSQL HTTP
+and browser tests, and Nitro high-advisory remediation. The dated evidence below
+is preserved as the earlier implementation checkpoint, not current release proof.
+
 Date: 2026-11-01. **IMPLEMENTED / LOCALLY TESTED: shared-state source checkpoint.
 PRODUCTION RELEASE BLOCKED: approved Render provisioning/migration, Nitro
 disposition and cutover evidence are still required.**

@@ -3,7 +3,7 @@ export async function developerSession(request) {
   try {
     const session = (await verifySession(request.cookies.get(SESSION_COOKIE)?.value));
     return session?.authMethod === 'whatsapp' && session.phone && session.email === session.phone + '@whatsapp.muvlk.io' ? session : null;
-  } catch { return null; }
+  } catch (error) { if (error?.name === 'StateUnavailable') throw error; return null; }
 }
 export function requestOrigin(request) {
     const url = new URL(request.url);

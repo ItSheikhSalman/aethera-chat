@@ -1,5 +1,11 @@
 # Render deployment preparation
 
+Current final approval gates, both supported website hosting options and exact
+rollback prerequisites are in `MUVLK_PRODUCTION_RELEASE_CHECKLIST.md`. Keep
+existing Vercel hosting until an explicit cutover approval; the current task does
+not automatically migrate the site. Use `/api/healthz` for website shared-state
+readiness and `/healthz` for the separate Render signaling service.
+
 Current shared-state implementation and the user's Render-only target are in
 `RENDER_SHARED_STATE_RELEASE.md`. Verified project/root/branch settings from the
 user are recorded in `FINAL_PRODUCTION_DEPLOYMENT_AUDIT.md`; those facts supersede

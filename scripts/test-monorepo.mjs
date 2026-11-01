@@ -11,7 +11,7 @@ const groups = {
   ],
   billing: [['billing', ['scripts/test-wa-purchase-flow.mjs']], ['authentication', ['scripts/test-wa-auth-flow.mjs']]],
   build: [['production-build', ['node_modules/next/dist/bin/next', 'build'], { NEXT_DIST_DIR: 'artifacts/monorepo-production-build' }]],
-  browser: [['developer', ['scripts/test-developer-browser.mjs'], { NEXT_DIST_DIR: 'artifacts/monorepo-production-build' }], ['docs-browser', ['scripts/test-developer-docs-browser.mjs']]],
+  browser: [['developer', ['scripts/test-developer-browser.mjs'], { NEXT_DIST_DIR: 'artifacts/monorepo-production-build' }], ['docs-browser', ['scripts/test-developer-docs-browser.mjs'], { NEXT_DIST_DIR: 'artifacts/monorepo-production-build' }]],
 };
 if (!groups[group]) throw new Error('Unknown monorepo test group');
 await fs.mkdir('artifacts', { recursive: true });

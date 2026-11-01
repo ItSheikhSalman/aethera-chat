@@ -5,8 +5,8 @@ import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import pg from 'pg';
-import { exportFiles, writeBackup, readBackup, exportDatabase, restoreDatabase } from './state/transfer.mjs';
-import { databaseOptions, closeStatePool, statePool } from '../src/lib/server/postgresState.js';
+import { exportFiles, writeBackup, readBackup, exportDatabase, restoreDatabase, verifyRestoredDatabase } from './state/transfer.mjs';
+import { databaseOptions, closeStatePool, statePool, checkStateReadiness } from '../src/lib/server/postgresState.js';
 import { readStore, updateStore, withStoreTransaction } from '../src/lib/server/sharedStore.js';
 import { openStore, sealStore } from '../src/lib/server/storeEnvelope.js';
 
@@ -23,6 +23,7 @@ Object.assign(process.env, {
 delete process.env.VERCEL;
 let owner = new pg.Client({ connectionString: adminUrl.href, ssl: false });
 const checks = [];
+const metrics = {};
 async function check(name, fn) {
   await fn(); checks.push(name); console.log('PASS: ' + name);
   await fs.writeFile(path.join(folder,'progress.json'),JSON.stringify({checks,syntheticOnly:true},null,2));
@@ -57,6 +58,12 @@ try {
   await check('TLS cannot be disabled by a production URL or test flag', async () => {
     assert.equal(databaseOptions({ MUVLK_STATE_DATABASE_URL: runtimeUrl.href, NODE_ENV: 'production', MUVLK_STATE_TEST_DATABASE: '1' }).ssl.rejectUnauthorized, true);
     assert.throws(() => databaseOptions({ MUVLK_STATE_DATABASE_URL: runtimeUrl.href + '?sslmode=disable' }));
+    for(const host of ['VERCEL','RENDER'])assert.equal(databaseOptions({MUVLK_STATE_DATABASE_URL:runtimeUrl.href,NODE_ENV:'test',MUVLK_STATE_TEST_DATABASE:'1',[host]:'1'}).ssl.rejectUnauthorized,true);
+  });
+  if(process.env.MUVLK_TEST_PG_SCRAM==='1')await check('Database authentication rejects an incorrect runtime password',async()=>{
+    const wrong=new URL(runtimeUrl.href);wrong.password=crypto.randomBytes(32).toString('hex');
+    const denied=new pg.Client({connectionString:wrong.href,ssl:false});
+    try{await assert.rejects(denied.connect(),error=>error.code==='28P01');}finally{await denied.end();}
   });
   await check('No runtime schema creation or empty-state fallback', async () => { await assert.rejects(readStore('billing', {}), /unavailable/); });
   await check('Migration requires quiescence and explicit new-install acknowledgement', async () => {
@@ -66,7 +73,11 @@ try {
     await writeBackup(path.join(folder, 'baseline.encrypted.json'), backup);
     await assert.rejects(writeBackup(path.join(folder, 'baseline.encrypted.json'), backup), /EEXIST/);
     backup = await readBackup(path.join(folder, 'baseline.encrypted.json'));
+    await owner.query(`ALTER ROLE "${runtimeRole}" NOLOGIN`);
+    await assert.rejects(restoreDatabase(owner,backup,runtimeRole),/Unsafe runtime role/);
+    await owner.query(`ALTER ROLE "${runtimeRole}" LOGIN`);
     await restoreDatabase(owner, backup, runtimeRole);
+    await checkStateReadiness();
     await assert.rejects(restoreDatabase(owner, backup, runtimeRole));
   });
   await check('Least privilege denies insertion, deletion, checkpoint mutation and DDL', async () => {
@@ -93,6 +104,13 @@ try {
     assert.deepEqual(await readStore('billing'),before);
     await assert.rejects(withStoreTransaction(['billing'],()=>updateStore('billing',{},async()=>updateStore('billing',{},()=>{}))),/must be sequential/);
     assert.deepEqual(await readStore('billing'),before);
+    await withStoreTransaction(['billing'],async()=>{
+      await assert.rejects(withStoreTransaction(['billing'],async()=>{await updateStore('billing',{},d=>d.audit.push({nested:true}));throw new Error('nested rollback');}));
+      assert.deepEqual(await readStore('billing'),before);
+      let release;const gate=new Promise(resolve=>{release=resolve;});
+      const nested=withStoreTransaction(['billing'],()=>gate);
+      try{await assert.rejects(updateStore('billing',{},()=>{}),/must be sequential/);}finally{release();await nested;}
+    });
   });
   await check('Lock contention times out without running or replaying the callback', async () => {
     let called=false;
@@ -174,12 +192,17 @@ try {
     const dbBackup=await exportDatabase(owner);await writeBackup(path.join(folder,'after.encrypted.json'),dbBackup);assert.equal((await readBackup(path.join(folder,'after.encrypted.json'))).digest,dbBackup.digest);
     const saved=(await owner.query("SELECT envelope FROM muvlk_state.records WHERE name='billing'")).rows[0].envelope;
     await owner.query("UPDATE muvlk_state.records SET envelope=$1 WHERE name='billing'",[sealStore('api_keys',{keys:[]})]);
-    await assert.rejects(readStore('billing'),/unavailable/);
+    await assert.rejects(readStore('billing'),/unavailable/);await assert.rejects(checkStateReadiness(),/unavailable/);
     await owner.query("UPDATE muvlk_state.records SET envelope=$1 WHERE name='billing'",[saved]);
-    const key=process.env.MUVLK_STORAGE_SECRET;process.env.MUVLK_STORAGE_SECRET=crypto.randomBytes(32).toString('hex');await assert.rejects(readStore('billing'));process.env.MUVLK_STORAGE_SECRET=key;
+    const key=process.env.MUVLK_STORAGE_SECRET;process.env.MUVLK_STORAGE_SECRET=crypto.randomBytes(32).toString('hex');await assert.rejects(readStore('billing'));await assert.rejects(checkStateReadiness());process.env.MUVLK_STORAGE_SECRET=key;
     await owner.query("DELETE FROM muvlk_state.records WHERE name='rooms'");await assert.rejects(readStore('rooms',{rooms:[]}));
     // Target is the uniquely named disposable test database created by the harness.
-    await closeStatePool();await owner.query('DROP SCHEMA muvlk_state CASCADE');await restoreDatabase(owner,dbBackup,runtimeRole);
+    await closeStatePool();await owner.query('DROP SCHEMA muvlk_state CASCADE');
+    const originalQuery=owner.query.bind(owner);let dropped=false;
+    owner.query=async (...args)=>{const result=await originalQuery(...args);if(args[0]==='COMMIT'&&!dropped){dropped=true;throw new Error('Synthetic lost restore acknowledgement');}return result;};
+    try{await assert.rejects(restoreDatabase(owner,dbBackup,runtimeRole),error=>error.code==='STATE_RESTORE_UNCERTAIN');}finally{owner.query=originalQuery;}
+    assert.equal((await verifyRestoredDatabase(owner,dbBackup)).verified,true);
+    await assert.rejects(restoreDatabase(owner,dbBackup,runtimeRole));
     assert.equal((await getSubscription(order.email)).status,'active');assert.equal(await verifySession(token),null);assert.equal((await pendingWhatsAppNotifications()).length,0);
   });
   await check('Connection loss mid-transaction rolls back; pool recovers without callback replay', async () => {
@@ -187,10 +210,33 @@ try {
     await assert.rejects(withStoreTransaction(['billing'],async()=>{calls++;await updateStore('billing',{},d=>{d.audit.push({lost:true});});await owner.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname=current_database() AND application_name='muvlk-website-state'");}),/unavailable/);
     assert.equal(calls,1);await closeStatePool();assert.deepEqual(await readStore('billing'),before);
   });
+  await check('Lost commit response is explicit and never replays the committed callback',async()=>{
+    const original=pg.Client.prototype.query;let dropped=false,calls=0;
+    pg.Client.prototype.query=async function(...args){const result=await original.apply(this,args);if(args[0]==='COMMIT'&&this.connectionParameters.application_name==='muvlk-website-state'&&!dropped){dropped=true;throw new Error('Synthetic lost commit acknowledgement');}return result;};
+    try{await assert.rejects(updateStore('billing',{},data=>{calls++;data.audit.push({ambiguous:'test'});}),error=>error.code==='STATE_COMMIT_UNCERTAIN');}
+    finally{pg.Client.prototype.query=original;}
+    assert.equal(calls,1);assert.equal((await readStore('billing')).audit.filter(x=>x.ambiguous==='test').length,1);
+    await assert.rejects(verifyRestoredDatabase(owner,backup),/differs/);
+  });
+  await check('Bounded database latency, contention and connection measurements',async()=>{
+    const samples=[];for(let i=0;i<24;i++){const start=performance.now();await readStore('billing');samples.push(performance.now()-start);}
+    samples.sort((a,b)=>a-b);const start=performance.now();await Promise.all(Array.from({length:24},()=>updateStore('billing',{},()=>{})));
+    metrics.readMs={median:samples[12],p95:samples[22]};metrics.transactions24Ms=performance.now()-start;
+    metrics.connections=Number((await owner.query("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name='muvlk-website-state'")).rows[0].count);
+    assert.ok(metrics.connections<=4);
+  });
   await check('Vercel refuses the filesystem fallback', async()=>{
     process.env.VERCEL='1';process.env.MUVLK_STATE_BACKEND='file';await assert.rejects(readStore('billing'),/unavailable/);delete process.env.VERCEL;process.env.MUVLK_STATE_BACKEND='postgres';
   });
-  await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:true,checks,postgres:(await owner.query('SHOW server_version')).rows[0].server_version,syntheticOnly:true,productionTouched:false},null,2));
+  if(process.env.MUVLK_TEST_PG_HTTP==='1')await check('Production Next HTTP billing, OTP, outbox, revocation, readiness and safe outage responses over PostgreSQL TLS',async()=>{
+    const {testPostgresHTTP}=await import('./test-postgres-http.mjs');
+    metrics.http=await testPostgresHTTP({owner,runtimeRole,folder});
+  });
+  if(process.env.MUVLK_TEST_PG_HISTORY==='1')await check('Optional ciphertext adapter real PostgreSQL concurrency, cursor restart, isolation, rollback and retention',async()=>{
+    const {testPostgresHistory}=await import('./test-postgres-history.mjs');
+    metrics.history=await testPostgresHistory({owner,runtimeRole,connectionString:process.env.MUVLK_STATE_DATABASE_URL});
+  });
+  await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:true,checks,metrics,postgres:(await owner.query('SHOW server_version')).rows[0].server_version,syntheticOnly:true,productionTouched:false},null,2));
   console.log('Evidence: '+folder);
 } catch(error) {
   await fs.writeFile(path.join(folder,'result.json'),JSON.stringify({passed:false,checks,error:error.name,syntheticOnly:true},null,2));

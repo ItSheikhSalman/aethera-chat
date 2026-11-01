@@ -6,7 +6,7 @@ production validated, independently audited, or unconditionally feature complete
 
 | Capability | Classification | Remaining work |
 | --- | --- | --- |
-| PostgreSQL/MongoDB drivers | PARTIALLY IMPLEMENTED | Validate against live PostgreSQL and MongoDB replica-set engines, concurrent writers, rollback/crash/unknown commit, failover, permissions and TLS; injected-driver tests alone do not establish these |
+| PostgreSQL/MongoDB drivers | PARTIALLY IMPLEMENTED | Optional PostgreSQL ciphertext adapter now passes real 17.6 concurrency, isolation, cursor-restart, rollback, corruption and retention tests. MongoDB replica-set tests, history unknown-commit/failover/backup/TLS/operational load remain open |
 | Database operations | PARTIALLY IMPLEMENTED | Operator-owned migration/grants, retention maintenance, backup/restore, durable cursor-key lifecycle, monitoring and load tests |
 | Device replacement/recovery | PARTIALLY IMPLEMENTED | Production authenticated approval, durable enrollment, old-device revocation, user fingerprint verification and operational backup distribution; the library supplies primitives and reference contracts |
 | Multi-device synchronization | NOT IMPLEMENTED | Automatic device discovery, history-key fan-out, arbitrary device/origin migration, simultaneous recovered-device conflict resolution |
@@ -21,10 +21,11 @@ production validated, independently audited, or unconditionally feature complete
 | SDK forward secrecy/post-compromise security | NOT IMPLEMENTED | Static libsodium boxes retain their stated limitations; no new ratchet, Signal/MLS compatibility or independent audit |
 | Website portal upgrade | IMPLEMENTED / TESTED | Phase 5 now supplies the public developer portal; see DEVELOPER_PORTAL_REPORT.md for local evidence and release limits |
 
-No `psql`, `mongod`, `pg_ctl` or Docker executable was available during this
-continuation, and no local/staging DB connection was supplied. No production
-database or infrastructure was accessed to fill that evidence gap. The adapter
-package remains a reference implementation, not a database certification.
+The original Phase 4 run lacked database binaries. The final candidate uses a
+disposable local PostgreSQL 17.6 cluster for website shared state and optional
+ciphertext storage. These are distinct adapters with distinct evidence. No
+production database or infrastructure was accessed; MongoDB remains untested
+against a real replica set. See `MUVLK_FINAL_COMPLETION_REPORT.md`.
 
 Preserved older `packages/sdk/adapters` modules overlap the preferred storage
 package and use different schemas/cursors. They remain unintegrated, unverified

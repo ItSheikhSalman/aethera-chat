@@ -1,9 +1,10 @@
+import { withStateErrors, isStateError } from '@/lib/server/stateResponse';
 import { NextResponse } from 'next/server';
 import { developerSession, sameOrigin } from '@/lib/server/developerSession';
 import { submitPaymentProof, findManualOrder, publicManualOrder } from '@/lib/server/manualBilling';
 
 export const dynamic = 'force-dynamic';
-export async function POST(request) {
+export const POST = withStateErrors(async (request) => {
   const session = (await developerSession(request));
   if (!session) return NextResponse.json({ error: 'Sign in required.' }, { status: 401 });
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Invalid origin.' }, { status: 403 });
@@ -26,6 +27,7 @@ export async function POST(request) {
     const order = await submitPaymentProof({ phone: session.phone, orderId, transactionId: body.transactionId, name: session.name });
     return NextResponse.json({ success: true, order: publicManualOrder(order) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (isStateError(error)) throw error;
     return NextResponse.json({ error: error.message }, { status: 400 });
   }
-}
+});
