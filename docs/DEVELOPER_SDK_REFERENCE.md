@@ -824,4 +824,3 @@ export declare function decode(value: unknown, length?: number): Uint8Array;
 export declare function origin(value: string): string;
 export declare function assignedPeerId(appId: string, session: string, device: import('./types.js').Enrollment): Promise<string>;
 ```
-

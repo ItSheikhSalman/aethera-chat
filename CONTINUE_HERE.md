@@ -1,6 +1,42 @@
 # Chat and video work: continuation memory
 
-## Latest checkpoint: final source audit and release readiness
+## Latest checkpoint: release-blocker fixes, feature-branch backup
+
+Updated 2026-11-01. The user authorizes committing and pushing the reviewed
+formatting fixes, release-blocker documentation and synthetic billing tests
+only to `integration/signaling-bot-monorepo`. Main and production deployment
+remain blocked pending the Vercel configuration and billing storage information
+the user will provide. No production configuration, credentials or data changes.
+
+Read `docs/RELEASE_BLOCKERS_REVIEW.md` for the compatibility findings, migration
+and rollback procedure, exact missing information and verification evidence.
+The source base before this follow-up is
+`fc6965dbafb61deb333c1867da4b533da8cad148`; obtain the new checkpoint commit with
+`git log -1 --format=%H -- docs/RELEASE_BLOCKERS_REVIEW.md` and verify the remote.
+
+Removed trailing blank lines in the SDK reference and testing guide; fixed the
+SDK-reference generator to preserve one final newline. Added synthetic old/new
+store compatibility, fresh-process, wrong-key and failed-flush checks. The test
+pins previous main `ccd0cb7678ac12d9a44fa7f6c0890a042e6d7e64` so a later main
+update does not change its baseline. Billing/storage implementation is unchanged.
+
+Production build, billing/authentication, signaling 67, documentation 173,
+source scan and Git checks passed during the blocker review. Final publication
+checks rerun the affected documentation and compatibility tests and scan the
+complete staged tree. Evidence folders from the review are listed in its report.
+
+Authenticated dashboard access remains unavailable: Vercel CLI installation is
+broken and unauthenticated; Computer Use stopped on browser URL verification.
+Do not reuse that stopped browser interaction. Nitro retains 13 affected
+dependency packages and unverified production/runtime/authorization status.
+Actual persistent billing mount, one-writer operation, Linux directory fsync
+and restore/rollback readiness remain unverified. Keep Render signaling-only.
+
+Preserve `.max/project-context.json` and `hpke-reference.tmp.md` uncommitted,
+the Phase 5 recovery branch and the original WhatsApp bot repository. Feature
+pushes have produced Vercel previews; no main update is authorized by this backup.
+
+## Historical checkpoint: final source audit and release readiness
 
 Updated 2026-11-01. The active task is FINAL SOURCE CHECKPOINT, COMMIT & RELEASE
 READINESS. Publishing the dedicated `integration/signaling-bot-monorepo` branch
