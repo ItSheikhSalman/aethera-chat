@@ -3,10 +3,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { BufferJSON, initAuthCreds, proto } from '@whiskeysockets/baileys';
 import { botAuthKey } from './security.mjs';
+import { writeDurableJSON } from './durableFiles.mjs';
 
 export async function useEncryptedAuthState(directory, getKey = botAuthKey) {
   const folder = path.resolve(directory), locks = new Map();
-  const authKey = getKey(), recordKey = () => Buffer.from(authKey);
+  let closed = false, draining = false;
+  const authKey = getKey(), recordKey = () => { if (closed) throw new Error('Authentication state is closed.'); return Buffer.from(authKey); };
   await fs.mkdir(folder, { recursive: true, mode: 0o700 });
   function filePath(file) {
     const clean = file.replace(/\//g, '__').replace(/:/g, '-');
@@ -14,6 +16,7 @@ export async function useEncryptedAuthState(directory, getKey = botAuthKey) {
     return path.join(folder, clean);
   }
   async function locked(file, action) {
+    if (closed || draining) throw new Error('Authentication state is closed.');
     const target = filePath(file), previous = locks.get(target) || Promise.resolve();
     const next = previous.catch(() => {}).then(() => action(target));
     locks.set(target, next);
@@ -25,8 +28,7 @@ export async function useEncryptedAuthState(directory, getKey = botAuthKey) {
       const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
       cipher.setAAD(Buffer.from('muvlk-wa-auth-v1:' + path.basename(target)));
       const ciphertext = Buffer.concat([cipher.update(JSON.stringify(data, BufferJSON.replacer), 'utf8'), cipher.final()]);
-      await fs.writeFile(target + '.tmp', JSON.stringify({ format: 'muvlk-wa-auth-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') }), { mode: 0o600 });
-      await fs.rename(target + '.tmp', target);
+      await writeDurableJSON(target, { format: 'muvlk-wa-auth-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') });
     } finally { key.fill(0); }
   }
   async function read(target) {
@@ -81,5 +83,6 @@ export async function useEncryptedAuthState(directory, getKey = botAuthKey) {
       },
     },
     saveCreds: () => locked('creds.json', target => write(target, creds)),
+    drain: async () => { draining = true; try { await Promise.all([...locks.values()]); } finally { closed = true; authKey.fill(0); } },
   };
 }

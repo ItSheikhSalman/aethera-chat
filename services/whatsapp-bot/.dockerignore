@@ -12,3 +12,9 @@ auth_session.backup-*
 state
 *.log
 .git
+event-inbox.json
+*.json.*.tmp
+.restore-verified.json
+.volume-id.json
+.storage-probe.json
+.bot-instance.lock

@@ -6,7 +6,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test integration.test.mjs",
+    "start:combined": "node combined.mjs",
+    "test": "node --test integration.test.mjs combined.test.mjs startup.test.mjs",
     "dev": "node server.js"
   },
   "dependencies": {

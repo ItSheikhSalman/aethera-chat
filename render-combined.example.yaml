@@ -1,0 +1,46 @@
+# REVIEW ONLY. Do not apply without deployment and paid-resource approval.
+# Existing render.yaml remains signaling-only on Free.
+services:
+  - type: web
+    name: muvlk-combined-review
+    runtime: node
+    plan: starter
+    autoDeploy: false
+    buildCommand: npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
+    startCommand: node services/signaling-server/combined.mjs
+    healthCheckPath: /healthz
+    disk:
+      name: protected-bot-state
+      mountPath: /state
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 24
+      - key: SIGNALING_HOST
+        value: 0.0.0.0
+      - key: MUVLK_BOT_ENABLED
+        value: 0
+      - key: MUVLK_BOT_STATE_DIR
+        value: /state
+      - key: MUVLK_BOT_STORAGE_POLICY
+        value: persistent-volume
+      - key: WHATSAPP_MONITOR_INTERVAL_MS
+        value: 300000
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: MUVLK_API_URL
+        sync: false
+      - key: WHATSAPP_CONTROL_ORIGIN
+        sync: false
+      - key: WHATSAPP_STATE_SECRET
+        sync: false
+      - key: WHATSAPP_CONTROL_PASSWORD
+        sync: false
+      - key: WHATSAPP_BRIDGE_SECRET
+        sync: false
+      - key: WHATSAPP_HEALTH_TOKEN
+        sync: false
+      - key: MUVLK_BILLING_DURABILITY_CONFIRMED
+        value: 0

@@ -30,7 +30,7 @@ export function readStore(name, fallback = {}) {
     const fp = filePath(name);
     if (!fs.existsSync(fp)) return structuredClone(fallback);
     const raw = fs.readFileSync(fp, 'utf8');
-    if (!raw.trim()) return structuredClone(fallback);
+    if (!raw.trim()) throw new Error('Stored account data is empty.');
     const record = JSON.parse(raw);
     if (record.format !== 'muvlk-store-v1') {
       // Upgrade existing account files without keeping a plaintext backup.
@@ -55,16 +55,26 @@ export function readStore(name, fallback = {}) {
 export function writeStore(name, data) {
   ensureDir();
   const fp = filePath(name);
-  // Atomic-ish write: write temp then rename to avoid torn files.
-  const tmp = `${fp}.tmp`;
+  const tmp = `${fp}.${crypto.randomUUID()}.tmp`;
   const key = serverKey('storage'), nonce = crypto.randomBytes(12);
   try {
     const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
     cipher.setAAD(Buffer.from('muvlk-store-v1:' + name));
     const ciphertext = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()]);
-    fs.writeFileSync(tmp, JSON.stringify({ format: 'muvlk-store-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') }), { mode: 0o600 });
+    const descriptor = fs.openSync(tmp, 'wx', 0o600);
+    try {
+      fs.writeFileSync(descriptor, JSON.stringify({ format: 'muvlk-store-v1', nonce: nonce.toString('base64'), tag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64') }));
+      fs.fsyncSync(descriptor);
+    } finally { fs.closeSync(descriptor); }
     fs.renameSync(tmp, fp);
-  } finally { key.fill(0); }
+    if (process.platform !== 'win32') {
+      const directory = fs.openSync(DATA_DIR, 'r');
+      try { fs.fsyncSync(directory); } finally { fs.closeSync(directory); }
+    }
+  } finally {
+    key.fill(0);
+    try { fs.unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  }
 }
 
 /** Read → mutate → write under a simple in-process lock to reduce races. */

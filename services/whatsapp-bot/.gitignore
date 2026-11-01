@@ -12,3 +12,10 @@ auth_session.backup-*/
 !.env.example
 state/
 *.log
+event-inbox.json
+event-inbox.json.*.tmp
+.restore-verified.json
+.volume-id.json
+.storage-probe.json
+.bot-instance.lock
+*.json.*.tmp

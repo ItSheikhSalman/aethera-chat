@@ -1,8 +1,7 @@
 name: signaling-health-check
 
 on:
-  schedule:
-    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
+  # Manual diagnostics only. Do not generate artificial traffic to prevent sleep.
   workflow_dispatch:
 
 permissions:
@@ -26,8 +25,7 @@ jobs:
             echo '::error::KEEPALIVE_URL must be an HTTPS /healthz URL.'
             exit 1
           fi
-          # External requests can wake a sleeping instance; failed deployments
-          # and exhausted provider quotas still need operator intervention.
+          # Operator-requested diagnostics; this is not an uptime guarantee.
           curl --fail --silent --show-error \
             --connect-timeout 15 --max-time 90 \
             --retry 2 --retry-delay 5 --retry-max-time 180 \

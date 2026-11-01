@@ -1,6 +1,59 @@
 # Chat and video work: continuation memory
 
-## Latest checkpoint: Developer portal Phase 5 locally implemented and tested
+## Latest checkpoint: signaling/bot monorepo integration
+
+Updated 2026-11-01. Current task is the user's FINAL MONOREPO CONSOLIDATION,
+SIGNALING & WHATSAPP BOT INTEGRATION prompt. Work is on
+`integration/signaling-bot-monorepo`, based on Phase 5 `3be0e42`. Preserve
+unrelated `.max/project-context.json` and `hpke-reference.tmp.md`.
+
+The existing complete 26-file bot import matches original repository
+`ItSheikhSalman/aethera-whatsapp-bot` at `1fd75c8`; the original checkout is
+`artifacts/aethera-whatsapp-bot` and is unchanged. Completed the preserved
+partial runtime, durable inbox/outbox, five-minute monitor, bounded recovery,
+single-listener /bot routing and protected-volume restore/lease guards. Kept
+signaling-only Free hosting. Combined bot hosting on Free is unsuitable.
+
+Read these current implementation and release documents before continuing:
+
+- `docs/MUVLK_MONOREPO_ARCHITECTURE.md`
+- `docs/WHATSAPP_BOT_INTEGRATION.md`
+- `docs/RENDER_DEPLOYMENT_GUIDE.md`
+- `docs/RENDER_RELIABILITY_REPORT.md`
+
+Pre-edit snapshot: `artifacts/workspace-snapshots/monorepo-resume-20261101-101949-c3011071`.
+All 614 source hashes were unchanged during ownership inspection. No conflicting
+source writer was detected. Runtime credentials/session/data remained untouched.
+
+Actual checks passed: bot 28, combined/startup 3, docs 173, billing/OTP and
+fresh-process billing restart, production build, developer/docs browser,
+Phase 1 64/V3 315/admission/ratchet/security, SDK 24/storage 18, SDK Phase 2-4
+browser groups, isolation 31 server/17 browser, transport 222, Next API 4 and
+standard rooms/chat/exact 85000-byte file/video/screens/cleanup. Initial sandbox
+WebRTC failures and a CDP test hang were retained as failed evidence. Unrestricted
+network reruns passed; the transport harness now has deadlines and cleanup.
+See `artifacts/monorepo-proof.json` for final evidence if present.
+
+Final live probe at 2026-11-01 05:45:14 UTC: Render /healthz HTTP 200/status ok,
+/v1 WebSocket opened without joining; /health and /bot/* HTTP 404. No combined
+hosting is live. Remote Muvlk main remains `ccd0cb7`, Phase 5 `3be0e42`, bot
+main `1fd75c8`. Main/production changes are NOT approved.
+
+Computer Use stopped because it could not verify the current browser URL was
+allowed. Do not reuse the stopped browser interaction. Actual connected
+Render/Vercel projects, branch/auto-deploy/preview settings and rollback deploy
+IDs remain unknown. A clarification request asked the user for configuration
+names only, without secrets. Publishing is blocked until this impact is
+verified. A local source commit is authorized; check Git for its actual hash.
+No push, deployment, paid resource or production secret change was performed.
+
+Before release, prove durable single-writer website billing and restored bot
+state on a real persistent Linux volume, stop the old bot, reconcile uncertain
+sends, profile paired resources, and rehearse rollback. Stale lock recovery and
+ledger archival remain manual; exactly-once external delivery is not claimed.
+Then report exact impact and obtain final main/deployment approval.
+
+## Historical checkpoint: Developer portal Phase 5 locally implemented and tested
 
 Updated 2026-11-01 (Asia/Karachi), HEAD `ccd0cb7`. The user requested Phase 5
 after the existing Phase 4 work. Preserve all existing uncommitted work. No

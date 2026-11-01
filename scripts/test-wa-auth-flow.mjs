@@ -2,6 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 await fs.mkdir('artifacts', { recursive: true });
 const directory = await fs.mkdtemp(path.resolve('artifacts/developer-flow-'));
 process.env.MUVLK_DATA_DIR = path.join(directory, 'data');
@@ -51,6 +52,17 @@ await revokeKey(record.id,identity.email);assert.equal(await verifyKey(raw),null
 const second=await createManualOrder({phone,planId:'business',interval:'month',methodId:'test_bank'});
 await assert.rejects(submitPaymentProof({phone,orderId:second.orderId,transactionId:'TEST-1001',proof:{fileId:'b'.repeat(32)+'.pdf',mimeType:'application/pdf',size:1000}}),/already been submitted/);
 console.log('PASS: no receipts or customer payment-detail messages, mandatory transaction ID, silence on normal messages, quoted admin approval, idempotency, transaction reuse and key revocation.');
+const restarted = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
+  import { getSubscription } from './src/lib/server/billing.js';
+  import { reviewPayment } from './src/lib/server/manualBilling.js';
+  import { pendingWhatsAppNotifications } from './src/lib/server/whatsappOutbox.js';
+  const before = getSubscription(process.env.TEST_ACCOUNT);
+  await reviewPayment({ admin: process.env.TEST_ADMIN, orderId: process.env.TEST_ORDER, approve: true });
+  console.log(JSON.stringify({ before: before.expiresAt, after: getSubscription(process.env.TEST_ACCOUNT).expiresAt,
+    activations: pendingWhatsAppNotifications().filter(item => item.type === 'plan_activation').length }));
+`], { encoding: 'utf8', env: { ...process.env, TEST_ACCOUNT: identity.email, TEST_ADMIN: admin, TEST_ORDER: order.orderId } }));
+assert.equal(restarted.before, expires); assert.equal(restarted.after, expires); assert.equal(restarted.activations, 1);
+console.log('PASS: a fresh Node process restores billing and outbox; duplicate approval never extends the subscription twice.');
 const {eventFromMessage,sendEvent}=await import('../services/whatsapp-bot/bridge.mjs');
 const event=eventFromMessage({key:{id:'reply-test'}},admin,{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'ADMINREVIEW1'}}});
 assert.equal(event.replyTo,'ADMINREVIEW1');
@@ -74,11 +86,15 @@ try{
   const control=await fetch(base+'/api/control',{headers:{Cookie:cookie}});assert.equal(control.status,200);const data=await control.json();assert.equal(data.settings.bridgeSecret,undefined);assert.equal(data.settings.sessionSecret,undefined);
   assert.equal((await fetch(base+'/api/config',{method:'PUT',headers:{Cookie:cookie,Origin:'https://untrusted.example'},body:'{}'})).status,403);
   assert.equal((await fetch(base+'/api/relink',{method:'POST',headers:{Cookie:cookie,Origin:'https://untrusted.example'},body:'{}'})).status,403);
-  assert.equal((await fetch(base+'/api/relink',{method:'POST',headers:{Cookie:cookie,Origin:'https://bot.example.test'},body:'{}'})).status,200);
+  assert.equal((await fetch(base+'/api/relink',{method:'POST',headers:{Cookie:cookie,Origin:'https://bot.example.test','Content-Type':'application/json'},body:'{}'})).status,200);
   assert.equal(relinked,1);
   controlState={state:'connected',connected:true,phone};
-  const saved=await fetch(base+'/api/config',{method:'PUT',headers:{Cookie:cookie,Origin:'https://bot.example.test'},body:JSON.stringify({...data.settings,botNumber:''})});
+  const saved=await fetch(base+'/api/config',{method:'PUT',headers:{Cookie:cookie,Origin:'https://bot.example.test','Content-Type':'application/json'},body:JSON.stringify({...data.settings,botNumber:''})});
   assert.equal(saved.status,200);assert.equal((await saved.json()).settings.botNumber,phone);
   assert.equal(sent,0);
 }finally{await new Promise(resolve=>server.close(resolve));}
-console.log('PASS: receipt-caption bridge, private admin panel, hidden secrets, unauthorized dispatch rejection and cross-origin protection.');
+console.log('PASS: text-only bridge, private admin panel, hidden secrets, unauthorized dispatch rejection and cross-origin protection.');
+const { readStore } = await import('../src/lib/server/store.js');
+await fs.writeFile(path.join(process.env.MUVLK_DATA_DIR, 'billing.json'), '');
+assert.throws(() => readStore('billing', {}), /unavailable/);
+console.log('PASS: truncated billing data fails closed instead of resetting account state.');

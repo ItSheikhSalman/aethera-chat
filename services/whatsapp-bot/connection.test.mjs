@@ -141,3 +141,36 @@ test('QR encoding errors are handled without unhandled event rejections', async 
     assert.equal(f.connection.status().state, 'disconnected'); assert.match(f.connection.status().lastError, /QR rendering failed/);
   } finally { f.connection.disconnect(); }
 });
+
+test('Network reconnection uses bounded exponential backoff and cancels every timer', async () => {
+  let now = 0, id = 0; const jobs = new Map(), delays = [];
+  const schedule = (fn, ms) => { const key = ++id; jobs.set(key, { fn, at: now + ms }); if (ms < 500) delays.push(ms); return key; };
+  const cancel = key => jobs.delete(key);
+  const tick = async ms => { now += ms; for (const [key, job] of [...jobs]) if (job.at <= now) { jobs.delete(key); job.fn(); } await flush(); await flush(); };
+  const f = fixture({ schedule, cancel, maxRetries: 3, retryMs: 10 });
+  try {
+    f.connection.connect(); await f.ready();
+    for (const delay of [10, 20, 40]) {
+      f.clients.at(-1).ev.emit('connection.update', { connection: 'close' });
+      const count = f.clients.length; await tick(delay - 1); assert.equal(f.clients.length, count);
+      await tick(1); assert.equal(f.clients.length, count + 1);
+    }
+    f.clients.at(-1).ev.emit('connection.update', { connection: 'close' }); await tick(1000);
+    assert.equal(f.clients.length, 4); assert.equal(f.connection.status().recoverable, true);
+    assert.deepEqual(delays, [10, 20, 40]);
+  } finally { f.connection.disconnect(); }
+  assert.equal(jobs.size, 0);
+});
+
+test('A connected account cannot send or process commands until identity validation finishes', async () => {
+  let approve; let events = 0;
+  const f = fixture({ onConnected: () => new Promise(resolve => { approve = resolve; }), onMessages: () => { events++; } });
+  try {
+    f.connection.connect(); await f.ready(); f.clients[0].ev.emit('connection.update', { connection: 'open' }); await flush();
+    assert.equal(f.connection.status().connected, false);
+    await assert.rejects(f.connection.send('12025550199', 'test'), /not connected/);
+    f.clients[0].ev.emit('messages.upsert', {}); await flush(); assert.equal(events, 0);
+    approve('12025550199'); await flush(); assert.equal(f.connection.status().connected, true);
+    f.clients[0].ev.emit('messages.upsert', {}); await flush(); assert.equal(events, 1);
+  } finally { f.connection.disconnect(); }
+});

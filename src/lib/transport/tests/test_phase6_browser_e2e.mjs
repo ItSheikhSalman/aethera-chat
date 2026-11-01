@@ -16,6 +16,10 @@ const CDP_PORT = 9226;
 const HTTP_PORT = 8095;
 const SIGNALING_PORT = 8085;
 const TEMP_USER_DATA = path.join(os.tmpdir(), `muvlk_chrome_p6_${Date.now()}`);
+const ownedChildren = [];
+process.once('exit', () => { for (const child of ownedChildren) { try { child.kill(); } catch {} } });
+const runDeadline = setTimeout(() => { console.error('Browser transport runner exceeded its 120-second deadline.'); process.exit(1); }, 120000);
+runDeadline.unref();
 
 async function sleep(ms) {
   return new Promise((res) => setTimeout(res, ms));
@@ -39,6 +43,7 @@ function startSignalingServer() {
     env,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  ownedChildren.push(proc);
 
   proc.stdout.on('data', (d) => {
     // console.log(`[Signaling-8085] ${d.toString().trim()}`);
@@ -107,6 +112,7 @@ async function main() {
     `--user-data-dir=${TEMP_USER_DATA}`,
     'about:blank',
   ], { stdio: 'ignore' });
+  ownedChildren.push(chromeProc);
 
   chromeProc.on('error', (err) => {
     console.error('Failed to spawn Chrome:', err);
@@ -153,12 +159,17 @@ async function main() {
   function sendCommand(method, params = {}) {
     return new Promise((resolve, reject) => {
       const id = ++msgId;
-      pendingRequests.set(id, { resolve, reject });
+      const timer = setTimeout(() => { pendingRequests.delete(id); reject(new Error('CDP command timed out: ' + method)); }, 10000);
+      pendingRequests.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); } });
       ws.send(JSON.stringify({ id, method, params }));
     });
   }
 
-  await new Promise((resolve) => ws.onopen = resolve);
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error('CDP WebSocket open timed out')), 10000);
+    ws.onopen = () => { clearTimeout(timeout); resolve(); };
+    ws.onerror = () => { clearTimeout(timeout); reject(new Error('CDP WebSocket connection failed')); };
+  });
 
   ws.onmessage = (event) => {
     const msg = JSON.parse(event.data);
@@ -205,7 +216,9 @@ async function main() {
   httpServer.close();
 
   try {
-    fs.rmSync(TEMP_USER_DATA, { recursive: true, force: true });
+    const target = path.resolve(TEMP_USER_DATA), parent = path.resolve(os.tmpdir());
+    if (path.dirname(target) !== parent || !path.basename(target).startsWith('muvlk_chrome_p6_')) throw new Error('Unexpected test profile path');
+    fs.rmSync(target, { recursive: true, force: true });
   } catch (_) {}
 
   if (!finalReport) {
@@ -224,6 +237,7 @@ async function main() {
   if (finalReport.failed > 0 || finalReport.status !== 'PASSED') {
     process.exit(1);
   }
+  clearTimeout(runDeadline);
 }
 
 main().catch((err) => {

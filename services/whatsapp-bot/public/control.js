@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 let configured = false;
 let configuredNumber = '';
 async function api(path, method = 'GET', body) {
-  const response = await fetch('/api/' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const response = await fetch('./api/' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, ...(body ? { body: JSON.stringify(body) } : {}) });
   const data = await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error || 'Request failed.'), { status: response.status });
   return data;

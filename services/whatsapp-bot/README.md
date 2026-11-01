@@ -62,12 +62,11 @@ Secure administrator cookies enabled.
 
 Copy this folder into its own repository or hosting directory. It has its own `package.json`, Dockerfile, static panel and tests. Run `npm test` to check the bridge parsing without sending WhatsApp messages.
 
-The website, signaling and bot can be separate services. The standalone bot
-repository includes an optional `render.yaml` for a free, ephemeral bot instance;
-it has no disk or database service. Re-pairing can be necessary after a restart.
-The website repository's separate `render-bot.yaml` is the optional paid Starter
-variant with persistent `/state` storage. Applying either blueprint creates
-hosting resources and is not part of publishing source to GitHub.
+The website, signaling and bot can be separate services. This monorepo's bot
+blueprints now require a persistent disk and explicit paid-resource approval;
+they are review configurations, not deployed resources. The original standalone
+GitHub repository remains unchanged. Render Free's ephemeral filesystem is not
+accepted for live billing or paired authentication state.
 
 Set `MUVLK_API_URL` to the website's HTTPS URL and use the same
 `WHATSAPP_BRIDGE_SECRET` in the bot and website environments. Open the panel
@@ -83,6 +82,35 @@ The service binds to loopback by default. To host behind an HTTPS reverse proxy,
 Keep `settings.json`, `admin-password.txt` and `auth_session/` on persistent storage. Docker uses `/state/settings.json`, `/state/admin-password.txt` and `/state/auth_session`; mount `/state` as a persistent volume. Set `MUVLK_BOT_SETTINGS_FILE`, `WHATSAPP_PASSWORD_FILE` and `WHATSAPP_AUTH_DIR` for other paths. Set `WHATSAPP_BRIDGE_URL` on the website if its outbound notification bridge is remote.
 
 This folder is prepared for separate hosting. Starting it locally does not publish a repository or public URL. Pairing, the real administrator numbers, payment account details and a hosting target must be configured by the operator.
+
+## Monorepo hosting and recovery
+
+`node services/signaling-server/combined.mjs` exposes one public listener with
+the existing `/v1` WebSocket, `/healthz`, lightweight `/health`, authenticated
+`/bot/health`, and the existing panel/bridge under `/bot/`. There is no
+`/bot/webhook`: Baileys sends authorized text events to the website's
+`/api/wa/webhook`. Website outbound bridge calls use `/bot/api/send`.
+
+Combined mode is disabled unless `MUVLK_BOT_ENABLED=1`. Hosted standalone and
+combined bots require `MUVLK_BOT_STATE_DIR`, verified restore receipts, a separate
+Linux persistent mount, stable server secrets, and operator confirmation of
+durable website billing storage. Local development remains available without
+these hosting gates. See `../../docs/WHATSAPP_BOT_INTEGRATION.md` and
+`../../docs/RENDER_DEPLOYMENT_GUIDE.md` before migrating an existing session.
+
+The optional monitor uses `WHATSAPP_MONITOR_ENABLED=1` and defaults to
+`WHATSAPP_MONITOR_INTERVAL_MS=300000` (1000 to 3600000). Combined mode enables
+it. It reports sanitized operational state, not customer messages or QR data.
+Recovery is bounded; expired/replaced authentication requires administrator
+action. Stop/disconnect never initiates a background reconnect.
+
+`event-inbox.json` stores hashed event IDs and processing outcomes; duplicate or
+ambiguous commands are not replayed after restart. `notification-delivery.json`
+commits send intent before delivery and retains acknowledged IDs. Ambiguous
+sends require reconciliation, not blind retries. The inbox caps at 10000 and
+delivery ledger at 5000 records; capacity exhaustion fails closed and requires
+operator archival with consistent backup/retention across the website and bot.
+No automated reconciliation or indefinite retention is implemented.
 
 The Next.js room directory and account stores use encrypted files on persistent disk. OTP codes expire on a Next.js restart; room entries survive until expiry or closure. Multi-instance hosting needs shared storage before deployment. This service uses an unofficial WhatsApp Web client; availability depends on WhatsApp and the linked account.
 

@@ -8,12 +8,19 @@ services:
     dockerfilePath: ./Dockerfile
     dockerContext: .
     plan: starter
-    healthCheckPath: /
+    autoDeploy: false
+    healthCheckPath: /healthz
     disk:
       name: whatsapp-state
       mountPath: /state
       sizeGB: 1
     envVars:
+      - key: MUVLK_BOT_STORAGE_POLICY
+        value: persistent-volume
+      - key: MUVLK_BILLING_DURABILITY_CONFIRMED
+        value: 0
+      - key: WHATSAPP_HEALTH_TOKEN
+        sync: false
       - key: WHATSAPP_HOST
         value: 0.0.0.0
       - key: WHATSAPP_PORT

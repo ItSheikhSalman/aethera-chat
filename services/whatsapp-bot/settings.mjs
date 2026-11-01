@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { privateEndpoint } from './security.mjs';
+import { writeDurableJSONSync } from './durableFiles.mjs';
 
 export const root = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(root, '.env')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -46,8 +47,7 @@ export function saveSettings(input) {
   });
   if (new Set(clean.paymentMethods.map(m => m.id)).size !== clean.paymentMethods.length) throw new Error('Payment method IDs must be unique.');
   clean.autoConnect = Boolean(input.autoConnect);
-  fs.writeFileSync(settingsFile + '.tmp', JSON.stringify(clean, null, 2), { mode: 0o600 });
-  fs.renameSync(settingsFile + '.tmp', settingsFile);
+  writeDurableJSONSync(settingsFile, clean);
   return clean;
 }
 export function safeSettings() {

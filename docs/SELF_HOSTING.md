@@ -78,9 +78,10 @@ own variables (defaults shown). **These are server-side and are not `NEXT_PUBLIC
 | `TURN_REALM` | `muvlk.local` | TURN realm, must match coturn's `realm`. |
 | `RATE_LIMIT_TURN_CREDENTIALS_PER_SOCKET` | `5` | Per-socket TURN credential request cap. |
 
-The server also supports an anti-idle self-ping (`SELF_PING_URL` / `RENDER_EXTERNAL_URL`,
-`SELF_PING_INTERVAL_MS`) that keeps a free-tier host awake by periodically hitting its own `/healthz`.
-This only keeps a *running* instance from idling; waking a *stopped* instance needs an external ping.
+The server preserves WebSocket PING/PONG liveness and expires inactive sockets.
+It does not generate HTTP self-pings to prevent host sleep. The former
+`SELF_PING_URL` and `SELF_PING_INTERVAL_MS` settings are no longer used.
+An internal timer cannot wake a sleeping instance. See `RENDER_DEPLOYMENT_GUIDE.md`.
 
 Run it directly with:
 

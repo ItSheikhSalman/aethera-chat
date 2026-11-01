@@ -1,0 +1,132 @@
+# WhatsApp bot integration
+
+## Preserved behavior
+
+The bot uses `@whiskeysockets/baileys` 7.0.0-rc14 from the existing lockfile.
+It is an unofficial WhatsApp Web protocol client using an outbound WebSocket,
+not a browser/Chromium process and not the official Cloud API. QR pairing,
+encrypted multi-file session keys, local admin settings, login/OTP commands,
+contextual `done` replies and existing message templates are retained.
+No real WhatsApp messages or payments are used by automated tests.
+
+Only `login`, `otp` and contextual administrator `done` commands are forwarded.
+OTP verification, payment transaction validation, administrator authorization,
+subscription transitions and the notification outbox belong to Next.js.
+An administrator must independently check the payment in the receiving account.
+A message or delivery ACK is never payment proof. Billing approval still needs
+an authorized sender replying to the recorded review message for that order.
+
+## Verified local routes
+
+| Method and route | Authentication | Meaning |
+| --- | --- | --- |
+| GET /healthz | Public | Existing signaling liveness, uptime and aggregate counts |
+| GET /health | Public, combined entry only | Process/signaling liveness; bot enabled/disabled only |
+| GET /bot/health | Separate WHATSAPP_HEALTH_TOKEN Bearer token | Cached sanitized bot readiness; 200 ready, 503 degraded, 401 unauthenticated |
+| WS /v1 | Existing origin/room/grant/device-proof rules | Unchanged standard/integration rendezvous |
+| GET /bot/ | Public shell | Existing admin sign-in page; no account or QR state |
+| POST /bot/api/login | Administrator password | Eight-hour in-memory admin session |
+| GET /bot/api/control | Admin cookie | Existing private panel state including pairing QR |
+| PUT /bot/api/config | Admin cookie and origin checks | Existing settings validation |
+| POST /bot/api/connect, disconnect, relink, logout | Admin cookie and origin checks | Existing operator actions |
+| POST /bot/api/send | WHATSAPP_BRIDGE_SECRET Bearer token | Existing bounded outbound bridge |
+| /bot/webhook | None | 404; no invented Cloud API receiver |
+
+The bot makes server-authenticated requests to the website's POST
+`/api/wa/webhook` and GET/POST `/api/wa/outbox`. For standalone hosting, the
+existing `/api/*` and `/healthz` paths remain. The detailed health route is
+provided by the combined entry. Health credentials do not grant send/control
+access and must never be placed in a query string or client bundle.
+
+## Monitoring and recovery
+
+Combined mode enables monitoring; standalone enables it with
+`WHATSAPP_MONITOR_ENABLED=1`. The interval defaults to 300000 ms; configured
+values must be integers from 1000 to 3600000. Checks inspect actual connection
+state, durable storage lease/write availability, queue counts, delivery errors,
+event processing older than 120 seconds and a worker running over 60 seconds.
+No ordinary inactivity is treated as a processing stall.
+
+The response contains initialization/authentication state, connection readiness,
+last connection and successful bridge-event timestamps, last check time,
+billing readiness, pending/uncertain counts and fixed diagnostic codes. Pending
+count is the last fetched batch (at most 20), not the complete website queue.
+Health is a periodic snapshot and may be stale until the next check. It includes
+no message bodies, numbers, customer names, QR codes, keys or raw exceptions.
+
+The connection makes up to five retries per connection sequence, starting at
+five seconds and doubling to a five-minute cap. Only after these are exhausted
+may the monitor start a new sequence, at most five times, with exponentially
+increasing intervals capped at one hour. Active retries never overlap monitor
+recovery. A successful validated connection resets the budget. Logout, invalid
+session, account refusal/replacement and an operator disconnect do not silently
+re-pair. The operator must use the existing authenticated panel when appropriate.
+
+The monitor schedules one timer after each completed check and cancels it on
+shutdown. Stopping during a storage probe cannot resurrect recovery. A hung
+filesystem or external send is detected as a stall but is not automatically
+restarted; the shutdown deadline leaves state locked for safe reconciliation.
+Monitoring does not wake a stopped Render instance or promise 24/7 availability.
+
+## Durable state and failure semantics
+
+Keep the entire protected volume together: `settings.json`,
+`notification-delivery.json`, `event-inbox.json`, `auth_session/`, volume marker
+and restore receipt. Keep encryption/control/bridge/health secrets in the secret
+manager; a legacy settings backup may itself contain secrets and needs private
+access and encryption. Do not publish state backups or put them in Git.
+
+Auth encryption retains the existing AES-256-GCM format and AAD. Writes flush
+the temporary file, rename atomically and flush the directory on Linux. Incoming
+command IDs are hashed and committed before invoking the website or replying.
+Successful commands become complete; failure or crash leaves uncertain/processing
+state. Replayed IDs are suppressed across restart. OTP recipients can send a new
+command if a request was interrupted; old responses are not persisted.
+
+Notifications use a committed `sending` intent before WhatsApp send, then a
+returned message ID, then website acknowledgement. An ACK failure retries the
+ACK without sending again. A send timeout/crash with no durable message ID is
+uncertain and never automatically resent. Acknowledged tombstones remain to
+reject duplicate backend events. Recipient approval and invoice payment state
+are unchanged. The ledger caps at 5000 records/2 MiB; inbox at 10000/2 MiB.
+Capacity exhaustion stops new processing. Automated archival/reconciliation is
+NOT IMPLEMENTED; an operator must reconcile both stores and retain dedup records
+for any retained/replayable backend events before pruning.
+
+The website already stores order, subscription, audit and notification changes
+in one encrypted file under an in-process lock. Writes now flush before atomic
+replacement and reject an existing empty/truncated store. This remains a
+single-writer filesystem adapter, not a distributed transaction system. Vercel
+ephemeral functions do not make this store durable. Durable website hosting or
+a separately reviewed durable adapter is a release prerequisite.
+
+## Migration and restoration
+
+Stop the old bot, ensure outstanding approvals/sends are reconciled, and take
+an access-controlled consistent snapshot of bot and website billing state.
+The old bot does not know about the new volume lock: stopping it must be verified
+by the operator. Never run old and new bot processes for the same linked account.
+
+On a private Linux environment restore the bot backup to a separate persistent
+mount with directories 0700 and files 0600. Verify existing encrypted credentials
+using the unchanged state secret (set through the environment):
+
+```sh
+node scripts/verify-bot-restore.mjs /private/source-backup /state
+```
+
+The command checks byte-identical files, authenticated decryption, completed
+pairing and bounded regular files, then writes a volume identity and restore
+receipt. It does not connect to WhatsApp or change payment state. Keep
+`autoConnect: true` only after the operator approves resuming the migrated bot.
+A new empty ledger is appropriate only if the operator verifies that no prior
+delivery ledger exists; never silently replace a missing production ledger.
+
+Startup checks a recent receipt (30 days), stable secrets, volume identity,
+separate Linux mount, encrypted state, approved autoconnect and an exclusive
+`.bot-instance.lock`. Render's ephemeral root/overlay/tmpfs is rejected.
+Graceful shutdown drains pending event work, notification work and key writes
+before releasing the lock. A killed process leaves the lock in place: stop all
+old writers and reconcile uncertain sends before manually clearing a stale lock.
+This trades automatic crash restart for billing safety. A real backup restore,
+pairing recovery and outage drill remain required before production.

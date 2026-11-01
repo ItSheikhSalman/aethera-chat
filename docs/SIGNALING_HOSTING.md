@@ -26,25 +26,18 @@ service status, free-hour allocation and whether the configured host exists.
 Cold starts can initially fail, so retry after startup. Repeated health pings
 cannot repair a crashed build or an exhausted allocation.
 
-## Five-minute health checks
+## Health diagnostics
 
-`.github/workflows/keep-alive.yml` requests the public health endpoint every
-five minutes on a best-effort GitHub schedule. Set repository variable
-`KEEPALIVE_URL` to the real HTTPS `/healthz` URL. A manual run is available under
-Actions. The workflow now fails on HTTP/network errors and invalid health JSON
-instead of reporting a broken service as healthy.
+`.github/workflows/keep-alive.yml` is now manual-only. It validates HTTP status
+and health JSON against the configured HTTPS `KEEPALIVE_URL`. The former
+five-minute Actions schedule and HTTP self-ping were removed. This change takes
+effect in GitHub only after an approved default-branch update.
 
-GitHub schedules can be delayed or skipped and private-repository Actions
-consume the account's included minutes. Even a job shorter than one minute is
-rounded up for billing, so roughly 8,640 runs per 30 days can exceed a free
-private-repository allowance. Avoid three long sleep/ping loops per run.
-For a private repository, an external free five-minute HTTP monitor or
-cron-job.org can run `GET /healthz` without consuming GitHub Actions minutes;
-its account and target URL must be configured by the operator.
-
-An in-process five-minute public self-check uses `RENDER_EXTERNAL_URL` when
-available. A stopped process cannot wake itself. Neither internal nor external
-checks promise uninterrupted service or change Render's free-tier limits.
+Required client PING/server PONG handling remains. A 30-second sweep terminates
+sockets with no application PING for 60 seconds; it is connection liveness,
+not a hosting uptime guarantee. The optional bot monitor checks local state
+every 300000 ms, makes no self-HTTP requests and cannot wake Render.
+See [Render deployment](RENDER_DEPLOYMENT_GUIDE.md) for the combined option.
 
 ## Free alternative for signaling
 

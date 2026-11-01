@@ -1,0 +1,136 @@
+# Render deployment preparation
+
+No deployment, production environment change, DNS change, database migration or
+paid resource provisioning is authorized by this source change.
+
+## Existing service and verified paths
+
+Public endpoint: `https://muvlk.onrender.com`.
+Signaling: `wss://muvlk.onrender.com/v1`.
+Health: `https://muvlk.onrender.com/healthz`.
+The public health probe returned `status: ok` during this continuation. A
+previous saved WebSocket probe opened `/v1` without joining a room. The proposed
+combined `/health` and `/bot/*` routes are local implementation, not a claim that
+they are deployed. Consult the reliability report for the latest probe result.
+
+The authenticated Render/Vercel dashboards could not be verified. A checked-in
+Blueprint does not prove the live service's repository, root, branch, plan,
+environment, auto-deploy setting or rollback availability. These are release
+blockers. Keep `main`, the original bot repository and live services unchanged.
+
+## Signaling-only Free fallback
+
+The existing root `render.yaml` remains the default:
+
+```text
+Root directory: services/signaling-server
+Runtime: Node.js 24
+Build: npm ci
+Start: npm start
+Health: /healthz
+Public listener: 0.0.0.0 and platform PORT
+WebSocket: /v1
+```
+
+Preserve the exact existing ALLOWED_ORIGINS, TURN configuration, integration
+registry and proxy trust settings. Do not copy local test credentials. Verify
+the trusted proxy strips untrusted forwarded headers before enabling TRUST_PROXY.
+Keep optional developer integration disabled unless the existing deployment
+already has a reviewed registry. Standard rooms need no mandatory message DB.
+
+## Optional combined configuration
+
+`render-combined.example.yaml` is REVIEW ONLY. It declares a paid persistent
+disk example, disables auto-deploy and keeps the bot disabled until verification.
+Do not apply it or select a paid plan without explicit approval. Build from the
+repository root so both service folders are available:
+
+```sh
+npm --prefix services/signaling-server ci
+npm --prefix services/whatsapp-bot ci --omit=dev
+node services/signaling-server/combined.mjs
+```
+
+Required server environment names (no secret values in source):
+
+| Name | Purpose |
+| --- | --- |
+| PORT, NODE_ENV, NODE_VERSION, SIGNALING_HOST | Platform port, production, Node 24, 0.0.0.0 |
+| ALLOWED_ORIGINS | Existing exact website/SDK origins |
+| MUVLK_BOT_ENABLED | 0 by default; 1 only after all bot gates pass |
+| MUVLK_BOT_STATE_DIR | Absolute persistent mount, e.g. /state |
+| MUVLK_BOT_STORAGE_POLICY | persistent-volume |
+| MUVLK_BILLING_DURABILITY_CONFIRMED | Operator assertion 1 only after website storage is verified |
+| MUVLK_API_URL | HTTPS website origin; credentials and query parameters rejected |
+| WHATSAPP_CONTROL_ORIGIN | Public HTTPS origin, without /bot path |
+| WHATSAPP_STATE_SECRET | Existing stable auth-encryption secret, at least 32 characters |
+| WHATSAPP_CONTROL_PASSWORD | Stable private operator password, at least 32 characters |
+| WHATSAPP_BRIDGE_SECRET | Same stable private bridge secret as website, at least 32 characters |
+| WHATSAPP_HEALTH_TOKEN | Separate monitor-only token, at least 32 characters |
+| WHATSAPP_MONITOR_INTERVAL_MS | 300000 default |
+| WHATSAPP_BOT_NUMBER, WHATSAPP_ADMIN_NUMBERS | Existing bot account and authorized payment reviewers |
+
+Keep existing TURN_* and MUVLK_INTEGRATION_* settings when applicable. The guard
+forces all bot state paths onto the approved volume. Website deployment also
+needs persistent `MUVLK_DATA_DIR`, its unchanged `SESSION_SECRET`, existing
+payment configuration, and `WHATSAPP_BRIDGE_URL` pointing to the correct
+`https://HOST/bot/api/send` route (standalone uses `/api/send`). Updating these
+live settings requires separate explicit approval.
+
+## Free-plan decision
+
+Render's published Free policy, fetched 2026-11-01, documents spin-down after
+15 minutes without inbound traffic (HTTP requests or existing WebSocket
+messages), ephemeral files, no persistent disks and 750 workspace instance
+hours per month. Outbound SMTP ports 25/465/587 are unavailable on Free; WhatsApp
+uses outbound HTTPS/WebSockets, but actual account connectivity is NOT TESTED.
+Provider bandwidth/build limits and restart behavior still apply.
+
+The live service's CPU/memory allocation, quota usage, plan and auto-deploy
+configuration are UNKNOWN. No loaded/paired combined memory or CPU measurement
+has been performed. Baileys avoids Chromium but sync bursts, key caches and
+crypto still need staging profiling. A small Node process is not evidence that
+a Free instance can safely host both workloads.
+
+**Do not deploy the billing bot on Render Free.** Keep signaling Free if its
+availability tradeoffs are acceptable, and use an existing approved durable
+always-on host for the original bot, or request approval for a suitable paid
+persistent service. No new paid resource is created by this work.
+
+References: https://render.com/docs/free , https://render.com/docs/disks ,
+https://render.com/docs/websocket , https://render.com/docs/deploy-hooks .
+
+## Release and rollback sequence
+
+1. Confirm in both hosting dashboards the connected repositories, production
+   branches, Render root/build/start/health/plan/disk, Vercel production branch,
+   preview behavior, auto-deploy settings and currently successful deploy IDs.
+   Verify that pushing the dedicated integration branch cannot trigger production.
+2. Review the local integration commit and tests, scan staged files, fetch both
+   repositories again, and push only `integration/signaling-bot-monorepo` with
+   a normal push after the deployment risk is resolved. Never force-push.
+3. Keep Phase 5 and the original bot repository as recovery references. Validate
+   room creation/joining, standard and grant-authenticated signaling, OTP,
+   billing, encrypted messaging/media/files and health in isolated staging.
+4. Verify durable website billing storage and a consistent restored bot volume.
+   Reconcile pending/uncertain sends. Stop the old bot before starting the new
+   runtime; verify there is exactly one bot and one billing writer.
+5. Profile paired idle/sync/traffic memory and CPU, test outbound connectivity,
+   disconnect/reconnect, SIGTERM, forced-crash lock handling and actual restoration.
+   Rehearse rollback to the recorded successful deploy with protected state.
+6. Report exact impact and request final approval before any main update,
+   deployment or production environment change. If main diverged, stop; do not
+   silently merge or force-push.
+
+A release restarts signaling and clears RAM room/integration authority; active
+clients must reconnect and integration sessions/grants may need reauthorization.
+Bot notifications pause during migration. Zero downtime is not promised, and
+an exact outage duration is UNKNOWN until the target is measured.
+
+Rollback means selecting the recorded known-good deployment and its matching
+configuration, stopping the new bot, draining/reconciling pending work, and
+restoring a consistent billing/bot checkpoint if state changed. Do not run old
+and new writers together or blindly roll billing data back after payments.
+The old bot does not understand new uncertainty semantics; reconcile before
+using its source against a new delivery ledger. No destructive rollback or
+infrastructure command is executed by these instructions.

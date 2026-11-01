@@ -1,5 +1,5 @@
 // ============================================================
-// MUVLK Signaling Server — Main Entry
+// MUVLK Signaling Server - Main Entry
 // Self-hosted WebSocket signaling for WebRTC peer rendezvous.
 //
 // This server handles ONLY:
@@ -33,8 +33,9 @@ const {
 } = require('./auth.js');
 
 // ---- Configuration ----
+function createSignalingServer({ handleHttp, beforeClose = async () => {}, listen = true, signals = true } = {}) {
 const config = {
-  host: process.env.SIGNALING_HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
+  host: process.env.SIGNALING_HOST || (process.env.PORT || process.env.RENDER || process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1'),
   port: parseInt(process.env.PORT || process.env.SIGNALING_PORT || '8080', 10),
   allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:3000,http://127.0.0.1:3000,https://muvlk.vercel.app').split(',').map(s => s.trim()),
   maxRoomPeers: parseInt(process.env.MAX_ROOM_PEERS || '10', 10),
@@ -51,6 +52,8 @@ const config = {
   maxConnectionsPerIp: parseInt(process.env.MAX_CONNECTIONS_PER_IP || '50', 10),
   maxMalformedPerWindow: parseInt(process.env.MAX_MALFORMED_FRAMES_PER_WINDOW || '10', 10),
 };
+const rawPort = process.env.PORT || process.env.SIGNALING_PORT || '8080';
+if (!/^\d+$/.test(rawPort) || !Number.isInteger(config.port) || config.port < 0 || config.port > 65535) throw new Error('Invalid signaling TCP port.');
 
 // Validate TURN secret is not default
 if (config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND' || !config.turnSharedSecret) {
@@ -84,6 +87,8 @@ const turnRateLimiter = new TurnCredentialRateLimiter({
 
 // ---- HTTP Server ----
 const httpServer = http.createServer(async (req, res) => {
+  try {
+  if (handleHttp && await handleHttp(req, res)) return;
   if (await integrationHttp(req, res)) return;
   // Health endpoint
   if (req.method === 'GET' && req.url === '/healthz') {
@@ -101,6 +106,10 @@ const httpServer = http.createServer(async (req, res) => {
 
   res.writeHead(404);
   res.end('Not Found');
+  } catch {
+    if (!res.headersSent) res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    if (!res.writableEnded) res.end('{"error":"Service unavailable"}');
+  }
 });
 httpServer.requestTimeout = 10000;
 httpServer.headersTimeout = 10000;
@@ -166,7 +175,7 @@ function trackIpDisconnect(ip) {
 wss.on('connection', (ws, req) => {
   const clientIp = getClientIp(req);
   
-  // Per-IP connection limit (§14)
+  // Per-IP connection limit (section 14)
   const ipCount = trackIpConnect(clientIp);
   if (ipCount > config.maxConnectionsPerIp) {
     trackIpDisconnect(clientIp);
@@ -190,7 +199,7 @@ wss.on('connection', (ws, req) => {
       }
 
       if (isBinary) {
-        // Binary message — encrypted signaling envelope
+        // Binary message: encrypted signaling envelope
         // Forward as-is to target peer (server doesn't decrypt)
         handleBinaryMessage(ws, state, rawData);
         return;
@@ -227,7 +236,7 @@ wss.on('connection', (ws, req) => {
 
       handleMessage(ws, state, msg, clientIp);
     } catch (err) {
-      // Track malformed frames (§14)
+      // Track malformed frames (section 14)
       const now = Date.now();
       if (now > state.malformedResetAt) {
         state.malformedCount = 0;
@@ -442,7 +451,7 @@ const MSGTYPE_ICE_CANDIDATE = 6; // per buildOuterHeader typeMap
 function handleBinaryMessage(ws, state, rawData) {
   if (!integrationOperation(ws, state, 'signaling:send')) return;
   if (!state.rendezvousId || !state.peerId) {
-    return; // Not in a room — ignore binary
+    return; // Not in a room: ignore binary
   }
 
   // Normalize to a single Buffer for header inspection (ws delivers a Buffer for
@@ -461,7 +470,7 @@ function handleBinaryMessage(ws, state, rawData) {
   // its own room TTL-expire underneath it. Binary signaling is ALWAYS targeted
   // (the client only sends OFFER/ANSWER/ICE via the encrypted binary path, each
   // with a recipient), so parse the cleartext outer header and forward ONLY to
-  // the named recipient — failing closed on any malformed / non-canonical frame.
+  // the named recipient, failing closed on any malformed / non-canonical frame.
   if (buf.length < BIN_MIN_LEN) {
     sendError(ws, 'Malformed binary signaling envelope');
     return;
@@ -606,7 +615,7 @@ integrationCleanup?.unref();
 
 // ---- Dead Socket Cleanup ----
 const HEARTBEAT_TIMEOUT = 60000; // 60 seconds without ping
-setInterval(() => {
+const heartbeatCleanup = setInterval(() => {
   wss.clients.forEach((ws) => {
     const state = socketState.get(ws);
     if (state && Date.now() - state.lastPing > HEARTBEAT_TIMEOUT) {
@@ -618,7 +627,7 @@ setInterval(() => {
 }, 30000);
 
 // ---- Start Server ----
-httpServer.listen(config.port, config.host, () => {
+if (listen) httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
   console.log('MUVLK SIGNALING SERVER');
   console.log(`Listening on ${config.host}:${httpServer.address().port}`);
@@ -631,58 +640,38 @@ httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
 });
 
-// ---- Self-Ping Keep-Alive (free-tier anti-sleep) ----
-// Render's free tier stops the instance after ~15 min without inbound HTTP,
-// and a cold start then takes ~30–60s during which no room can rendezvous.
-// A running process can request its public health URL. This cannot repair a
-// failed deployment, wake a stopped process, or bypass provider usage limits.
-// (Waking a STOPPED instance still needs an external hit — that is the
-// .github/workflows/keep-alive.yml cron; a stopped instance cannot ping
-// itself.) Disabled locally: it only arms when a public base URL is known,
-// which on Render is provided automatically via RENDER_EXTERNAL_URL.
-const selfPingBase = process.env.SELF_PING_URL || process.env.RENDER_EXTERNAL_URL || '';
-if (selfPingBase && typeof fetch === 'function') {
-  const healthUrl = `${selfPingBase.replace(/\/+$/, '')}/healthz`;
-  // 5 min < Render's ~15 min idle window, with margin for a missed tick.
-  const configuredPingInterval = Number(process.env.SELF_PING_INTERVAL_MS || '300000');
-  const SELF_PING_INTERVAL_MS = Number.isInteger(configuredPingInterval) && configuredPingInterval >= 60000 && configuredPingInterval <= 2147483647 ? configuredPingInterval : 300000;
-  console.log(`[KeepAlive] Self-ping enabled → ${healthUrl} every ${Math.round(SELF_PING_INTERVAL_MS / 1000)}s`);
-  const timer = setInterval(async () => {
-    try {
-      const res = await fetch(healthUrl, { signal: AbortSignal.timeout(30000), headers: { 'user-agent': 'muvlk-self-ping' } });
-      await res.arrayBuffer();
-      if (!res.ok) console.warn(`[KeepAlive] Self-ping got HTTP ${res.status}`);
-    } catch (err) {
-      // Never let a transient failure crash the process — just log and retry
-      // on the next tick.
-      console.warn('[KeepAlive] Self-ping failed:', err?.message || err);
+// WebSocket liveness stays local. No external traffic is generated to prevent sleep.
+let closing;
+async function close() {
+  if (closing) return closing;
+  closing = (async () => {
+    clearInterval(heartbeatCleanup);
+    if (integrationCleanup) clearInterval(integrationCleanup);
+    const httpClosed = new Promise(resolve => httpServer.close(resolve));
+    httpServer.closeIdleConnections();
+    for (const ws of wss.clients) ws.close(1001, 'Server restarting');
+    const deadline = setTimeout(() => {
+      for (const ws of wss.clients) ws.terminate();
+      httpServer.closeAllConnections();
+    }, 5000);
+    deadline.unref();
+    try { await beforeClose(); await httpClosed; }
+    finally {
+      clearTimeout(deadline);
+      for (const ws of wss.clients) ws.terminate();
+      wss.close(); roomManager.destroy(); rateLimiter.destroy(); integration?.destroy();
+      process.removeListener('SIGINT', shutdown); process.removeListener('SIGTERM', shutdown);
     }
-  }, SELF_PING_INTERVAL_MS);
-  // Do not keep the event loop alive solely for the ping timer.
-  if (typeof timer.unref === 'function') timer.unref();
+  })();
+  return closing;
+}
+function shutdown() {
+  const deadline = setTimeout(() => process.exit(1), 15000); deadline.unref();
+  void close().then(() => { clearTimeout(deadline); }, () => { process.exitCode = 1; });
+}
+if (signals) { process.once('SIGTERM', shutdown); process.once('SIGINT', shutdown); }
+return { httpServer, wss, roomManager, config, close };
 }
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('[Server] SIGTERM received, shutting down...');
-  wss.close();
-  httpServer.close();
-  roomManager.destroy();
-  rateLimiter.destroy();
-  if (integrationCleanup) clearInterval(integrationCleanup);
-  integration?.destroy();
-  process.exit(0);
-});
-
-process.on('SIGINT', () => {
-  console.log('[Server] SIGINT received, shutting down...');
-  wss.close();
-  httpServer.close();
-  roomManager.destroy();
-  rateLimiter.destroy();
-  if (integrationCleanup) clearInterval(integrationCleanup);
-  integration?.destroy();
-  process.exit(0);
-});
-
-module.exports = { httpServer, wss, roomManager, config };
+module.exports = { createSignalingServer };
+if (require.main === module) createSignalingServer();

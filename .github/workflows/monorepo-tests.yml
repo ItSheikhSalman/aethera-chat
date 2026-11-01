@@ -1,0 +1,23 @@
+name: monorepo-service-tests
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'services/signaling-server/**'
+      - 'services/whatsapp-bot/**'
+      - '.github/workflows/monorepo-tests.yml'
+permissions:
+  contents: read
+jobs:
+  services:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm --prefix services/signaling-server ci
+      - run: npm --prefix services/whatsapp-bot ci
+      - run: npm --prefix services/whatsapp-bot test
+      - run: npm --prefix services/signaling-server test

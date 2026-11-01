@@ -25,7 +25,9 @@ async function readJSON(request) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error('Invalid request.');
   return body;
 }
-export function createControlServer(runtime) {
+export function createControlServer(runtime, { basePath = '' } = {}) {
+  if (!['', '/bot'].includes(basePath)) throw new Error('Invalid bot base path.');
+  const cookiePath = basePath ? basePath + '/' : '/';
   const sessions = new Map(), attempts = new Map(), requests = new Map();
   const { publicOrigin } = runtimeConfig();
   const secureCookie = publicOrigin?.startsWith('https:') ? '; Secure' : '';
@@ -86,7 +88,7 @@ export function createControlServer(runtime) {
         const token = crypto.randomBytes(32).toString('hex');
         if (tokenHash) sessions.delete(tokenHash);
         sessions.set(sessionHash(token), { expires: now + 8 * 3600000, passwordHash: sessionHash(controlPassword()) }); attempts.delete(ip);
-        response.setHeader('Set-Cookie', 'muvlk_bot_admin=' + token + '; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800' + secureCookie);
+        response.setHeader('Set-Cookie', 'muvlk_bot_admin=' + token + '; HttpOnly; SameSite=Strict; Path=' + cookiePath + '; Max-Age=28800' + secureCookie);
         return json({ ok: true });
       }
       if (url.pathname === '/api/send' && request.method === 'POST') {
@@ -108,7 +110,7 @@ export function createControlServer(runtime) {
         if (url.pathname === '/api/connect' && request.method === 'POST') { await runtime.connect(); return json({ ok: true }); }
         if (url.pathname === '/api/disconnect' && request.method === 'POST') { await runtime.disconnect(); return json({ ok: true }); }
         if (url.pathname === '/api/relink' && request.method === 'POST') { await runtime.relink(); return json({ ok: true }); }
-        if (url.pathname === '/api/logout' && request.method === 'POST') { sessions.delete(tokenHash); response.setHeader('Set-Cookie', 'muvlk_bot_admin=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' + secureCookie); return json({ ok: true }); }
+        if (url.pathname === '/api/logout' && request.method === 'POST') { sessions.delete(tokenHash); response.setHeader('Set-Cookie', 'muvlk_bot_admin=; HttpOnly; SameSite=Strict; Path=' + cookiePath + '; Max-Age=0' + secureCookie); return json({ ok: true }); }
         return json({ error: 'Not found.' }, 404);
       }
       const files = { '/': ['index.html', 'text/html'], '/control.js': ['control.js', 'text/javascript'], '/control.css': ['control.css', 'text/css'] };

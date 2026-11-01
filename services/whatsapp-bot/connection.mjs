@@ -11,23 +11,31 @@ export function createWhatsAppConnection({
     try { await fs.rename(authDir, authDir + '.backup-' + randomUUID()); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
   },
-  versionTimeoutMs = 5000, connectionTimeoutMs = 35000, retryMs = 5000,
+  versionTimeoutMs = 5000, connectionTimeoutMs = 35000, retryMs = 5000, maxRetries = 5,
+  schedule = setTimeout, cancel = clearTimeout,
 } = {}) {
   let sock = null, state = 'disconnected', qrImage = null, phone = '', lastError = '';
   let wanted = false, generation = 0, retryTimer, watchdog, needsNewSession = false;
   let credentialWrites = Promise.resolve();
+  let authDrain = async () => {};
+  let failures = 0, authentication = 'unknown', recoveryAllowed = true;
 
   function stopClient() {
     generation++;
-    clearTimeout(retryTimer); clearTimeout(watchdog);
+    cancel(retryTimer); cancel(watchdog);
+    retryTimer = null;
     const client = sock; sock = null;
     state = 'disconnected'; qrImage = null; phone = '';
     client?.end(new Error('WhatsApp connection stopped'));
   }
 
   function retry() {
-    clearTimeout(retryTimer);
-    if (wanted) retryTimer = setTimeout(() => start(), retryMs);
+    cancel(retryTimer);
+    retryTimer = null;
+    if (wanted && failures < maxRetries) {
+      const delay = Math.min(retryMs * 2 ** failures++, 300000);
+      retryTimer = schedule(() => { retryTimer = null; void start(); }, delay);
+    }
   }
 
   function failed(error, attempt) {
@@ -53,10 +61,11 @@ export function createWhatsAppConnection({
 
   async function start() {
     if (!wanted || ['connecting', 'pairing', 'connected'].includes(state)) return;
-    clearTimeout(retryTimer);
+    cancel(retryTimer);
+    retryTimer = null;
     state = 'connecting'; qrImage = null; phone = '';
     const attempt = ++generation;
-    watchdog = setTimeout(() => failed(new Error('WhatsApp did not return a QR or reconnect in time. Check internet access to web.whatsapp.com, then retry or generate a fresh QR.'), attempt), connectionTimeoutMs);
+    watchdog = schedule(() => failed(new Error('WhatsApp did not return a QR or reconnect in time. Check internet access to web.whatsapp.com, then retry or generate a fresh QR.'), attempt), connectionTimeoutMs);
     try {
       await credentialWrites;
       if (attempt !== generation) return;
@@ -65,7 +74,10 @@ export function createWhatsAppConnection({
         if (attempt !== generation) return;
         needsNewSession = false;
       }
-      const { state: auth, saveCreds } = await loadAuth(authDir);
+      await authDrain();
+      const { state: auth, saveCreds, drain = async () => {} } = await loadAuth(authDir);
+      if (attempt !== generation) { await drain(); return; }
+      authDrain = drain;
       const version = await currentVersion();
       if (attempt !== generation || !wanted) return;
       const client = makeSocket({ version, auth, logger, browser: Browsers.macOS('Chrome'), connectTimeoutMs: 20000, generateHighQualityLinkPreview: false });
@@ -84,9 +96,11 @@ export function createWhatsAppConnection({
             lastError = ''; stopClient(); retry(); return;
           }
           if ([DisconnectReason.loggedOut, DisconnectReason.badSession, DisconnectReason.multideviceMismatch].includes(code)) {
+            authentication = 'expired'; recoveryAllowed = false;
             needsNewSession = true; wanted = false;
             lastError = 'The saved WhatsApp session is no longer valid. Click Connect WhatsApp to generate a fresh QR.';
           } else if ([DisconnectReason.connectionReplaced, DisconnectReason.forbidden].includes(code)) {
+            authentication = 'blocked'; recoveryAllowed = false;
             wanted = false;
             lastError = 'WhatsApp refused this connection or another client replaced it. Check your linked devices, then connect again.';
           } else {
@@ -95,37 +109,42 @@ export function createWhatsAppConnection({
           stopClient(); retry(); return;
         }
         if (update.connection === 'open') {
-          clearTimeout(watchdog); state = 'connected'; qrImage = null; lastError = '';
+          cancel(watchdog); state = 'connecting'; qrImage = null; lastError = '';
           Promise.resolve().then(() => onConnected(client)).then(number => {
-            if (client === sock) phone = number || '';
+            if (client === sock) {
+              phone = number || ''; state = 'connected'; failures = 0;
+              authentication = 'authenticated'; recoveryAllowed = true;
+            }
           }).catch(error => { if (client === sock) disconnect(error.message); });
           return;
         }
         if (update.isNewLogin) {
           qrImage = null; state = 'connecting';
-          clearTimeout(watchdog);
-          watchdog = setTimeout(() => failed(new Error('WhatsApp pairing did not finish. Try connecting again.'), attempt), connectionTimeoutMs);
+          cancel(watchdog);
+          watchdog = schedule(() => failed(new Error('WhatsApp pairing did not finish. Try connecting again.'), attempt), connectionTimeoutMs);
         }
         if (update.qr) {
+          authentication = 'pairing-required';
           Promise.resolve().then(() => renderQR(update.qr)).then(image => {
             if (client !== sock || revision !== qrRevision || state === 'connected') return;
-            clearTimeout(watchdog); qrImage = image; state = 'pairing'; lastError = '';
+            cancel(watchdog); qrImage = image; state = 'pairing'; lastError = '';
           }).catch(error => failed(error, attempt));
         }
       });
       client.ev.on('messages.upsert', event => {
-        if (client === sock) Promise.resolve().then(() => onMessages(client, event)).catch(error => { lastError = error.message; });
+        if (client === sock && state === 'connected') Promise.resolve().then(() => onMessages(client, event)).catch(() => { lastError = 'Message processing failed.'; });
       });
     } catch (error) { failed(error, attempt); }
   }
 
   function connect() {
+    failures = 0; recoveryAllowed = true;
     wanted = true;
     if (state === 'disconnected') { lastError = ''; void start(); }
   }
 
   function disconnect(error = '') {
-    wanted = false; stopClient(); lastError = error;
+    wanted = false; stopClient(); retryTimer = null; lastError = error;
   }
 
   function relink() {
@@ -134,7 +153,9 @@ export function createWhatsAppConnection({
 
   return {
     connect, disconnect, relink,
-    status: () => ({ state, connected: state === 'connected', phone, qrImage, lastError }),
+    status: () => ({ state, connected: state === 'connected', phone, qrImage, lastError,
+      authentication, retryPending: Boolean(retryTimer), recoverable: wanted && recoveryAllowed && failures >= maxRetries }),
+    drain: async () => { await credentialWrites; await authDrain(); },
     setError: message => { lastError = message; },
     sendContent: async (number, content) => {
       if (state !== 'connected' || !sock) throw new Error('WhatsApp is not connected. Pair it from the administrator panel.');
