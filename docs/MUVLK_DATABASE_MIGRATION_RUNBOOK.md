@@ -13,6 +13,15 @@ must not be confused with this migration.
 
 ## Preconditions and inventory
 
+The disposable Supabase staging schema has been initialized and its protected
+baseline/post-init backups verified; see `MUVLK_STAGING_INITIALIZATION_RESULT.md`.
+Do not repeat initialization. The approved Windows Time repair and bounded hosted
+workflow now pass; see `MUVLK_HOSTED_WORKFLOW_RESULT.md`. Independent HTTPS/NTP
+and database UTC agree within one second. The original five-hour operator-clock
+error is resolved without rewriting the valid database checkpoint. Historical
+evidence retains its original labels. The new protected final backup records
+the approved advanced revisions; no new workflow or restore is authorized here.
+
 1. Approve durable PostgreSQL with the required availability, verified TLS,
    database capacity, protected backups, retention and a restoration rehearsal.
    Supabase Free can pause and does not include downloadable managed backups;
@@ -117,3 +126,12 @@ node scripts/state/transfer.mjs verify --input backups/checkpoint.muvlk-state-ba
 The CLI does not install a backup scheduler or off-service retention. Approve and
 verify those controls for the selected provider. Recovery objectives must reflect actual backups.
 See `MUVLK_ROLLBACK_RUNBOOK.md` before changing any active writer.
+
+For the completed bounded workflow rehearsal, see `MUVLK_HOSTED_WORKFLOW_RESULT.md`
+and its protected final backup. The approved manifest is
+`MUVLK_HOSTED_SYNTHETIC_TEST_PLAN.md`. Its cleanup preserves row names and original
+envelopes but deliberately advances four revisions/timestamps. An old revision-1
+backup is not an exact post-workflow comparison target. Preserve the baseline,
+export a new final-state backup under a new name, authenticate it, and use its
+exact records/revisions when later rehearsing restore into a separately approved
+empty target. Never use a cleanup operation as a production migration procedure.

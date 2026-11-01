@@ -5,6 +5,13 @@ IDs, backups and provider restore drill: BLOCKED BY EXTERNAL DEPENDENCY.
 
 ## Record before approval
 
+Clock precondition now passes: W32Time is synchronized with its original source
+and independent HTTPS/NTP/Supabase UTC agree within one second. The authorized
+hosted workflow and guarded cleanup also passed; see `MUVLK_HOSTED_WORKFLOW_RESULT.md`
+for exact current revisions and the authenticated final backup. No database
+timestamp was rewritten. Do not infer a data-restore requirement from the earlier
+operator-clock discrepancy or rerun the completed workflow.
+
 - Integration source commit and previous successful website/signaling deployment
   IDs; record the legacy Nitro deployment separately.
 - Effective root/start/build/health configuration, allowed origins, proxy policy,
@@ -56,3 +63,11 @@ preserve its approved access controls and account for unknown consumers.
 
 No rollback, live migration, environment change or deployment is executed by
 this runbook. Do not apply it to production without incident/release authorization.
+
+Disposable workflow cleanup is specified separately in
+`MUVLK_HOSTED_SYNTHETIC_TEST_PLAN.md`: four guarded envelope updates after a
+successful run, monotonic revisions, unchanged checkpoint, no schema/row deletion.
+An unexpected or ambiguous result stops cleanup and preserves the partial state.
+After any approved workflow, its new authenticated backup (with current revisions)
+is the restoration source; never reset revision counters to make an older backup
+appear current. Local-only staging recovery is not production recovery evidence.

@@ -1,5 +1,99 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: final staging documentation publication
+
+Read `docs/MUVLK_GITHUB_CHECKPOINT.md` and `docs/MUVLK_HOSTED_WORKFLOW_RESULT.md`.
+The user authorized committing/pushing only intended documentation to
+`integration/signaling-bot-monorepo`, with no force push, deployment, production
+change or repeated Supabase tests. This checkpoint includes ten Markdown files;
+source/dependencies remain unchanged from 69f08d3. Resolve its commit with
+`git log -1 --format=%H -- docs/MUVLK_GITHUB_CHECKPOINT.md`; publication evidence
+is local under `artifacts/github-checkpoint-20261101-aXFi9X`.
+
+Fresh docs (173), PostgreSQL configuration (10), offline migration (22) and
+scanner controls (4/24 ignore probes) pass. Completed hosted workflow/recovery
+evidence remains valid and must not be rerun. Older checkpoints below are
+historical; their pending clock/workflow approval text is superseded.
+Preserve main ccd0cb7, Phase 5 3be0e42, original bot 1fd75c8, private local
+evidence, `.max/project-context.json` and `hpke-reference.tmp.md`. Remaining
+production gates are listed in the checkpoint report.
+
+## Latest checkpoint: Windows Time and hosted synthetic workflows passed
+
+Read `docs/MUVLK_HOSTED_WORKFLOW_RESULT.md`. W32Time restart/resync using the
+existing source succeeded: leap 0, stratum 5, no sync error. Pakistan timezone
+and effective NTP configuration are unchanged. Independent HTTPS/NTP/Supabase
+UTC agreement passed within one second; no database timestamps were rewritten.
+
+The already-approved plan `muvlk-staging-workflows-v1-20261101` is now COMPLETE:
+34 hosted steps, four two-process races, fresh-process session revocation,
+43 workflow UPDATEs plus four guarded cleanup UPDATEs, 53 transaction attempts,
+120.188 seconds. No hosted failures or ambiguous commits. Do not rerun it.
+All nine original encrypted envelopes are restored, with final revisions
+billing19/api_keys11/otp18/revoked_sessions3; five other rows and every checkpoint
+field are unchanged. Original backups are unchanged. Protected authenticated
+after-workflow/final backups and 422-entry encrypted journal are in
+`backups/staging-workflows-20261101-d52be8cf0f08408b`.
+
+One initial launcher ACL validation failure occurred before database access;
+the corrected validator accepted the existing protected inherited backup ACLs.
+No old backup ACL/file changed. Source remains 69f08d3, no deployment or push.
+The old preflight plan document is preserved as reviewed; its preparation-time
+approval/pending text is superseded by this completed user-authorized result.
+Remaining gates are production recovery/availability, authoritative history,
+rollback deployment IDs, separate bot recovery/sole lease and Nitro disposition.
+Preserve unrelated `.max/project-context.json` and `hpke-reference.tmp.md`.
+
+## Latest checkpoint: approved workflow held after Windows Time result
+
+Read `docs/MUVLK_APPROVED_WORKFLOW_ATTEMPT.md` first. The user approved the
+existing Windows Time startup/resync and, after successful synchronization,
+the exact hosted workflow plan (43 workflow + 4 guarded cleanup UPDATEs).
+Approval persists; do not request the same workflow approval again.
+
+Windows Time was started through standard UAC elevation. Operator UTC now
+matches independent Google/Cloudflare HTTPS/NTP and Supabase within 0.53 seconds.
+However, explicit resync reported no time data and service status still says
+Leap Indicator 3/not synchronized, Stratum 0. Its zero exit code is not success.
+Per the user's stop condition, no hosted workflow/cleanup write was attempted.
+Timezone and NTP source remain unchanged; no DB timestamp or backup was changed.
+No new final-state backup exists yet. Resolve the configured source's sync status
+without changing configuration or using a different remedy without approval.
+Evidence: `artifacts/approved-workflow-20261101/attempt-result.json`.
+
+## Latest checkpoint: final Supabase staging validation
+
+Source remains `69f08d3123d59dd7d372b4ec9f41e34fb4f2a7aa` on
+`integration/signaling-bot-monorepo`. Read `docs/MUVLK_FINAL_STAGING_VALIDATION.md`
+and `docs/MUVLK_HOSTED_SYNTHETIC_TEST_PLAN.md` before the historical notes below.
+The user-approved disposable project `ifbmwewzkqfcgyjhrwpr` is initialized:
+nine revision-1 synthetic encrypted default documents, checkpoint version 1,
+exact grants/readiness and protected baseline/post-init backups verified.
+Do not repeat setup, password entry or initialization. Preserve existing backups,
+the nine records, `.max/project-context.json` and `hpke-reference.tmp.md`.
+
+Independent Google/Cloudflare HTTPS and NTP agree with Supabase UTC. The
+operator/test host clock is about five hours slow; Windows Time is stopped,
+Manual, configured for `time.windows.com,0x9`. No clock/timestamp was changed.
+The minimum next action is explicit approval to start Windows Time and resync,
+then verify independent agreement. Do not rewrite the correct DB checkpoint.
+
+The proposed hosted workflow plan is not approved: 43 workflow UPDATEs across
+billing/OTP/API keys/revocations plus four guarded cleanup updates, maximum 47.
+Its 34-step local-file dry run passed with exact predicted writes and zero DB
+connections. Hosted execution requires separate approval after clock alignment.
+No additional DB writes or destructive fault tests were run in final validation.
+
+Fresh source/config/migration/security/billing/SDK/storage/crypto-backup/docs
+tests and production build pass. Initial Git sandbox ownership and SDK working-
+directory failures are preserved; targeted corrected runs pass. Root/SDK/
+signaling/bot audits are clean; Nitro retains 8 moderate/2 low, no high/critical.
+Source scan: 670 files, no recognized findings, 24 ignore probes. Migration/
+rollback docs were updated. No commit, push, deployment or production change.
+Production recovery/history/rollback IDs, bot restoration and Nitro disposition
+remain genuine external release gates. Full evidence is in
+`artifacts/final-staging-validation-20261101`.
+
 ## Latest checkpoint: Supabase staging recovery and final source checks
 
 Continue on `integration/signaling-bot-monorepo`, starting from verified local and
