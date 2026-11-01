@@ -3093,7 +3093,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(56, 189, 248, 0.05)', borderRadius: 12, border: '1px solid rgba(56, 189, 248, 0.2)' }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--info)' }}>Post-quantum key exchange</div>
-                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>NIST FIPS 203 ML-KEM-768 Lattice</div>
+                <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>ML-KEM-768 / ML-KEM-1024 by negotiated suite</div>
               </div>
               <span
                 style={{

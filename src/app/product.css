@@ -46,7 +46,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .btn-icon:hover { background: var(--bg-glass-hover); color: var(--text-primary); transform: none; }
 .input-field, .mvc-input, .mv-input { border-radius: 8px; background: var(--bg-input); border: 1px solid var(--border-medium); box-shadow: none; }
 .product-mark { width: 35px; height: 35px; display: grid; place-items: center; border-radius: 10px; color: #fff; background: #4355db; }
-.mvc-header { height: 84px; min-height: 84px; position: relative; padding: 0 max(28px, calc((100% - 1240px) / 2)); background: var(--bg-dark); border-bottom: 1px solid var(--border-light); backdrop-filter: none; gap: 24px; }
+:root { --app-nav-height: 84px; }
+.mvc-header-spacer { height: var(--app-nav-height); flex-shrink: 0; }
+.mvc-header { height: var(--app-nav-height); min-height: var(--app-nav-height); position: fixed; top: 0; left: 0; right: 0; z-index: 250; padding: 0 max(28px, calc((100% - 1240px) / 2)); background: var(--bg-dark); border-bottom: 1px solid var(--border-light); backdrop-filter: none; gap: 24px; }
+html, .room-home { scroll-padding-top: calc(var(--app-nav-height) + 16px); }
 .mvc-header-logo { display: flex; gap: 10px; align-items: center; font-size: 25px; font-weight: 700; letter-spacing: -1.1px; color: var(--text-primary); }
 .mvc-logo-svg { color: inherit; filter: none; }
 .mvc-pill { border: 0; border-left: 1px solid var(--border-medium); padding: 0 0 0 16px; margin-left: 6px; color: var(--text-muted); background: none; font-size: 12px; border-radius: 0; }
@@ -283,6 +286,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
   .connection-badge { display: none; }
 }
 @media (max-width: 768px) {
+  :root { --app-nav-height: 70px; }
   .mvc-header { height: 70px; min-height: 70px; padding: 0 20px; gap: 12px; }
   .mvc-header-actions { gap: 16px; }
   .mvc-header-actions .nav-product, .mvc-header-actions .nav-status, .mvc-pill { display: none; }

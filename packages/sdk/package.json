@@ -1,0 +1,36 @@
+{
+  "name": "@muvlk/sdk",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional device-authorized encrypted messaging and pluggable history for Muvlk",
+  "files": [
+    "dist",
+    "README.md",
+    "docs"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "example": "node examples/gharwork/server.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "test:storage:browser": "node tests/run-storage-browser.mjs",
+    "test:phase4:browser": "node tests/media-attachments-browser.mjs",
+    "test:recovery:browser": "node tests/recovery-browser.mjs",
+    "test:hardening:browser": "node tests/storage-hardening-browser.mjs"
+  },
+  "dependencies": {
+    "libsodium-wrappers": "0.8.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

@@ -68,7 +68,7 @@ export default function DeveloperPortal() {
         </div>
       </section>
       <PlanPicker authed={Boolean(session?.authed)} />
-      <section className="developer-bottom"><ProductIcon name="code" size={25}/><div><h3>From your first request to your next release.</h3><p>Explore the room API, embeds, and connection guide.</p></div><Link href="/docs" className="product-button secondary">Explore the docs<ProductIcon name="arrow" size={16}/></Link></section>
+      <section className="developer-bottom"><ProductIcon name="code" size={25}/><div><h3>From your first request to your next release.</h3><p>Console keys serve the room API. Direct SDK application registration is operator-controlled.</p></div><Link href="/docs" className="product-button secondary">Explore the docs<ProductIcon name="arrow" size={16}/></Link></section>
     </main><footer className="product-footer"><span>muvlk / Developer platform</span><Link href="/status">Service status</Link><Link href="/">Back to conversations</Link></footer>
   </div>;
 }

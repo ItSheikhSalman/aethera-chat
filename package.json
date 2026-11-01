@@ -14,7 +14,21 @@
     "start": "next start",
     "test:security": "node src/lib/crypto/production/test_security_v3.mjs",
     "test:admission": "node src/lib/crypto/production/test_admission_and_rotation.mjs",
-    "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs"
+    "test:integration": "node --test services/signaling-server/integration.test.mjs",
+    "sdk:build": "npm --prefix packages/sdk run build",
+    "sdk:example": "npm --prefix packages/sdk run example",
+    "test:sdk": "npm --prefix packages/sdk test",
+    "test:sdk:browser": "npm --prefix packages/sdk run test:browser",
+    "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs",
+    "test:sdk:storage": "npm --prefix packages/sdk run test:storage:browser",
+    "test:phase4": "node scripts/test-integration-phase4.mjs core",
+    "test:phase4:browser": "node scripts/test-integration-phase4.mjs browser",
+    "test:phase4:regression": "node scripts/test-integration-phase4.mjs regression",
+    "test:phase4:isolation": "node scripts/test-integration-phase4.mjs isolation",
+    "test:storage-server": "npm --prefix packages/storage-server test",
+    "docs:generate": "node scripts/generate-developer-docs.mjs",
+    "test:docs": "node scripts/test-developer-docs.mjs",
+    "test:docs:browser": "node scripts/test-developer-docs-browser.mjs"
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0",
@@ -22,9 +36,9 @@
     "@noble/hashes": "2.4.0",
     "@noble/post-quantum": "0.7.1",
     "@whiskeysockets/baileys": "^7.0.0-rc14",
-    "dompurify": "3.4.14",
+    "dompurify": "3.4.17",
     "framer-motion": "^13.4.1",
-    "next": "15.5.25",
+    "next": "15.5.28",
     "pino": "^10.4.0",
     "qrcode": "1.5.4",
     "qrcode-terminal": "^0.12.0",
@@ -33,11 +47,16 @@
     "three": "^0.186.0"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "13.1.0",
+    "@axe-core/playwright": "4.14.0",
     "@playwright/test": "^1.63.0",
+    "@types/react": "18.3.31",
     "shamir-secret-sharing": "0.0.4"
   },
   "overrides": {
     "nanoid": "3.3.19",
-    "postcss": "8.5.28"
+    "postcss": "8.5.28",
+    "sharp": "0.35.5",
+    "source-map-js": "1.2.2"
   }
 }

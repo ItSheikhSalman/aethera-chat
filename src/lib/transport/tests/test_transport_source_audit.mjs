@@ -69,7 +69,10 @@ export async function runAuditTests() {
   console.log(`Scanning ${allFiles.length} source files across src/, services/, and infra/...\n`);
 
   // Exclude this test file itself and any test fixtures intentionally checking strings
-  const scanFiles = allFiles.filter(f => !f.endsWith('test_transport_source_audit.mjs'));
+  const scanFiles = allFiles.filter(f =>
+    !f.endsWith('test_transport_source_audit.mjs') &&
+    !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(f)
+  );
 
   // 1. Check for 0.peerjs.com
   const peerjsCloudMatches = [];
@@ -135,7 +138,7 @@ export async function runAuditTests() {
       // Ignore comments or documentation if any
       const lines = content.split('\n');
       lines.forEach((line, idx) => {
-        if ((line.includes('?s=') || line.includes('?secret=')) && !line.trim().startsWith('//') && !line.trim().startsWith('*')) {
+        if (/[?&](?:s|secret)=/.test(line) && !line.trim().startsWith('//') && !line.trim().startsWith('*')) {
           queryLeakMatches.push(`${path.relative(ROOT_DIR, file)}:${idx + 1}`);
         }
       });

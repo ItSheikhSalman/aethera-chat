@@ -21,7 +21,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = {
   metadataBase: new URL('https://muvlk.vercel.app'),
   title: 'MUVLK — Private Peer-to-Peer Encrypted Communication',
-  description: 'Browser-based encrypted messaging, files, voice and video using native WebRTC and authenticated hybrid post-quantum security.',
+  description: 'Session-based encrypted chat, files and calls over native WebRTC. Optional developer SDK and isolated text interface have distinct security boundaries.',
   keywords: 'encrypted communication, P2P, WebRTC, post-quantum, ML-KEM, private chat, secure video, MUVLK',
   manifest: '/manifest.json',
   appleWebApp: {
@@ -32,7 +32,7 @@ export const metadata = {
   authors: [{ name: 'MUVLK' }],
   openGraph: {
     title: 'MUVLK — Private Peer-to-Peer Encrypted Communication',
-    description: 'Browser-based encrypted messaging, files, voice and video using native WebRTC and authenticated hybrid post-quantum security.',
+    description: 'Session-based encrypted chat, files and calls over native WebRTC. Optional developer SDK and isolated text interface have distinct security boundaries.',
     url: 'https://muvlk.vercel.app',
     type: 'website',
   },

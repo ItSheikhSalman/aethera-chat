@@ -11,7 +11,7 @@ const phone = '923001111111', admin = '923009999999';
 const settingsFile = path.join(folder, 'settings.json');
 await fs.writeFile(settingsFile, JSON.stringify({ botNumber: '923001234567', adminNumbers: admin, bridgeSecret: secret, sessionSecret: crypto.randomBytes(32).toString('hex'), publicUrl: base, paymentMethods: [{ id: 'test_bank', name: 'Isolated test bank', instructions: 'Automated test only. No real payment or WhatsApp delivery.' }] }));
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', new URL(base).port], {
-  env: { ...process.env, NODE_ENV: 'production', NEXT_DIST_DIR: '.next-build-check', MUVLK_BOT_SETTINGS_FILE: settingsFile, MUVLK_DATA_DIR: path.join(folder, 'data'), WHATSAPP_BRIDGE_SECRET: secret, SESSION_SECRET: crypto.randomBytes(32).toString('hex') },
+  env: { ...process.env, NODE_ENV: 'production', NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || '.next-build-check', MUVLK_BOT_SETTINGS_FILE: settingsFile, MUVLK_DATA_DIR: path.join(folder, 'data'), WHATSAPP_BRIDGE_SECRET: secret, SESSION_SECRET: crypto.randomBytes(32).toString('hex') },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let logs = '', browser;

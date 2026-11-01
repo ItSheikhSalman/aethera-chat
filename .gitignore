@@ -1,6 +1,8 @@
 # dependencies
 /node_modules
 node_modules/
+/packages/sdk/dist/
+/packages/sdk/.test-build/
 /.pnp
 .pnp.js
 
@@ -11,6 +13,7 @@ node_modules/
 # next.js
 /.next/
 /.next-build-check/
+/.next-phase1-build/
 /.next-payment-test/
 /.next-room-test/
 /out/

@@ -1,0 +1,418 @@
+# Chat and video work: continuation memory
+
+## Latest checkpoint: Developer portal Phase 5 locally implemented and tested
+
+Updated 2026-11-01 (Asia/Karachi), HEAD `ccd0cb7`. The user requested Phase 5
+after the existing Phase 4 work. Preserve all existing uncommitted work. No
+commit, push, publication, deployment, production change or real GharWork access.
+
+Phase 5 adds /developers and 19 public docs guides, generated SDK/API references
+and validated OpenAPI, a non-executing request builder, typed examples, searchable
+responsive documentation and truthful status scope. It corrects public security
+claims without changing V3, SDK implementation, signaling, storage-server or
+isolated-interface. Existing accounts, OTP, billing, room keys and rooms remain.
+
+Latest user feedback: start a local server for manual testing, pin the top menu
+while scrolling, and use the same professional blue/indigo colors throughout.
+The shared header is fixed with reserved space/anchor offsets. Docs now use the
+existing product theme tokens. Preview: http://localhost:3000 with local signaling
+at ws://localhost:8080/v1. Launcher PID at startup: 3408. Preview logs/data are at
+artifacts/phase5-preview-20261101-091916. No bot is started; integration is disabled
+in this standard-site preview. Do not assume the process survives a machine restart.
+
+Recoverable verified pre-Phase-5 snapshot (570 files):
+artifacts/workspace-snapshots/phase5-20261101-080519-980962c4.
+Report: docs/DEVELOPER_PORTAL_REPORT.md. Consolidated evidence:
+artifacts/phase5-proof.json and artifacts/phase5-preservation.json.
+
+Final local checks: docs 173; browser 22 routes with zero detected selected axe
+WCAG violations; fixed desktop/mobile header and visible anchors; production
+build; developer OTP/billing/key flows; final standard room/chat/exact 85,000-byte
+file/video/screens/cleanup all passed. Phase 1/V3/admission/ratchet, SDK/storage
+units and Phase 2-4 SDK/isolated/transport browser regression suites also passed
+during Phase 5. See the report for exact commands, evidence paths and scope.
+
+Not a production-complete platform: live DB engines/failover, real public TURN/NAT,
+physical mobile/other browsers, independent-origin cookie hosting and independent
+security/operations review remain external gates. SDK static-box limitations,
+live-only attachments/rich interactions and isolated text/Ephemeral/Local limits
+remain documented. Read docs/INTEGRATION_REMAINING_GAPS.md before further work.
+
+## Historical checkpoint: Developer Integration Phase 3 completed
+
+Updated 2026-11-01 (Asia/Karachi), HEAD `ccd0cb7`. The user's Phase 3 master
+implementation prompt supersedes the historical Phase 2 storage restrictions
+below. All existing dirty work is preserved; no commit/push/deploy/publication.
+
+Implemented opt-in SDK local/external/hybrid storage; ephemeral remains default.
+Scoped IndexedDB vault restores nonextractable Ed25519 CryptoKeys directly and
+PBKDF2/AES-GCM-wrapped sodium encryption keys/pins. Signing use is not password-
+protected against same-origin JS; encryption bytes remain extractable JS memory
+while unlocked. New history envelopes use existing sodium boxes with separate
+retention/auth, leaving live expiry/replay and standard V3 unchanged.
+
+Version 2 authenticated adapter/reference developer JSON backend, paginated
+history, undecryptable failures, retention/deletion, hybrid encrypted outbox and
+bounded idempotent sync are implemented. External failed writes have bounded
+ciphertext memory retries; hybrid queues survive Chrome restart. Offline messages
+require previously approved devices and valid cached/fresh auth. No cross-device
+key recovery, never-enrolled offline delivery, indefinite offline auth, remote
+offline receipts, SDK media/files, independent audit or production reference DB.
+
+Final actual tests: SDK 18 unit, Phase 2 Chrome 16 groups, Phase 3 Chrome 41 groups
+(vault 4, modes 11, security 15, hybrid 8, UI 3), Phase 1 64, V3 315, admission 33,
+ratchet 32, transport 222 including Chrome 27, privacy, compiled Next API 4,
+standard room/chat/exact 85,000-byte encrypted file/voice/video/screens and full
+production build passed. Proof: `artifacts/sdk-phase3-proof.json`; documentation
+in `docs/INTEGRATION_PHASE3{,_REPORT}.md` and SDK storage/vault/recovery/adapter/
+sync/privacy guides. `npm.cmd run test:sdk:storage` runs the five browser suites
+after `npm.cmd run sdk:build`. Sample: `npm.cmd run sdk:example`.
+
+No additional implementation is pending for supported Phase 3 paths. Read the
+report's gaps before future work. Do not automatically start Phase 4. Retain
+unrelated `.max/project-context.json`, `hpke-reference.tmp.md`, Phase 1/2 files
+and existing shared transport changes. Historical checkpoints below are retained.
+
+## Historical checkpoint: Developer Integration Phase 2 completed
+
+Updated 2026-11-01 (Asia/Karachi), Git HEAD `ccd0cb7`. The latest user prompt
+explicitly requested implementing and testing the complete **Phase 2 master
+implementation prompt**, on top of Phase 1. The user also requested continuing
+the interrupted session using its prompts and state. Phase 1-only constraints
+below describe the earlier task and do not prohibit the now-authorized SDK.
+
+### Accepted current scope
+
+- Private separate TypeScript browser SDK `@muvlk/sdk`, optional and disabled by
+  default, using Phase 1 grants/device proof and the existing native transport.
+- Separate authenticated client-side crypto for ephemeral SDK text; keep standard
+  Muvlk V3, UI/API and session-based operation intact. No mandatory message DB.
+- Versioned future storage interfaces only; do not start Phase 3 adapters/history.
+- Standalone mock GharWork-style example only; no real GharWork repository access.
+- No commit/push, deployment, npm publication, paid resources or secret exposure.
+- Preserve all existing dirty/unrelated work. No subagents were requested/used.
+
+### Implemented and tested
+
+`packages/sdk` has strict interfaces, nonextractable WebCrypto Ed25519 signing
+keys, separate sodium Curve25519 encryption keys, memory-only enrollment/pins,
+Phase 1 proof, scoped registry validation, native WebRTC, authenticated boxes,
+encrypted text/ACKs, bounded queues/replay state, status events, explicit fresh
+refresh/reconnect and fail-closed expiry/revocation/control-loss cleanup.
+
+Isolated pinned dependencies: libsodium-wrappers/libsodium 0.8.4, build-only
+TypeScript 7.0.2 and esbuild 0.28.2. Root dependencies were not changed. Shared
+native transport has optional explicit ICE/final-frame sent callback and cleanup
+guards. SDK distribution bundles the existing engine; no second communication
+engine or Muvlk UI dependency. Standard V3 source is unchanged.
+
+The loopback sample uses mock customer/provider/outsider logins, accepted booking
+authorization, server-only random application credentials, approved devices,
+refresh/revoke/end and explicit re-enrollment. Session creation occurs after
+provider acceptance. SDK keys/pins are memory-only and reload requires explicit
+backend re-enrollment; no durable recovery. Static boxes have no forward secrecy
+or post-compromise security. Developers controlling JS/enrollment remain trusted.
+
+Review fixed replay state clearing on reconnect and same-turn connect/destroy
+races; tests cover both and reject cancelled connections even if application
+callbacks ignore abort signals. Successfully decrypted messages emit even if ACK queueing
+fails, and sender delivery still requires an encrypted recipient ACK.
+
+Actual successful Phase 2 checks:
+
+- SDK strict declarations/ESM/browser build: passed.
+- SDK unit crypto/config/pin/lifecycle: 11 passed, 0 failed.
+- SDK final real Chrome WebRTC: 16 groups passed, 0 failed;
+  `artifacts/sdk-phase2-inlzpy/result.json`.
+- Phase 1 authority/HTTP/WebSocket: 64 passed, before and after implementation.
+- Live Next integration/public room/middleware: 4 groups passed;
+  `artifacts/integration-http-JK99OS/result.json`.
+- Native transport master: 222 passed, including 27 actual browser assertions.
+- V3 security: 315 passed; admission/rotation 33; ratchet flows 32; stress 17.
+- Privacy hardening: passed.
+- Standard Chrome UI joining/layout/admission/passwords/locks/chat, voice/video,
+  synthetic screen sharing/repeated calls/failure cleanup: passed.
+- Added real standard UI encrypted attachment test; all 85,000 downloaded bytes
+  matched. `artifacts/room-browser-e2ee/result.json` records file/media flags;
+  parent `artifacts/room-privacy-2v2CRu/result.json`.
+- Full production build with `NEXT_DIST_DIR=.next-phase1-build`: passed in the
+  sandbox, including compilation, type/lint stage, static generation/traces.
+- Final documentation links/evidence checks and `git diff --check`: passed;
+  standard V3/PeerManager/ChatRoom source remains unchanged.
+
+Final evidence manifest: `artifacts/sdk-phase2-proof.json`. Raw logs include
+`artifacts/sdk-phase2-phase1.txt`, `sdk-phase2-transport.txt`, `sdk-phase2-v3.txt`.
+Evidence/build outputs are ignored. Browser tests use desktop Chrome loopback
+and synthetic faults/media, not mobile hardware/public TURN/load certification.
+
+Documentation: `docs/INTEGRATION_PHASE2.md`, `INTEGRATION_PHASE2_REPORT.md`,
+updated architecture, SDK README and SDK `docs/{API,DEVICE_IDENTITY,ENCRYPTION,
+GHARWORK_EXAMPLE,TESTING,PHASE3_STORAGE}.md`.
+
+### Next work and resume
+
+Phase 2 implementation and its stated verification are complete. Use
+`npm.cmd run sdk:build`, `npm.cmd run test:sdk`, `npm.cmd run test:sdk:browser`
+for SDK verification and `npm.cmd run sdk:example` for the local demo at
+`http://127.0.0.1:3042` (two separate browser profiles). Root/signaling dependencies
+and isolated SDK dependencies must exist. The package test requires a fresh build.
+
+Do not automatically start Phase 3. Local/external/hybrid storage, offline delivery,
+multi-device sync, SDK media/files, durable keys/authority and independent audit
+remain NOT IMPLEMENTED. Follow the Phase 3 roadmap only under a later user task.
+Check current Git state before editing; existing Phase 1 and unrelated changes
+remain uncommitted. No reset, commit, publication or deployment was performed.
+
+## Historical checkpoint: Developer Integration Phase 1 completed
+
+Updated on 2026-11-01 (Asia/Karachi) while resuming the interrupted session.
+Current HEAD is `ccd0cb7`. The older P2P checkpoint below is historical; it is
+not the latest pending task.
+
+The user asked: "bhai session end ho gya tha jaha sy hoa prompts dekh k wohi
+sy continue kro" (repeated). Read-only inspection of this workspace's local
+Codex session records from 2026-10-30/31 recovered the newer task: implement
+and complete **Muvlk Developer Integration Platform Phase 1**, then security
+tests, regression tests, documentation and implementation report. Subsequent
+"chlo" / "g" messages continued that task after resource-error interruptions.
+
+### Accepted scope from the latest prompts
+
+- Implement only secure integration control infrastructure in the existing
+  signaling service, with operator-configured hashed application credentials,
+  scoped device grants, private namespace isolation and RAM session authority.
+- Preserve standard UI, rooms, WebRTC, V3 crypto, chat/files/calls/screens and
+  host controls. Keep integration disabled by default.
+- Do not add mandatory accounts, message persistence, paid resources, new
+  hosting, dependencies, SDK encryption or a new cryptographic protocol.
+- Do not deploy or publish anything. Complete Phase 1 before starting Phase 2.
+- Document restart/multi-replica limits and the inability to erase delivered
+  keys or force all noncompliant established WebRTC peers to disconnect.
+
+### Completed in this continuation
+
+Existing integration implementation was inspected and preserved. The control
+API, registry, proof, namespace isolation, expiry/revocation and Next forwarding
+were already present. Added live whole-application revocation and process-restart
+tests plus per-application/device capacity checks. Fixed transport source-audit
+negative-fixture filtering and missed ampersand query-secret detection. Isolated
+room-browser build directories per run to avoid shared build-cache interference.
+Added a gitignore entry for the Phase 1 build output.
+
+Completed operator/API/rotation/security documentation and the full report:
+
+- `docs/INTEGRATION_PHASE1.md`
+- `docs/INTEGRATION_PHASE1_REPORT.md`
+- Updated `docs/INTEGRATION_ARCHITECTURE.md`
+
+Actual successful runs in this turn:
+
+- Integration authority/HTTP/WebSocket suite: 64 passed, 0 failed.
+- Live Next integration route/middleware/public-room checks: 4 grouped checks.
+- Private payload: 10 passed, 0 failed.
+- Privacy hardening: passed encrypted cookies/stores/bot credentials, padded
+  concurrent chat/control traffic, replay/tamper and room restart regressions.
+- V3 security: 315 passed, 0 failed.
+- Admission/rotation: 33 passed, 0 failed.
+- Peer ratchet flows: 32 passed, 0 failed.
+- Scale foundations: 10 passed, simulated metadata/queues plus two real sockets.
+- Final full transport master rerun: 222 passed, 0 failed, including 27 real
+  Chrome WebRTC checks. Standalone corrected source audit: 7 passed.
+- Encrypted room browser checks: standard joining, layout, room code/invite,
+  passwords/locks/admission, chat, two-way decoded video, screens, repeated
+  calls, encryption mismatch rejection before capture and failed-answer cleanup.
+- Full production build using `NEXT_DIST_DIR=.next-phase1-build`: passed after
+  an unrestricted rerun. Initial build/browser checks hit ENOSPC; do not present
+  those first attempts as successful. Fresh isolated room-browser rerun passed.
+- Production static JS scan found no integration registry/control-origin
+  configuration or device-proof server code. `git diff --check` passed.
+
+Evidence: `artifacts/integration-phase1-proof.json`, integration/transport text
+logs, `artifacts/integration-http-*`, `artifacts/room-privacy-*`,
+`artifacts/room-browser-e2ee/result.json` and scale proof. These tests do not
+certify unlimited live room capacity or independently audited SDK encryption.
+
+No commit, deployment or publication was made. The pre-existing
+`.max/project-context.json` and `hpke-reference.tmp.md` were left alone. All
+integration work remains uncommitted; check `git status` before future editing.
+
+### Next work
+
+Phase 1 control-plane work and its report are complete. Phase 2 has not begun.
+If the user requests continued platform work, first consult the report's Phase 2
+boundary and latest authorization: a device-aware browser client with proof,
+pinning, refresh/deadlines and control-loss/P2P cleanup must precede SDK messaging
+or storage. Do not automatically implement the full SDK, encrypted history,
+GharWork sample, media integration or deployment merely from the older broad
+architecture plan. RAM authority loses sessions on restart and lacks replica
+coordination. Direct-channel revocation remains a documented client-side limit.
+
+## Historical P2P checkpoint (2026-10-30)
+
+Saved on 2026-10-30 (Asia/Karachi) at the user's request.
+Workspace: `D:\Chatting Website`
+Git HEAD when saved: `fb820c6` - Require call encryption without silent fallback and harden admin ingress.
+
+## User intent and prompts
+
+The user wants continued improvements to direct peer-to-peer chat and video
+calling, with reliable messaging and as much practical scale as possible.
+They explicitly reject introducing new hosting as the solution.
+Reply in concise, friendly Roman Urdu/Hinglish ("bhai") as appropriate.
+Repeated "chalo" messages mean continue the existing task, not start over.
+
+Key user messages, transcribed from the supplied conversation:
+
+- "aur improve kro unlimited users video calling kr do without a single glitch issue bug and same in messages more than 5000000 users in room easily"
+- "hosting q bhai yahi to bol raha k without hosting direct kaam h humara"
+- "aby chlo bhai"
+- "chlo"
+- "src\lib\transport\tests\test_transport_stress.mjs"
+- "src\lib\crypto\production\privatePayload.js"
+- "chalo"
+- Latest: "aby bhai memory m save kr lo chats prompts yahi sy continue kry g"
+
+The latest request is to save progress for a later continuation. No new source
+fixes or test executions were performed during this memory-save turn.
+This is a workspace record of the supplied conversation, not a verbatim export
+of every tool log or a claim of account-wide persistent chat memory.
+
+## Scope and decisions
+
+- Continue the existing direct P2P implementation and practical bug fixes.
+- The user did not select the offered limited-speaker/audience models; no such
+  product redesign is approved merely because it was suggested.
+- The user did not authorize a paid cloud deployment or new hosting resources.
+- Current full mesh cannot honestly guarantee five million users in one room,
+  unlimited video, or zero glitches. Full mesh at five million members implies
+  about 12.5 trillion peer connections. Preserve honest capacity claims.
+- Existing project uses Next.js, React, native WebRTC and lightweight signaling.
+  The no-new-hosting preference is not evidence that all signaling or network
+  connectivity requirements have been eliminated.
+- Several earlier turns stopped due to Responses/Azure resource errors and
+  generic refusals. Those interruptions did not finish the work or establish
+  a security problem in the user's request.
+
+## Existing source changes verified on disk
+
+`services/signaling-server/room.js`:
+
+- Index socket membership with a WeakMap for disconnect lookup.
+- Maintain active socket count instead of scanning every room for statistics.
+- Reject duplicate socket membership and correctly account for removals.
+- Bound signaling buffering (default 1 MiB), closing slow recipients with 1013.
+
+`services/signaling-server/server.js`:
+
+- Clear old room identity before a new join and assign it only after success.
+  Closing a failed duplicate join must not remove the legitimate participant.
+- Clear prior ICE rate-limit counters on room changes.
+- Route JSON sends through the bounded signaling send helper.
+
+`src/lib/transport/nativeWebRTC.js` and `transportTypes.js`:
+
+- Add `TRANSPORT_SEND_QUEUE_MAX_BYTES` (4 MiB).
+- Check enqueue size before consuming frame IDs or mutating queues.
+- Preserve FIFO with a queue head and occasional compaction, replacing shifts.
+- Retry failed sends with identical frame bytes; clear retry timers on drain,
+  close and destruction; drain pending frames when the channel opens.
+- Respect small SCTP message limits including frame headers; reject impossible
+  limits and messages beyond reassembly bounds; support empty payload framing.
+
+`src/lib/transport/tests/test_transport_stress.mjs`:
+
+- Expanded from five framing checks to 17 checks, including production queue
+  congestion, overflow atomicity, compaction, FIFO recovery, automatic retry,
+  small-SCTP chunking, duplicate/out-of-order reassembly and empty payloads.
+
+`scripts/test-scale-foundations.mjs` (untracked):
+
+- 50,000 simulated socket memberships across 25,000 two-member rooms.
+- Indexed disconnect/accounting, duplicate membership and slow-client checks.
+- 2,000 simulated queued messages with exact FIFO recovery and atomic overflow.
+- Two real WebSockets against an isolated signaling server for duplicate joins.
+- Writes `artifacts/scale-foundations-proof.json`.
+- These checks do not certify 50,000 live users or five million users in a room.
+
+`src/lib/crypto/production/privatePayload.js`:
+
+- Reject invalid outbound data shapes; wipe oversized serialized data.
+- Reject noncanonical base64 and frames with nonminimal/inconsistent padding.
+- Retain 512-byte padding blocks and the 256 KiB binary frame limit.
+
+`src/lib/crypto/production/test_private_payload.mjs` (untracked):
+
+- New tests cover chat/control round trips, Unicode, padding buckets, maximum
+  size, UTF-8 byte sizing, invalid shapes/kinds, oversized/truncated frames,
+  noncanonical base64, forged headers and invalid UTF-8.
+- This test was added immediately before an interrupted turn. Its successful
+  execution is NOT established by the supplied history. Run it next.
+
+## Verification evidence and limits
+
+Reported successful executions in the supplied conversation (not rerun during
+this save):
+
+- `node src/lib/transport/tests/test_transport_stress.mjs`: 17 passed, 0 failed
+  after the expanded checks were added.
+- `node scripts/test-scale-foundations.mjs`: passed.
+- `node src/lib/transport/tests/test_signaling_protocol.mjs`: 11 passed.
+- `node test_peer_ratchet_flows.mjs`: 32 passed.
+- A Next.js build with `NEXT_DIST_DIR=.next-build-check` completed earlier.
+- `$env:TEST_ROOM_CALLS = '1'; node scripts/test-room-privacy-browser.mjs` was
+  explicitly approved earlier. The conversation reports encrypted chat,
+  two-way video, screen sharing, repeated calls, encryption mismatch rejection
+  before recipient capture, failed-answer media release and chat continuity.
+  These browser checks preceded the newest private-payload hardening.
+
+Artifacts inspected during this save:
+
+- `artifacts/scale-foundations-proof.json`: timestamp
+  `2026-10-30T03:13:47.687Z`; all ten checks true; 50,000 SIMULATED memberships
+  and two LIVE test sockets.
+- `artifacts/room-privacy-NQ8UBQ/result.json` and
+  `artifacts/room-privacy-HivRT8/result.json`: `passed`, `joining`,
+  `responsiveLayout`, `privateMessages` all true. Their result JSON does not
+  separately record video/screen-sharing assertions; call coverage above is
+  reported from the supplied conversation, not proven by those four fields.
+
+## Working tree snapshot
+
+Modified files at save time:
+
+- `.max/project-context.json` (pre-existing; leave it alone)
+- `services/signaling-server/room.js`
+- `services/signaling-server/server.js`
+- `src/lib/crypto/production/privatePayload.js`
+- `src/lib/transport/nativeWebRTC.js`
+- `src/lib/transport/tests/test_transport_stress.mjs`
+- `src/lib/transport/transportTypes.js`
+
+Untracked at save time:
+
+- `scripts/test-scale-foundations.mjs`
+- `src/lib/crypto/production/test_private_payload.mjs`
+
+This save also adds `AGENTS.md` and `CONTINUE_HERE.md`. No commit was requested
+or created. Preserve all existing changes; do not reset or overwrite them.
+
+## Resume from this point
+
+1. Read this note, inspect `git status --short` and the relevant diffs.
+2. Run `node src/lib/crypto/production/test_private_payload.mjs` first; fix any
+   real failures while preserving the private payload wire format and limits.
+3. Run relevant privacy regression checks, including
+   `node scripts/test-privacy-hardening.mjs`, after inspecting their setup.
+4. Verify integration of transport queue overflow/retry with `src/lib/peer.js`
+   sendMessage and `src/components/ChatRoom.js`: delivery feedback must remain
+   accurate, errors recoverable, and cryptographic retries safe. This review was
+   started in earlier turns but its completion is not established.
+5. Repeat the targeted transport/signaling/browser checks when source changes
+   or unresolved issues justify it. Use prior approved browser test scope and
+   comply with the current environment's sandbox requirements.
+6. Finish with a concise report of fixes, actual verification and remaining
+   capacity limits. Continue without proposing new hosting as the default.
+
+Suggested next-session prompt:
+"CONTINUE_HERE.md parh ke privatePayload ke pending tests aur P2P chat/video
+fixes yahin se continue karo. Nayi hosting nahi chahiye."

@@ -117,14 +117,14 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
 
       setBenchmarkResults({
         suite: benchmarkSuite,
-        category: benchmarkSuite === 'ML-KEM-1024' ? 'Category 5 (256-Bit Quantum Hardness)' : 'Category 3 (192-Bit Quantum Hardness)',
+        category: benchmarkSuite === 'ML-KEM-1024' ? 'NIST Category 5' : 'NIST Category 3',
         avgKeygenMs: (totalKeygenMs / iterations).toFixed(2),
         avgEncapMs: (totalEncapMs / iterations).toFixed(2),
         avgDecapMs: (totalDecapMs / iterations).toFixed(2),
         totalRoundtripMs: ((totalEncapMs + totalDecapMs) / iterations).toFixed(2),
         verificationRate: `${((bitsVerified / (iterations * 256)) * 100).toFixed(0)}% (Exact 256-bit match)`,
         mldsaVerified: sigValid ? 'PASS (ML-DSA-87 Dilithium Signature Validated)' : 'FAIL',
-        quantumOps: benchmarkSuite === 'ML-KEM-1024' ? '2^256 Quantum Gate Bound' : '2^164 Quantum Gate Bound',
+        quantumOps: 'Not measured; security category is not an attack-cost benchmark',
         timestamp: new Date().toLocaleTimeString(),
       });
     } catch (err) {
@@ -203,14 +203,14 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-bold text-white tracking-wide">
-                  2060–2075 Defense-in-Depth &amp; Crypto-Agility Engine
+                  V3 cryptography and local demonstrations
                 </h2>
                 <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
                   NIST FIPS 203 / 204 / 205
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Lattice KEM (ML-KEM-1024) · Post-Quantum Signatures (ML-DSA-87 / SLH-DSA) · Shamir 3-of-5 Split-Key · Envelope DEK/KEK
+                Negotiated V3 suites and separate local demonstrations; not a production audit
               </p>
             </div>
           </div>
@@ -235,7 +235,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <span>🛡️</span> 2060–2075 Stack
+            <span>🛡️</span> Implementation
           </button>
           <button
             onClick={() => setActiveTab('proof')}
@@ -245,7 +245,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
                 : 'border-transparent text-slate-400 hover:text-slate-200'
             }`}
           >
-            <span>📜</span> Mathematical Proof
+            <span>📜</span> Security assumptions
           </button>
           <button
             onClick={() => setActiveTab('benchmark')}
@@ -292,107 +292,20 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1 text-slate-300 text-sm leading-relaxed custom-scrollbar">
 
-          {/* TAB 1: 2060–2075 STACK AUDIT */}
-          {activeTab === 'defense2075' && (
-            <div className="space-y-6">
-              <div className="p-4 rounded-xl bg-emerald-950/20 border border-emerald-500/30 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-400 font-semibold text-base">
-                  <span>🏛️</span>
-                  <span>Crypto-Agile Defense-in-Depth Architecture (2060–2075 Spec)</span>
-                </div>
-                <p className="text-xs text-slate-300">
-                  Instead of relying on a single &quot;super cipher&quot;, our system implements <strong>Defense-in-Depth + Crypto-Agility</strong>. 
-                  If any single primitive is broken by quantum cryptanalysis decades from now, the system remains completely secure without redesign.
-                </p>
-              </div>
-
-              {/* 50-Item Compliance Inventory */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-                  <div className="font-semibold text-emerald-400 flex items-center gap-2">
-                    <span>1.</span> Post-Quantum Cryptographic Primitives
-                  </div>
-                  <ul className="space-y-1.5 text-slate-300 list-disc list-inside text-[11.5px]">
-                    <li><strong>ML-KEM-1024 &amp; 768</strong>: NIST FIPS 203 Module Lattice KEM</li>
-                    <li><strong>ML-DSA-87 &amp; 65</strong>: NIST FIPS 204 Dilithium Digital Signatures</li>
-                    <li><strong>SLH-DSA</strong>: NIST FIPS 205 SPHINCS+ Stateless Hash Signatures</li>
-                    <li><strong>XMSS / LMS</strong>: Stateful Hash Signature specification</li>
-                    <li><strong>Hybrid Cascade</strong>: CNSA 2.0 dual-mode (P-256 + ML-KEM)</li>
-                  </ul>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-                  <div className="font-semibold text-blue-400 flex items-center gap-2">
-                    <span>2.</span> Symmetric, Hashing &amp; KDF Suites
-                  </div>
-                  <ul className="space-y-1.5 text-slate-300 list-disc list-inside text-[11.5px]">
-                    <li><strong>AES-256-GCM &amp; AES-256-GCM-SIV</strong>: Misuse-resistant</li>
-                    <li><strong>XChaCha20-Poly1305</strong>: 192-bit extended nonce safety</li>
-                    <li><strong>SHA3-512 &amp; SHA3-384</strong>: Keccak sponge integrity</li>
-                    <li><strong>BLAKE3 &amp; BLAKE2b-512</strong>: Cryptographic tree hashing</li>
-                    <li><strong>Argon2id</strong>: Memory-hard password KDF (Anti-GPU/ASIC)</li>
-                    <li><strong>HKDF-SHA-512 &amp; HMAC-SHA-512</strong>: Sub-key derivation</li>
-                  </ul>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-                  <div className="font-semibold text-purple-400 flex items-center gap-2">
-                    <span>3.</span> Key Hierarchy &amp; Envelope Encryption
-                  </div>
-                  <ul className="space-y-1.5 text-slate-300 list-disc list-inside text-[11.5px]">
-                    <li><strong>Envelope Encryption</strong>: DEK wrapped separately by KEK</li>
-                    <li><strong>Per-File DEK Isolation</strong>: Compromise containment</li>
-                    <li><strong>Metadata Encryption</strong>: Filenames &amp; sizes encrypted separately</li>
-                    <li><strong>Associated Data (AAD)</strong>: Cryptographic header validation</li>
-                    <li><strong>Forward Secrecy</strong>: Ephemeral keys wiped after call/session</li>
-                  </ul>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
-                  <div className="font-semibold text-amber-400 flex items-center gap-2">
-                    <span>4.</span> Recovery, Integrity &amp; Audit Trail
-                  </div>
-                  <ul className="space-y-1.5 text-slate-300 list-disc list-inside text-[11.5px]">
-                    <li><strong>Shamir Threshold Recovery</strong>: 3-of-5 architecture (production activation blocked pending verified dependency)</li>
-                    <li><strong>Air-Gapped &amp; Offline Root Key</strong>: Safe physical storage</li>
-                    <li><strong>Tamper-Evident Audit Log</strong>: SHA3-512 append-only hash chain</li>
-                    <li><strong>Constant-Time Execution</strong>: Timing side-channel mitigation</li>
-                    <li><strong>Secure Memory Sanitization</strong>: Zeroize RAM buffers after usage</li>
-                  </ul>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 2: MATHEMATICAL THEOREMS */}
-          {activeTab === 'proof' && (
-            <div className="space-y-6">
-              <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
-                <h3 className="text-white font-semibold text-sm flex items-center gap-2">
-                  <span className="text-emerald-400 font-mono">THEOREM 1:</span>
-                  Immunity to Shor&apos;s Quantum Algorithm
-                </h3>
-                <p className="text-xs text-slate-300">
-                  Shor&apos;s algorithm (1994) solves the <em>Abelian Hidden Subgroup Problem</em> in polynomial time O((log N)³). 
-                  RSA and Elliptic Curves rely on cyclic abelian groups. 
-                  In contrast, ML-KEM-1024 and ML-KEM-768 operate on high-rank polynomial modules R_q = ℤ_3329[X]/(X²⁵⁶ + 1). 
-                  Lattices possess <strong>no periodic abelian group structure</strong>. Shor&apos;s algorithm provides <strong>zero mathematical speedup</strong> against lattice Shortest Vector Problems (SVP).
-                </p>
-              </div>
-
-              <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
-                <h3 className="text-white font-semibold text-sm flex items-center gap-2">
-                  <span className="text-blue-400 font-mono">THEOREM 2:</span>
-                  Thermodynamic Infeasibility of Grover&apos;s Attack
-                </h3>
-                <p className="text-xs text-slate-300">
-                  Against AES-256 and SHA3-512, Grover&apos;s algorithm achieves at best a square-root speedup sqrt(2²⁵⁶) = 2¹²⁸ ≈ 3.4 × 10³⁸ gate operations. 
-                  Searching this space even at 10 billion quantum ops/sec requires over 1.07 × 10²¹ years. 
-                  Under Landauer&apos;s principle, dissipating the heat of 2¹²⁸ quantum bit-flips exceeds the total energy of our galaxy.
-                </p>
-              </div>
-            </div>
-          )}
+          {activeTab === 'defense2075' && <div className="space-y-6">
+            <h3>Standard Muvlk V3</h3>
+            <p>V3 Standard combines X25519 with ML-KEM-768. Maximum PQ uses ML-KEM-1024. Messages use XChaCha20-Poly1305 and the existing hybrid ratchets. Check the negotiated session suite.</p>
+            <p>Optional identity certificates use ML-DSA-87 and SLH-DSA checkpoints. A self-signed certificate alone does not establish a person's identity.</p>
+            <p>These are implementations of cryptographic standards, not FIPS module validation or independent security certification. The direct SDK uses separate static libsodium boxes and does not inherit V3 properties.</p>
+            <a href="/docs/security">Security model and limitations</a>
+          </div>}
+          {activeTab === 'proof' && <div className="space-y-6">
+            <h3>Security assumptions and limits</h3>
+            <p>ML-KEM is designed around lattice problems for resistance to known classical and quantum attacks. No demonstration here proves immunity to future cryptanalysis or endpoint compromise.</p>
+            <p>NIST categories 3 and 5 are comparative security categories, not measured quantum gate counts. Browser benchmarks measure local primitive execution time, not attack costs or network latency.</p>
+            <p>Forward secrecy and post-compromise recovery depend on fresh uncompromised contributions, the negotiated ratchet, state deletion and endpoint security. JavaScript memory erasure and constant-time execution are not guaranteed.</p>
+            <p>Shamir and envelope tools in this window are isolated demonstrations. They do not establish the active room's recovery or encryption behavior.</p>
+          </div>}
 
           {/* TAB 3: BENCHMARK */}
           {activeTab === 'benchmark' && (
@@ -447,7 +360,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
                     </div>
                     <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 text-xs font-mono space-y-1 text-slate-300">
                       <div>Security: <span className="text-emerald-400">{benchmarkResults.category}</span></div>
-                      <div>Quantum Gate Work Factor: <span className="text-blue-400">{benchmarkResults.quantumOps}</span></div>
+                      <div>Attack-cost measurement: <span className="text-blue-400">{benchmarkResults.quantumOps}</span></div>
                       <div>Digital Signature: <span className="text-purple-400">{benchmarkResults.mldsaVerified}</span></div>
                     </div>
                   </div>
@@ -591,7 +504,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
           {activeTab === 'lattice' && (
             <div className="space-y-6">
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
-                <h3 className="text-white font-semibold text-sm">Active Session Ring Parameters</h3>
+                <h3 className="text-white font-semibold text-sm">ML-KEM parameter reference</h3>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
                   <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
                     <span className="text-slate-400 block text-[10px]">Polynomial Degree (n)</span>
@@ -613,7 +526,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
               </div>
 
               <div className="p-4 rounded-xl bg-slate-950/60 border border-slate-800 space-y-3">
-                <h3 className="text-white font-semibold text-sm">Live Key Vector Polynomial Coefficients (mod 3329)</h3>
+                <h3 className="text-white font-semibold text-sm">Illustrative polynomial coefficients (not session secrets)</h3>
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 font-mono text-xs text-center">
                   {sampleCoeffs.map((coeff, idx) => (
                     <div key={idx} className="p-2 rounded bg-slate-900/90 border border-slate-800">
@@ -632,7 +545,7 @@ export default function QuantumProofModal({ isOpen, onClose, peerManager }) {
         <div className="px-6 py-3 border-t border-slate-800 bg-slate-950/90 flex items-center justify-between text-xs text-slate-400">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <span>2060–2075 Crypto-Agile Defense-in-Depth Active</span>
+            <span>Local implementation information / no independent certification</span>
           </div>
           <button
             onClick={onClose}

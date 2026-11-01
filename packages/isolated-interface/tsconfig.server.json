@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "emitDeclarationOnly": false, "noEmit": true, "rootDir": ".", "types": ["node"], "typeRoots": ["../../node_modules/@types"] },
+  "include": ["server/index.d.ts"]
+}

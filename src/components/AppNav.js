@@ -19,7 +19,8 @@ import { useState } from 'react';
 export default function AppNav({ section = '', actions = null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  return (
+  return (<>
+    <div className="mvc-header-spacer" aria-hidden="true" />
     <header className="mvc-header">
       <div className="mvc-header-brand">
         <Link href="/" className="mvc-header-logo" aria-label="Muvlk home">
@@ -31,13 +32,14 @@ export default function AppNav({ section = '', actions = null }) {
       <button className="nav-mobile-toggle" aria-expanded={open} aria-controls="main-nav" onClick={() => setOpen(!open)} aria-label={open ? 'Close navigation' : 'Open navigation'}><ProductIcon name={open ? 'close' : 'grid'} /></button>
       <nav id="main-nav" className={`mvc-header-actions ${open ? 'is-open' : ''}`} aria-label="Main navigation">
         <Link href="/" aria-current={pathname === '/' ? 'page' : undefined} className="nav-product">Overview</Link>
-        <Link href="/docs" aria-current={pathname === '/docs' ? 'page' : undefined}>Guide</Link>
-        <Link href="/developer" aria-current={pathname === '/developer' ? 'page' : undefined}>Developers</Link>
+        <Link href="/docs" aria-current={pathname.startsWith('/docs') ? 'page' : undefined}>Docs</Link>
+        <Link href="/developers" aria-current={pathname === '/developers' ? 'page' : undefined}>Developers</Link>
+        <Link href="/developer" aria-current={pathname === '/developer' ? 'page' : undefined}>Console</Link>
         <Link href="/status" aria-current={pathname === '/status' ? 'page' : undefined} className="nav-status">Status</Link>
         {actions}
         <ThemeToggle />
         <Link href="/?action=join#start" className="nav-join">Join a room <ProductIcon name="arrow" size={14} /></Link>
       </nav>
-    </header>
+    </header></>
   );
 }

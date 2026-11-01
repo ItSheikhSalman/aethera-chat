@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test';
 await fs.mkdir('artifacts', { recursive: true });
 const folder = await fs.mkdtemp(path.resolve('artifacts/room-privacy-'));
 const port = 3036, signalPort = 8087, base = 'http://127.0.0.1:' + port;
-const env = { ...process.env, NODE_ENV: 'development', TEST_PAYMENT_PORT: String(port), NEXT_DIST_DIR: '.next-room-test', MUVLK_DATA_DIR: path.join(folder, 'data'), MUVLK_BOT_SETTINGS_FILE: path.join(folder, 'settings.json'), SESSION_SECRET: crypto.randomBytes(32).toString('hex'), NEXT_PUBLIC_SIGNALING_URL: 'ws://127.0.0.1:' + signalPort + '/v1', PORT: String(signalPort), SIGNALING_HOST: '127.0.0.1', ALLOWED_ORIGINS: base + ',http://localhost:' + port };
+const env = { ...process.env, NODE_ENV: 'development', TEST_PAYMENT_PORT: String(port), NEXT_DIST_DIR: path.relative(process.cwd(), path.join(folder, 'next')).replaceAll('\\', '/'), MUVLK_INTEGRATION_ENABLED: '0', MUVLK_DATA_DIR: path.join(folder, 'data'), MUVLK_BOT_SETTINGS_FILE: path.join(folder, 'settings.json'), SESSION_SECRET: crypto.randomBytes(32).toString('hex'), NEXT_PUBLIC_SIGNALING_URL: 'ws://127.0.0.1:' + signalPort + '/v1', PORT: String(signalPort), SIGNALING_HOST: '127.0.0.1', ALLOWED_ORIGINS: base + ',http://localhost:' + port };
 await fs.writeFile(env.MUVLK_BOT_SETTINGS_FILE, JSON.stringify({ botNumber: '', adminNumbers: '', paymentMethods: [] }));
 const next = spawn(process.execPath, ['scripts/serve-payment-test.mjs'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
 const signaling = spawn(process.execPath, ['services/signaling-server/server.js'], { env, stdio: ['ignore', 'pipe', 'pipe'] });

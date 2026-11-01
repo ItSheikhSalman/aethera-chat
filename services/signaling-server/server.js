@@ -12,7 +12,7 @@
 // It MUST NOT:
 //   - Store chat messages
 //   - Decrypt application payloads
-//   - Verify peer identity
+//   - Decrypt chat or implement the V3 cryptographic protocol
 //   - Act as a message relay after DataChannel establishment
 // ============================================================
 
@@ -21,6 +21,8 @@ require('dotenv').config();
 const http = require('node:http');
 const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./room.js');
+const { IntegrationAuthority, IntegrationError, isIntegrationRoom, registryFromEnvironment } = require('./integration.js');
+const { createIntegrationHttp, loopback } = require('./integrationHttp.js');
 const { generateTurnCredentials, TurnCredentialRateLimiter } = require('./turnCredentials.js');
 const {
   validateMessageType,
@@ -56,6 +58,13 @@ if (config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND' || !confi
 }
 
 // ---- Services ----
+const applications = registryFromEnvironment(process.env);
+const integration = applications ? new IntegrationAuthority({ applications,
+  limits: { devicesPerSession: Math.min(64, config.maxRoomPeers) }, disconnect: disconnectIntegration }) : null;
+if (integration && process.env.NODE_ENV === 'production' && [...integration.apps.values()].some(app => [...app.origins].some(origin => !origin.startsWith('https:')))) {
+  throw new Error('Integration production origins must use HTTPS.');
+}
+const integrationHttp = createIntegrationHttp(integration, { trustProxy: process.env.TRUST_PROXY === '1', production: process.env.NODE_ENV === 'production' });
 const roomManager = new RoomManager({
   maxPeers: config.maxRoomPeers,
   roomTtlSeconds: config.roomTtlSeconds,
@@ -74,7 +83,8 @@ const turnRateLimiter = new TurnCredentialRateLimiter({
 });
 
 // ---- HTTP Server ----
-const httpServer = http.createServer((req, res) => {
+const httpServer = http.createServer(async (req, res) => {
+  if (await integrationHttp(req, res)) return;
   // Health endpoint
   if (req.method === 'GET' && req.url === '/healthz') {
     const stats = roomManager.getStats();
@@ -92,6 +102,9 @@ const httpServer = http.createServer((req, res) => {
   res.writeHead(404);
   res.end('Not Found');
 });
+httpServer.requestTimeout = 10000;
+httpServer.headersTimeout = 10000;
+httpServer.maxConnections = 2048;
 
 // ---- WebSocket Server ----
 const wss = new WebSocketServer({
@@ -100,7 +113,7 @@ const wss = new WebSocketServer({
   maxPayload: config.maxWsFrameBytes,
   verifyClient: (info, cb) => {
     const origin = info.origin || info.req.headers.origin;
-    if (!validateOrigin(origin, config.allowedOrigins)) {
+    if (!validateOrigin(origin, config.allowedOrigins) && !integration?.acceptsOrigin(origin)) {
       console.log('[Auth] Rejected connection origin.');
       cb(false, 403, 'Forbidden: Invalid origin');
       return;
@@ -114,6 +127,12 @@ const wss = new WebSocketServer({
       const apiKey = url.searchParams.get('apiKey');
 
       if (apiKey?.startsWith('muvlk_sk_')) { cb(false, 400, 'Developer keys must not be sent to signaling'); return; }
+      if (['token', 'integrationToken', 'authorization', 'secret'].some(key => url.searchParams.has(key))) { cb(false, 400, 'Credentials must not be sent in URLs'); return; }
+      // Production TLS is terminated by a trusted, header-sanitizing proxy.
+      const secure = info.req.socket.encrypted || (process.env.TRUST_PROXY === '1' && info.req.headers['x-forwarded-proto'] === 'https') ||
+        (process.env.NODE_ENV !== 'production' && loopback(info.req.socket.remoteAddress));
+      info.req.integrationSecure = Boolean(secure);
+      if (integration && !validateOrigin(origin, config.allowedOrigins) && !secure) { cb(false, 426, 'Secure WebSocket required'); return; }
     } catch (e) {
       console.error('[Auth] Credential validation failed.');
       cb(false, 500, 'Internal Server Error');
@@ -155,13 +174,15 @@ wss.on('connection', (ws, req) => {
     return;
   }
 
-  const state = { ip: clientIp, rendezvousId: null, peerId: null, lastPing: Date.now(), malformedCount: 0, malformedResetAt: Date.now() + 60000 };
+  const state = { ip: clientIp, origin: req.headers.origin, integrationSecure: req.integrationSecure, pending: null, integration: false, rendezvousId: null, peerId: null, lastPing: Date.now(), malformedCount: 0, malformedResetAt: Date.now() + 60000 };
   socketState.set(ws, state);
 
   console.log('[WS] Connection opened.');
 
   ws.on('message', (rawData, isBinary) => {
     try {
+      if (state.revoked) return;
+      if (state.integration && !integration?.isActive(ws)) { disconnectIntegration(ws); return; }
       // Rate limit
       if (!rateLimiter.checkMessageRate(ws)) {
         sendError(ws, 'Rate limit exceeded');
@@ -223,6 +244,8 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    integration?.detach(ws);
+    state.pending = null;
     if (state.rendezvousId && state.peerId) {
       roomManager.leaveRoom(state.rendezvousId, state.peerId);
       rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
@@ -282,6 +305,31 @@ function handleRoomJoin(ws, state, msg, clientIp) {
     return;
   }
 
+  let authorization = null;
+  if (isIntegrationRoom(msg.rendezvousId) || msg.integration !== undefined) {
+    try {
+      if (!integration || !isIntegrationRoom(msg.rendezvousId) || !state.integrationSecure) throw new IntegrationError(403, 'Integration authorization failed.');
+      if (!msg.integration || typeof msg.integration !== 'object' || Array.isArray(msg.integration) || Object.keys(msg.integration).some(key => !['token', 'signature'].includes(key))) throw new IntegrationError(403, 'Integration authorization failed.');
+      authorization = integration.authorize(msg.integration.token, msg.rendezvousId, msg.peerId, state.origin);
+      if (msg.integration.signature === undefined) {
+        if (state.rendezvousId) throw new IntegrationError(403, 'Leave the current room before authenticating.');
+        state.pending = integration.challenge(authorization, state.origin);
+        sendJson(ws, { type: 'INTEGRATION_CHALLENGE', proof: state.pending.proof, expiresAt: state.pending.expiresAt });
+        return;
+      }
+      const pending = state.pending;
+      state.pending = null; // Socket-local, single-use challenge, including failed proofs.
+      integration.verifyProof(authorization, pending, msg.integration.signature);
+    } catch {
+      state.pending = null;
+      sendError(ws, 'Integration authorization failed.');
+      return;
+    }
+  } else if (!validateOrigin(state.origin, config.allowedOrigins)) {
+    sendError(ws, 'Standard room origin is not authorized.');
+    return;
+  }
+
   // Leave previous room if any
   if (state.rendezvousId && state.peerId) {
     roomManager.leaveRoom(state.rendezvousId, state.peerId);
@@ -289,15 +337,25 @@ function handleRoomJoin(ws, state, msg, clientIp) {
   }
   state.rendezvousId = null;
   state.peerId = null;
+  state.pending = null;
+  state.integration = false;
+  integration?.detach(ws);
+
+  if (authorization) {
+    try { integration.attach(ws, authorization); }
+    catch { sendError(ws, 'Integration authorization failed.'); return; }
+  }
 
   const result = roomManager.joinRoom(msg.rendezvousId, msg.peerId, ws, clientIp);
 
   if (result.error) {
+    integration?.detach(ws);
     sendError(ws, result.error);
     return;
   }
   state.rendezvousId = msg.rendezvousId;
   state.peerId = msg.peerId;
+  state.integration = Boolean(authorization);
 
   // Send peer list to the joining peer
   sendJson(ws, {
@@ -314,6 +372,9 @@ function handleRoomJoin(ws, state, msg, clientIp) {
 }
 
 function handleRoomLeave(ws, state, msg) {
+  integration?.detach(ws);
+  state.integration = false;
+  state.pending = null;
   if (state.rendezvousId && state.peerId) {
     roomManager.leaveRoom(state.rendezvousId, state.peerId);
     rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
@@ -323,6 +384,7 @@ function handleRoomLeave(ws, state, msg) {
 }
 
 function handleSignalingForward(ws, state, msg) {
+  if (!integrationOperation(ws, state, 'signaling:send')) return;
   if (!state.rendezvousId || !state.peerId) {
     sendError(ws, 'Not in a room');
     return;
@@ -346,6 +408,8 @@ function handleSignalingForward(ws, state, msg) {
     ...msg,
     from: state.peerId,
   });
+
+  if (state.integration && !integrationRecipientsActive(state, msg.to)) { sendError(ws, 'Target peer not found'); return; }
 
   if (msg.to) {
     // Targeted forward
@@ -376,6 +440,7 @@ const BIN_MIN_LEN = BIN_LEN_PREFIX + BIN_HEADER_LEN + BIN_NONCE_LEN; // 148
 const MSGTYPE_ICE_CANDIDATE = 6; // per buildOuterHeader typeMap
 
 function handleBinaryMessage(ws, state, rawData) {
+  if (!integrationOperation(ws, state, 'signaling:send')) return;
   if (!state.rendezvousId || !state.peerId) {
     return; // Not in a room — ignore binary
   }
@@ -420,6 +485,7 @@ function handleBinaryMessage(ws, state, rawData) {
   }
 
   const recipientHex = buf.toString('hex', BIN_RECIPIENT_OFF, BIN_RECIPIENT_OFF + BIN_PEERID_LEN);
+  if (state.integration && !integrationRecipientsActive(state, recipientHex)) { sendError(ws, 'Target peer not found'); return; }
   if (!recipientHex || recipientHex === state.peerId) {
     sendError(ws, 'Binary signaling envelope has no valid recipient');
     return;
@@ -449,6 +515,7 @@ function handlePing(ws, state) {
 }
 
 function handleTurnCredentialRequest(ws, state, clientIp) {
+  if (!integrationOperation(ws, state, 'turn:credentials')) return;
   if (!config.turnSharedSecret || config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND') {
     sendError(ws, 'TURN credential service not configured');
     return;
@@ -466,10 +533,13 @@ function handleTurnCredentialRequest(ws, state, clientIp) {
     return;
   }
 
+  const remaining = state.integration ? Math.floor((Math.min(integration.connections.get(ws).grant.expiresAt,
+    integration.connections.get(ws).session.expiresAt) - Date.now()) / 1000) : config.turnCredentialTtl;
+  if (remaining < 1) { sendError(ws, 'Integration access is expiring.'); return; }
   const credentials = generateTurnCredentials(
     config.turnHost,
     config.turnSharedSecret,
-    config.turnCredentialTtl,
+    Math.min(config.turnCredentialTtl, remaining),
     config.turnRealm,
     state.peerId
   );
@@ -492,6 +562,48 @@ function sendError(ws, message) {
   sendJson(ws, { type: 'ERROR', message });
 }
 
+function integrationOperation(ws, state, operation) {
+  if (!state.integration) return true;
+  if (!integration?.isActive(ws)) { disconnectIntegration(ws); return false; }
+  if (!integration.connections.get(ws).grant.operations.includes(operation)) { sendError(ws, 'Integration operation is not permitted.'); return false; }
+  return true;
+}
+
+function integrationRecipientsActive(state, peerId) {
+  const room = roomManager.rooms.get(state.rendezvousId);
+  if (!room) return false;
+  for (const [id, peer] of room.peers) if (id !== state.peerId && (!peerId || id === peerId) && !integration.isActive(peer.ws)) disconnectIntegration(peer.ws);
+  return !peerId || room.hasPeer(peerId);
+}
+
+function disconnectIntegration(ws) {
+  const state = socketState.get(ws);
+  // Remove membership synchronously: do not wait for the closing handshake.
+  if (state) {
+    state.revoked = true;
+    roomManager.removePeerBySocket(ws);
+    if (state.rendezvousId && state.peerId) rateLimiter.clearPeerIceCounts(state.rendezvousId, state.peerId);
+    state.rendezvousId = null;
+    state.peerId = null;
+    state.pending = null;
+    state.integration = false;
+  }
+  integration?.detach(ws);
+  sendJson(ws, { type: 'INTEGRATION_REVOKED', message: 'Integration access is no longer active.' });
+  try { ws.close(4403, 'Integration access is no longer active.'); } catch {}
+  const timer = setTimeout(() => { if (ws.readyState !== 3) ws.terminate(); }, 1000);
+  timer.unref();
+}
+
+const integrationCleanup = integration ? setInterval(() => {
+  integration.sweep();
+  for (const ws of wss.clients) {
+    const state = socketState.get(ws);
+    if (state?.pending && Date.now() >= state.pending.expiresAt) state.pending = null;
+  }
+}, 1000) : null;
+integrationCleanup?.unref();
+
 // ---- Dead Socket Cleanup ----
 const HEARTBEAT_TIMEOUT = 60000; // 60 seconds without ping
 setInterval(() => {
@@ -509,7 +621,7 @@ setInterval(() => {
 httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
   console.log('MUVLK SIGNALING SERVER');
-  console.log(`Listening on ${config.host}:${config.port}`);
+  console.log(`Listening on ${config.host}:${httpServer.address().port}`);
   console.log(`WebSocket path: /v1`);
   console.log(`Allowed origins: ${config.allowedOrigins.join(', ')}`);
   console.log(`Max room peers: ${config.maxRoomPeers}`);
@@ -557,6 +669,8 @@ process.on('SIGTERM', () => {
   httpServer.close();
   roomManager.destroy();
   rateLimiter.destroy();
+  if (integrationCleanup) clearInterval(integrationCleanup);
+  integration?.destroy();
   process.exit(0);
 });
 
@@ -566,6 +680,8 @@ process.on('SIGINT', () => {
   httpServer.close();
   roomManager.destroy();
   rateLimiter.destroy();
+  if (integrationCleanup) clearInterval(integrationCleanup);
+  integration?.destroy();
   process.exit(0);
 });
 

@@ -12,6 +12,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true, args:
 ] });
 const pages = [];
 const errors = [];
+let encryptedFileTransfer = false;
 async function participant(name) {
   const context = await browser.newContext({ permissions: ['camera', 'microphone'], viewport: { width: 1440, height: 960 } });
   const page = await context.newPage();
@@ -95,6 +96,18 @@ try {
   await host.locator('.floating-send-btn').click();
   await expect(guest.getByText('Private regression message', { exact: true })).toBeVisible({ timeout: 20000 });
   console.log('Encrypted chat delivered.');
+  const fileBytes = Buffer.from('Phase 2 standard encrypted attachment regression.\n'.repeat(1700));
+  await host.locator('input[type="file"]').setInputFiles({ name: 'phase2-regression.txt', mimeType: 'text/plain', buffer: fileBytes });
+  await host.locator('.floating-send-btn').click();
+  const receivedFile = guest.locator('.message-file-doc').filter({ has: guest.locator('.file-name', { hasText: 'phase2-regression.txt' }) });
+  await expect(receivedFile).toBeVisible({ timeout: 30000 });
+  const downloadPromise = guest.waitForEvent('download', { timeout: 30000 });
+  await receivedFile.click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('phase2-regression.txt');
+  expect(await fs.readFile(await download.path())).toEqual(fileBytes);
+  encryptedFileTransfer = true;
+  console.log(`PASS: encrypted file transfer downloads all ${fileBytes.length} original bytes.`);
   for (const page of [host, guest]) {
     expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
       .filter(key => /^(muvlk:chat:|muvlk:room:|muvlk_reactions_|muvlk_myreactions_|muvlk_call_active_)/.test(key)))).toEqual([]);
@@ -174,9 +187,9 @@ try {
   await expect(host.getByText('Chat still works after calls', { exact: true })).toBeVisible();
   console.log('PASS: failed answer releases media and chat remains connected.');
   expect(errors).toEqual([]);
-  await fs.writeFile(`${out}/result.json`, JSON.stringify({ passed: true, encryptedMedia, syntheticDisplayCapture: true, errors }, null, 2));
+  await fs.writeFile(`${out}/result.json`, JSON.stringify({ passed: true, encryptedMedia, encryptedFileTransfer, syntheticDisplayCapture: true, errors }, null, 2));
 } catch (error) {
-  await fs.writeFile(`${out}/result.json`, JSON.stringify({ passed: false, encryptedMedia, syntheticDisplayCapture: true, errors, failure: error.message }, null, 2));
+  await fs.writeFile(`${out}/result.json`, JSON.stringify({ passed: false, encryptedMedia, encryptedFileTransfer, syntheticDisplayCapture: true, errors, failure: error.message }, null, 2));
   for (let i = 0; i < pages.length; i++) {
     console.log('MEDIA', i, JSON.stringify(await pages[i].evaluate(async () => ({
       events: window.__testMediaEvents,

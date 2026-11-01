@@ -1,25 +1,40 @@
-﻿'use client';
-import { useCallback, useEffect, useState } from 'react';
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import AppNav from '@/components/AppNav';
-import ProductIcon from '@/components/ProductIcon';
 export default function StatusPage() {
-  const [check,setCheck] = useState(null), [busy,setBusy] = useState(false), [capabilities,setCapabilities] = useState(null);
-  const refresh = useCallback(async()=>{
-    setBusy(true);const start=performance.now();
-    try{const response=await fetch('/api/status',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!response.ok)throw new Error('Server returned '+response.status);await response.json();setCheck({ok:true,latency:Math.round(performance.now()-start),at:new Date().toLocaleTimeString()});}
-    catch(error){setCheck({ok:false,error:error.message,at:new Date().toLocaleTimeString()});}finally{setBusy(false);}
-  },[]);
-  useEffect(()=>{setCapabilities({webrtc:typeof RTCPeerConnection!=='undefined',media:typeof RTCRtpScriptTransform!=='undefined',secure:window.isSecureContext});refresh();const timer=setInterval(refresh,30000);return()=>clearInterval(timer);},[refresh]);
-  return <div className="service-page"><AppNav section="Status"/><main className="service-main"><div className="service-heading"><div><span className="section-kicker">SERVICE STATUS</span><h1>How things are running.</h1><p>Live checks from your browser. Last checked {check?.at||'just now'}.</p></div><button className="product-button secondary" onClick={refresh} disabled={busy}><ProductIcon name="refresh" size={16}/>{busy?'Checking...':'Refresh status'}</button></div>
-    <section className="service-summary" aria-live="polite"><ProductIcon name={check?.ok?'shield':'info'} size={32}/><div><h2>{!check?'Checking the application...':check.ok?'The application is responding.':'The application could not be reached.'}</h2><p>{check?.error||'This check measures this application server. Signaling and TURN availability are verified when a room connects.'}</p></div></section>
-    <div className="service-measures"><article><span>API round trip</span><strong>{check?.ok?check.latency+' ms':'Unavailable'}</strong><small>Measured from this browser</small></article><article><span>Connection security</span><strong>{capabilities?capabilities.secure?'Secure':'Requires HTTPS':'Checking'}</strong><small>Browser secure-context check</small></article><article><span>WebRTC support</span><strong>{capabilities?capabilities.webrtc?'Supported':'Unavailable':'Checking'}</strong><small>Camera, calls and peer connections</small></article></div>
-    <div className="section-title"><h2>Services & capabilities</h2></div><section className="service-list">{[
-      ['Application API','Room access, account sessions and billing endpoints.',check?.ok?'Responding':check?'Unreachable':'Checking'],
-      ['Signaling','Helps participants find each other. Tested when you connect to a room.','Not probed'],
-      ['TURN relay','Needed when direct connections are blocked. Requires operator configuration.','Not probed'],
-      ['Additional call encryption','Per-frame encryption through browser script transforms. Both participants must enable it.',capabilities?capabilities.media?'Supported here':'Unavailable here':'Checking'],
-      ['Conversation storage','Messages and media stay in the browser session. Optional archives use your own storage.','Session only'],
-    ].map(([title,detail,status])=><article key={title}><div><h3>{title}</h3><p>{detail}</p></div><span className={'status-pill '+(status==='Responding'?'success':'')}>{status}</span></article>)}</section><p className="service-detail">Calls need camera and microphone permissions. For connection troubleshooting and deployment requirements, see the <Link href="/docs#deployment">self-hosting guide</Link>. Checks refresh every 30 seconds.</p>
+  const [check, setCheck] = useState(null), [busy, setBusy] = useState(false), [capabilities, setCapabilities] = useState(null);
+  const controller = useRef(null);
+  const refresh = useCallback(async () => {
+    controller.current?.abort();
+    const request = new AbortController(); controller.current = request;
+    setBusy(true); const start = performance.now();
+    const timer = setTimeout(() => request.abort(), 10000);
+    try {
+      const response = await fetch('/api/status', { cache: 'no-store', signal: request.signal });
+      if (!response.ok) throw new Error('endpoint_unavailable');
+      const data = await response.json();
+      if (!['operational', 'degraded', 'unavailable', 'unknown'].includes(data.status) || !Array.isArray(data.services)) throw new Error('invalid_status');
+      if (controller.current === request) setCheck({ state: data.status, latency: Math.round(performance.now() - start), at: new Date().toISOString(), serverAt: data.timestamp, services: data.services });
+    } catch {
+      if (controller.current === request) setCheck({ state: 'unavailable', at: new Date().toISOString(), services: [] });
+    } finally { clearTimeout(timer); if (controller.current === request) setBusy(false); }
+  }, []);
+  useEffect(() => {
+    setCapabilities({ webrtc: typeof RTCPeerConnection !== 'undefined', media: typeof RTCRtpScriptTransform !== 'undefined' && typeof Worker !== 'undefined', secure: window.isSecureContext });
+    refresh(); const timer = setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 30000);
+    return () => { clearInterval(timer); const pending = controller.current; controller.current = null; pending?.abort(); };
+  }, [refresh]);
+  const labels = { operational: 'Operational', degraded: 'Degraded', unavailable: 'Unavailable', unknown: 'Unknown / Not tested' };
+  const services = check?.services?.length ? check.services : [
+    { id: 'rest_api', name: 'Application status endpoint', status: check ? 'unavailable' : 'unknown', detail: 'Measured from this browser.' },
+    { id: 'signaling', name: 'WebSocket signaling', status: 'unknown', detail: 'Separate service; no probe performed.' },
+    { id: 'stun_turn', name: 'STUN / TURN connectivity', status: 'unknown', detail: 'No connectivity probe performed.' },
+  ];
+  return <div className="service-page"><AppNav section="Status"/><main className="service-main"><div className="service-heading"><div><span className="section-kicker">SERVICE STATUS</span><h1>What we can verify.</h1><p>Last browser check: {check ? <time dateTime={check.at}>{check.at}</time> : 'Not checked yet'}.</p></div><button className="product-button secondary" onClick={refresh} disabled={busy}>{busy ? 'Checking...' : 'Refresh status'}</button></div>
+    <section className="service-summary" aria-live="polite"><div><h2>{labels[check?.state || 'unknown']}</h2><p>This checks the application status endpoint only. It does not certify other API workflows, signaling, TURN, payments or storage. No historical uptime is collected here.</p></div></section>
+    <div className="service-measures"><article><span>Endpoint round trip</span><strong>{check?.latency !== undefined ? check.latency + ' ms' : 'Not measured'}</strong><small>This browser and this request only</small></article><article><span>Secure context</span><strong>{capabilities ? capabilities.secure ? 'Available' : 'Unavailable' : 'Not checked'}</strong><small>HTTPS or trusted local context</small></article><article><span>WebRTC API</span><strong>{capabilities ? capabilities.webrtc ? 'Available' : 'Unavailable' : 'Not checked'}</strong><small>API presence is not connectivity</small></article></div>
+    <section className="service-list" aria-label="Service checks">{services.map(service => <article key={service.id}><div><h3>{service.name}</h3><p>{service.detail}</p></div><span className={'status-pill ' + (service.status === 'operational' ? 'success' : '')}>{labels[service.status] || labels.unknown}</span></article>)}</section>
+    <p className="service-detail">Encoded frame transform support: {capabilities ? capabilities.media ? 'Available in this browser' : 'Unavailable in this browser' : 'Not checked'}. Calls require this support on both peers, a reachable worker and user permissions. Capability detection is not a successful call test.</p><p className="service-detail">Visible pages refresh every 30 seconds. Standard chat uses session history by default; optional SDK storage has separate policies. See <Link href="/docs/deployment">deployment requirements</Link> and <Link href="/docs/troubleshooting">troubleshooting</Link>.</p>
   </main></div>;
 }

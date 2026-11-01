@@ -1,0 +1,19 @@
+{
+  "name": "@muvlk/isolated-interface",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional origin-isolated Muvlk interface and restricted lifecycle bridge",
+  "exports": {
+    ".": { "types": "./dist/types/parent.d.ts", "import": "./dist/parent.js" },
+    "./server": { "types": "./server/index.d.ts", "import": "./server/index.mjs" }
+  },
+  "files": ["dist", "server", "public", "README.md", "docs", ".env.example"],
+  "peerDependencies": { "@muvlk/sdk": "0.2.0" },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/server.test.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "example": "node examples/run.mjs"
+  }
+}

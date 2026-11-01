@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Muvlk private communication</title><link rel="stylesheet" href="/assets/frame.css"><script type="module" src="/assets/frame.js"></script></head>
+<body><main>
+<header><strong>MUVLK</strong><span>Private communication</span></header>
+<p id="context">Verifying this communication session...</p>
+<p id="origin"></p><p id="status" role="status">Waiting for secure binding</p>
+<section id="consent" hidden>
+  <p>Message content and device keys stay within this Muvlk interface. Only connect if you recognize this session.</p>
+  <div id="vault-controls" hidden>
+    <label for="vault-password">Device vault passphrase</label>
+    <input id="vault-password" type="password" autocomplete="off" minlength="12" maxlength="1024">
+    <button id="create">Create saved device</button><button id="unlock">Unlock saved device</button>
+  </div>
+  <button id="connect">Connect to session</button><button id="refresh" disabled>Refresh access</button>
+</section>
+<section aria-label="Messages"><ol id="messages" aria-live="polite"></ol></section>
+<section id="compose" hidden>
+  <label for="recipient">Recipient device</label><select id="recipient"></select>
+  <label for="text">Message</label><textarea id="text" maxlength="16384" rows="3"></textarea>
+  <button id="send">Send encrypted message</button><button id="history" hidden>Load local history</button>
+</section>
+<footer><button id="lock" disabled>Lock and close</button><p id="error" role="alert"></p></footer>
+</main></body></html>

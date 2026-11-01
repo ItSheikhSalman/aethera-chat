@@ -13,7 +13,7 @@
       kem: 'X25519 + ML-KEM, according to the negotiated Protocol V3 suite',
       hostSignature: 'ECDSA P-256',
       messages: 'XChaCha20-Poly1305 with a hybrid message ratchet',
-      media: 'WebRTC transport encryption; optional AES-256-GCM per-frame encryption',
+      media: 'WebRTC transport encryption with required supported per-frame encryption; calls fail closed when unavailable',
     },
     // A suggested code is not a registered room. Pass it as customCode to the API.
     generateRoomCode: function () {

@@ -1,0 +1,1 @@
+export default function robots() { return { rules: { userAgent: '*', allow: ['/', '/developers', '/docs'], disallow: ['/api/', '/console', '/checkout/', '/chat/', '/j/'] }, sitemap: 'https://muvlk.vercel.app/sitemap.xml' }; }

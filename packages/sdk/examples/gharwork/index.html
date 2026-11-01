@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GharWork-style Muvlk SDK example</title><link rel="stylesheet" href="/style.css"></head>
+<body><main><p class="tag">LOCAL TEST EXAMPLE</p><h1>A conversation about your booking</h1>
+<p>This standalone page uses the Muvlk SDK in its own interface. Login and booking approval are mock features.</p>
+<label>Mock user <select id="user"><option value="customer">Customer Ali</option><option value="provider">Provider Ahmed</option><option value="outsider">Non-member</option></select></label>
+<button id="login">Log in</button><button id="accept">Accept booking (provider)</button><button id="connect">Connect</button>
+<label>History mode <select id="mode"><option value="ephemeral">Ephemeral (default)</option><option value="local">Local encrypted history</option><option value="external">External encrypted history</option><option value="hybrid">Hybrid encrypted history</option></select></label>
+<label>Device unlock passphrase <input id="unlock-secret" type="password" minlength="12" autocomplete="off"></label>
+<button id="create-vault">Create saved device</button><button id="unlock-vault">Unlock saved device</button><button id="logout">Log out and lock device</button>
+<p>Connection: <strong id="status">idle</strong></p><p id="peers">No connected devices</p>
+<ul id="messages" aria-live="polite"></ul><form id="compose"><label>Message <input id="text" maxlength="16384" autocomplete="off"></label><button>Send</button></form>
+<p id="delivery"></p><p id="error" role="alert"></p>
+<p id="persistence"></p><label><input id="offline" type="checkbox"> Save encrypted message without a live channel</label>
+<div><button id="history">Load history</button><button id="older">Older messages</button><button id="sync">Synchronize history</button><button id="delete-local">Delete local history</button><button id="delete-external">Delete external device history</button></div>
+<div><button id="refresh">Refresh grant</button><button id="disconnect">Disconnect</button><button id="revoke">Revoke customer (provider)</button><button id="end">End session (provider)</button><button id="reenroll">Re-enroll this device</button><button id="approve-key">Approve peer re-enrollment</button></div>
+<p>Ephemeral is the default. Persistent modes store ciphertext and need an explicitly created, passphrase-unlocked device vault. After refresh, log in or use the retained mock login, select the same mode and unlock the saved device. Static-key boxes do not provide forward secrecy. This loopback-only example is not production authentication.</p>
+</main><script type="module" src="/app.js"></script></body></html>

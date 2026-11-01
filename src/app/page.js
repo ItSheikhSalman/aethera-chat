@@ -41,7 +41,7 @@ function RoomHome() {
       <section className="home-hero">
         <div className="home-introduction"><div className="home-eyebrow"><span/>CONVERSATIONS WITHOUT THE COMPLICATIONS</div><h1>Good things happen<br/>when you <span>connect.</span></h1><p>Meet face to face. Share an idea. Get everyone on the same page. Your private room brings it all together.</p>
           <div className="hero-capabilities"><span><ProductIcon name="video" size={18}/>Video & voice</span><span><ProductIcon name="message" size={18}/>Private chat</span><span><ProductIcon name="screen" size={18}/>Screen sharing</span></div>
-          <div className="hero-assurance"><div className="assurance-icon"><ProductIcon name="shield" size={22}/></div><div><strong>A conversation, not an account.</strong><p>No signup for participants. Messages stay in the session.</p></div></div>
+          <div className="hero-assurance"><div className="assurance-icon"><ProductIcon name="shield" size={22}/></div><div><strong>A conversation, not an account.</strong><p>No signup for participants. Session messaging by default; optional archives use developer-owned storage.</p></div></div>
           <Link className="home-guide-link" href="/docs">See how Muvlk works<ProductIcon name="arrow" size={15}/></Link>
         </div>
         <section className="room-launch mv-hero-dock" id="start" aria-label="Open a private room">
@@ -61,7 +61,7 @@ function RoomHome() {
         </section>
       </section>
       <section className="home-feature-row" aria-label="Room features">{[['video','Be there, from anywhere.','Switch between chat, audio and video without leaving the room.'],['screen','Show what you mean.','Share a screen or send a file while the conversation keeps going.'],['shield','Make the room yours.','Choose a password, manage admission and lock new joins.']].map(([icon,heading,description])=><article key={heading}><div className="feature-icon"><ProductIcon name={icon} size={22}/></div><h2>{heading}</h2><p>{description}</p></article>)}</section>
-      <section className="home-developer-banner"><div><span className="home-eyebrow">BUILT FOR YOUR NEXT BUILD</span><h2>Your application. Our room.</h2><p>Add conversations to your product with the room API and embeddable workspace.</p></div><Link href="/developer" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
-    </main><footer className="home-footer"><Link href="/" className="product-wordmark"><MuvlkLogo size={24}/>muvlk</Link><span>Bring your people together.</span><nav aria-label="Footer"><Link href="/docs">Documentation</Link><Link href="/developer">Developers</Link><Link href="/status">Service status</Link></nav></footer>
+      <section className="home-developer-banner"><div><span className="home-eyebrow">BUILT FOR YOUR NEXT BUILD</span><h2>Your application. Our room.</h2><p>Choose ready-made rooms, the direct TypeScript SDK, or an isolated text interface.</p></div><Link href="/developers" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
+    </main><footer className="home-footer"><Link href="/" className="product-wordmark"><MuvlkLogo size={24}/>muvlk</Link><span>Bring your people together.</span><nav aria-label="Footer"><Link href="/docs">Documentation</Link><Link href="/developers">Developers</Link><Link href="/status">Service status</Link></nav></footer>
   </div>;
 }

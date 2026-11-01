@@ -103,6 +103,7 @@ class PeerConnectionState {
     this.sendQueue = [];
     this.sendQueueHead = 0;
     this.sendQueueBytes = 0;
+    this.sendCompletions?.clear();
     this.sendPaused = false;
     this.pendingCandidates = [];
     this.receivedFrameIds.clear();
@@ -126,12 +127,14 @@ export class NativeWebRTCTransport extends TransportAdapter {
    * @param {object} options
    * @param {string} options.connectionMode - ConnectionMode value
    * @param {object} [options.turnCredentials] - { username, credential, urls, expiresAt }
+   * @param {RTCConfiguration} [options.iceConfig] - explicit integration ICE policy
    */
   constructor(signalingClient, options = {}) {
     super();
     this.signalingClient = signalingClient;
     this.connectionMode = options.connectionMode || ConnectionMode.DIRECT;
     this.turnCredentials = options.turnCredentials || null;
+    this.iceConfig = options.iceConfig || null;
 
     /** @type {Uint8Array} */
     this.transportPeerId = signalingClient.transportPeerId;
@@ -186,7 +189,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     this._createPeerConnection(remotePeerHex, true);
   }
 
-  send(peerIdHex, data) {
+  send(peerIdHex, data, onSent) {
     const state = this.peers.get(peerIdHex);
     if (!state || !state.dataChannel || state.dataChannel.readyState !== 'open') {
       return false;
@@ -201,7 +204,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     }
 
     // Chunk and send with flow control (Correction #6)
-    this._sendWithFlowControl(state, payload, TransportFrameType.CONTROL);
+    this._sendWithFlowControl(state, payload, TransportFrameType.CONTROL, onSent);
     return true;
   }
 
@@ -236,6 +239,8 @@ export class NativeWebRTCTransport extends TransportAdapter {
       this.peerCryptoStates.delete(peerHex);
     }
     this.peers.clear();
+    this._pendingConnects.clear();
+    this._pendingOffers.clear();
     this._stopLocalMedia();
     this.signalingClient.destroy();
   }
@@ -408,7 +413,8 @@ export class NativeWebRTCTransport extends TransportAdapter {
   // ---- Private: Peer Connection Setup ----
 
   _createPeerConnection(remotePeerHex, initiator) {
-    const iceConfig = getIceConfig(this.connectionMode, this.turnCredentials);
+    if (this._destroyed) return null;
+    const iceConfig = this.iceConfig || getIceConfig(this.connectionMode, this.turnCredentials);
 
     // Relay-only fail closed: if no TURN credentials, refuse connection
     if (this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials) {
@@ -568,6 +574,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       if (state.sendRetryTimer) clearTimeout(state.sendRetryTimer);
       state.sendRetryTimer = null;
       privacyLog.log(`[NativeWebRTC] DataChannel closed with ${state.peerIdHex}`);
+      if (this.peers.get(state.peerIdHex) === state) this.disconnectPeer(state.peerIdHex);
     };
 
     dc.onerror = (event) => {
@@ -604,7 +611,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
    * Point 15: Uses monotonic uint64 FrameID and V2 framing bound to TransportSessionID.
    * Point 17: Uses min(safe fallback, pc.sctp.maxMessageSize).
    */
-  _sendWithFlowControl(state, payload, frameType) {
+  _sendWithFlowControl(state, payload, frameType, onSent) {
     const maxSctp = (state.pc?.sctp?.maxMessageSize && state.pc.sctp.maxMessageSize > 0)
       ? state.pc.sctp.maxMessageSize
       : TRANSPORT_CHUNK_FALLBACK_SIZE;
@@ -635,6 +642,10 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
       state.sendQueue.push(frame);
       state.sendQueueBytes += frame.length;
+      if (onSent && i === totalChunks - 1) {
+        // Report transport acceptance only after the final encrypted frame drains.
+        (state.sendCompletions ||= new Map()).set(frame, onSent);
+      }
     }
     this._drainSendQueue(state);
   }
@@ -665,6 +676,9 @@ export class NativeWebRTCTransport extends TransportAdapter {
       }
       state.sendQueue[state.sendQueueHead++] = null;
       state.sendQueueBytes -= frame.length;
+      const completed = state.sendCompletions?.get(frame);
+      state.sendCompletions?.delete(frame);
+      try { completed?.(); } catch { /* Application callbacks cannot stop draining. */ }
     }
     if (state.sendQueueHead === state.sendQueue.length) {
       state.sendQueue = []; state.sendQueueHead = 0; state.sendPaused = false;

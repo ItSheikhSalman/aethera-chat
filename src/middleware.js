@@ -67,9 +67,11 @@ function rateLimit(key, max) {
 export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
   const pathname = request.nextUrl.pathname;
+  const isIntegration = /^\/api\/v1\/integration(\/|$)/.test(pathname);
   const protocol = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || request.nextUrl.protocol.replace(':', '') : request.nextUrl.protocol.replace(':', '');
   if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|checkout)(\/|$)/.test(pathname)) {
-    return NextResponse.json({ error: 'HTTPS is required for private sessions and API credentials.' }, { status: 426, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
+    const message = 'HTTPS is required for private sessions and API credentials.';
+    return NextResponse.json(isIntegration ? { success: false, error: { code: 'secure_transport_required', message } } : { error: message }, { status: 426, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
 
   // ---- Rate limiting for the API surface --------------------------------
@@ -79,14 +81,16 @@ export function middleware(request) {
     const isAuth = /^\/api\/auth\//.test(pathname);
     const isSensitive = isAuth || /^\/api\/(v1\/keys|v1\/billing\/(checkout|submit|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
     const max = isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
-    const rl = rateLimit(`${ip}:${isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
+    const rl = rateLimit(`${ip}:${isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
     if (!rl.ok) {
+      const message = 'Rate limit exceeded - slow down and retry shortly.';
       return new NextResponse(
-        JSON.stringify({ error: 'Rate limit exceeded — slow down and retry shortly.' }),
+        JSON.stringify(isIntegration ? { success: false, error: { code: 'rate_limited', message } } : { error: 'Rate limit exceeded — slow down and retry shortly.' }),
         {
           status: 429,
           headers: {
             'Content-Type': 'application/json',
+            'Cache-Control': 'no-store',
             'Retry-After': String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))),
             'X-RateLimit-Limit': String(rl.limit),
             'X-RateLimit-Remaining': '0',
