@@ -1,6 +1,40 @@
 # Chat and video work: continuation memory
 
-## Latest checkpoint: signaling/bot monorepo integration
+## Latest checkpoint: final source audit and release readiness
+
+Updated 2026-11-01. The active task is FINAL SOURCE CHECKPOINT, COMMIT & RELEASE
+READINESS. Publishing the dedicated `integration/signaling-bot-monorepo` branch
+is explicitly authorized; main and production deployment remain unapproved.
+The previously published and verified source base is
+`0bf852bac170ef8eef63085ffa4441f697f558fc`. This checkpoint adds source-audit
+tooling, ignore rules and the final report; it does not change application,
+signaling, SDK, cryptographic or billing behavior.
+
+Read `docs/FINAL_RELEASE_READINESS.md` for current tests, security findings,
+reproduction instructions and release gates. Obtain the exact report/checkpoint
+commit using `git log -1 --format=%H -- docs/FINAL_RELEASE_READINESS.md` and
+verify it against the remote integration branch before continuing.
+
+Pre-edit snapshot: `artifacts/workspace-snapshots/final-checkpoint-ZaQBbg`.
+It preserves 629 local files and index/working patches. Unrelated
+`.max/project-context.json` and `hpke-reference.tmp.md` remain local and must
+not be staged. Original bot repository and Phase 5 recovery branch are preserved.
+
+Current checks supersede the historical publishing hold below. GitHub metadata
+shows preview deployments for the integration commit in the `muvlk` and
+`vercel-signaling` environments. Authenticated hosting settings and rollback
+IDs remain unverified. A branch push may trigger previews; it does not authorize
+production deployment or infrastructure changes.
+
+Active root, SDK, signaling and bot dependency audits report no known advisories.
+The retained Nitro prototype has 13 affected packages (2 high, 8 moderate,
+3 low). Do not infer it is unused: GitHub exposes a Vercel environment with
+the same name, whose actual root/configuration remains unverified. No dependency
+force-fix or prototype removal was performed. Production remains blocked on
+hosting verification, durable single-writer billing, protected bot restoration,
+resource/network/database validation and rollback rehearsal.
+
+## Historical checkpoint: signaling/bot monorepo integration
 
 Updated 2026-11-01. Current task is the user's FINAL MONOREPO CONSOLIDATION,
 SIGNALING & WHATSAPP BOT INTEGRATION prompt. Work is on

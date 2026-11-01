@@ -9,14 +9,32 @@ node_modules/
 # testing
 /coverage
 /artifacts/
+/test-results/
+/playwright-report/
+/backups/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+*.bak
 
 # next.js
 /.next/
+/.next-*/
 /.next-build-check/
 /.next-phase1-build/
 /.next-payment-test/
 /.next-room-test/
 /out/
+
+# Retained Nitro prototype: generated output is not release source.
+/services/vercel-signaling/.nitro/
+/services/vercel-signaling/.output/
 
 # production
 /build
