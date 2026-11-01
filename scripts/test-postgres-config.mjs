@@ -3,11 +3,19 @@ import { test } from 'node:test';
 import { rootCertificates } from 'node:tls';
 import pg from 'pg';
 import { databaseOptions, StateUnavailable } from '../src/lib/server/postgresState.js';
-import { supabaseProbeConfig } from './state/probe-supabase.mjs';
+import { supabaseProbeConfig, probeFailureCategory } from './state/probe-supabase.mjs';
 
 const runtime = 'postgresql://muvlk_runtime.example:test@aws-0-test.pooler.supabase.com:6543/postgres';
 const migration = 'postgresql://muvlk_migrator:test@db.example.supabase.co:5432/postgres';
 const env = { MUVLK_STATE_DATABASE_URL: runtime, MUVLK_STATE_DATABASE_MODE: 'transaction' };
+
+test('provider failure reports fixed categories without server error text or unknown codes', () => {
+  assert.equal(probeFailureCategory({ code: '28P01', message: 'SYNTHETIC_SECRET_CANARY' }), 'PASSWORD_AUTHENTICATION_FAILED');
+  assert.equal(probeFailureCategory({ code: 'ERR_TLS_CERT_ALTNAME_INVALID' }), 'TLS_HOSTNAME');
+  for (const code of ['SYNTHETIC_SECRET_CANARY', '__proto__', undefined]) {
+    assert.equal(probeFailureCategory({ code, message: 'SYNTHETIC_SECRET_CANARY' }), 'PROVIDER_VALIDATION_FAILED');
+  }
+});
 
 test('Supabase transaction mode has one bounded connection and no startup timeout GUC', () => {
   const options = databaseOptions(env), client = new pg.Client(options);

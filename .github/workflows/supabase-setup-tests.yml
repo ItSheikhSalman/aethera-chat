@@ -1,0 +1,19 @@
+name: supabase-setup-tests
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'scripts/state/*.ps1'
+      - 'scripts/test-supabase-setup.ps1'
+      - '.github/workflows/supabase-setup-tests.yml'
+permissions:
+  contents: read
+jobs:
+  windows-file-safety:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synthetic password, ACL, preservation and redaction tests
+        shell: powershell
+        run: ./scripts/test-supabase-setup.ps1

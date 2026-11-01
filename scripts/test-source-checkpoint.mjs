@@ -31,6 +31,6 @@ git(['add', '-f', 'services/whatsapp-bot/settings.json']);
 result = scan();
 assert.equal(result.code, 1);
 assert.ok(result.evidence.findings.some(f => f.kind === 'private-runtime-path'));
-assert.equal(result.evidence.ignoreProbes, 22);
+assert.equal(result.evidence.ignoreProbes, 24);
 fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify({ passed: true, checks: 4, folder }, null, 2));
-console.log('PASS: source path, credential detection, output redaction and tracked-runtime refusal; 22 ignore probes. ' + folder);
+console.log('PASS: source path, credential detection, output redaction and tracked-runtime refusal; 24 ignore probes. ' + folder);

@@ -53,6 +53,7 @@ authorization/transport acceptance tests. These are not certified or completed
 by this retirement plan. No active-service rewrite was justified by the available
 consumer evidence.
 
-The target release uses the existing Render account for supported hosting/state.
+The current target keeps the Vercel website, Render signaling and approved
+Supabase shared state. No website move or provider change is automatic.
 Retiring the older Vercel project is an operational action requiring approval;
 publishing this plan does not perform it.

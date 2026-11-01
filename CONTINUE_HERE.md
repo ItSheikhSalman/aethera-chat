@@ -1,5 +1,45 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: Supabase staging recovery and final source checks
+
+Continue on `integration/signaling-bot-monorepo`, starting from verified local and
+remote `49316c38ad0a8ecc3fa44badaab4309d2ac69d4f`. Read
+`docs/MUVLK_SUPABASE_FINAL_RELEASE_REPORT.md` and resolve its introducing commit
+from Git. Only integration publishing is authorized; no main update/deployment,
+production credentials, real records or paid resources. Preserve unrelated
+`.max/project-context.json` and `hpke-reference.tmp.md`.
+
+Both saved staging psql role checks passed TLS verify-full/login/privileges:
+runtime 6543, migrator 5432. Application schema absent in those checks. One
+protected zero-byte pending file remains; no completed staging env at final
+inspection. Credentials were not read. The tracked recovery helper is now
+`scripts/state/supabase-staging-configure.ps1 -PreserveEmptyPending`; it leaves
+old protected empty candidates in place and compares full hidden inputs before
+creating another. Original artifact launchers remain untouched. Equal-password
+comparison is correct; do not invent a comparison bug or request more rotations.
+User was asked to run the tracked helper locally and return sanitized status.
+Use `-ProbeOnly` only after a failure cause is reviewed and a protected env exists.
+
+New read-only Node probe reports sanitized failure categories, effective access,
+transaction deadlines and backend/application limits. No Supabase schema/record
+write is authorized yet. After the probe passes, present the report's exact v1
+schema/nine-document/grant manifest with a synthetic backup identifier and obtain
+explicit approval. Never repoint the destructive loopback harness at Supabase.
+Hosted workflows remain unexecuted; preserve production key/history and bot gates.
+
+Fresh local PostgreSQL 17.6 passes 25 groups including TLS, OTP/billing races,
+outbox/revocation/restart/uncertain commit, production HTTP and Chrome. Build,
+core V3/admission/ratchet/privacy, bot, SDK, signaling, storage, docs, isolated
+interface and standard-room media/files pass. Sandbox peer-connection failures
+are preserved; normal local network reruns pass without security changes.
+Root/SDK/signaling/bot audits are zero; Nitro remains 8 moderate/2 low, no high/
+critical. Unknown Nitro consumers still require aggregate evidence and approved
+isolation. Supabase availability/backups, historical migration, bot restoration
+and actual deployment rollback IDs are external gates.
+
+Snapshot: `artifacts/workspace-snapshots/supabase-final-d29968f2544e44e0b25337ce6bd16a11`.
+Exact fresh commands, artifacts, limitations and release steps are in the report.
+
 ## Latest follow-up: Supabase shared state
 
 The user approved Supabase PostgreSQL as preferred, superseding earlier

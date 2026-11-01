@@ -25,7 +25,9 @@ hostname or replace it with an IP. A shared-pooler username is
 the bare role name. Database is `postgres`. Percent-encode special password
 characters. Keep the URL free of query parameters and fragments: even
 `sslmode=require` is rejected, because URL SSL settings can override `pg`'s
-explicit verification policy. The actual Supabase project has not been accessed.
+explicit verification policy. Saved staging psql checks now verify both role
+logins, TLS and effective privileges. Node provider/workflow validation remains
+separate; see `MUVLK_SUPABASE_FINAL_RELEASE_REPORT.md` for current evidence.
 
 Source compatibility: each mutation checks out one client, sends sequential
 `BEGIN`, transaction-local timeouts, sorted row locks, revision-conditional
@@ -149,6 +151,41 @@ lost, reconnect and verify the exact records, revisions and checkpoint digest;
 never drop the target and retry. No initialization occurs during web requests.
 
 ## Authorized hosted validation
+
+### Windows secure setup recovery
+
+The reproducible helper is `scripts/state/supabase-staging-configure.ps1`.
+It uses the previously verified endpoint/CA metadata and sanitized role-check
+proofs in ignored `artifacts/`; it never guesses hosts or accepts administrator
+credentials. Existing artifact launchers remain preserved for continuity.
+
+Run in a local PowerShell terminal, never with passwords in arguments or chat:
+
+```powershell
+& .\scripts\state\supabase-staging-configure.ps1 -PreserveEmptyPending
+```
+
+The switch leaves protected zero-byte pending files exactly where they are.
+It refuses nonempty files, directories, reparse points, unexpected ACLs and an
+existing destination. Complete SecureString values are compared ordinally before
+creating a new unique candidate; equal inputs remain prohibited. ACLs allow
+only the current user and SYSTEM before any credentials are written. Candidate
+publication refuses an existing destination. No old file is moved or replaced.
+Fresh encryption roots are generated for synthetic staging only, never history.
+
+The helper runs the read-only probe once and preserves every file on failure.
+To retry only the probe after reviewing a reported cause, use `-ProbeOnly`:
+
+```powershell
+& .\scripts\state\supabase-staging-configure.ps1 -ProbeOnly
+```
+
+This checks the existing env file's ACLs, invokes Node with its ignored file path,
+and removes conflicting inherited PostgreSQL/Node settings. It does not rewrite
+credentials or prompt again. Timestamped evidence contains sanitized status and
+connection limits; fixed failure categories never include server exception text.
+Never remove TLS verification to resolve a CA mismatch. A passed psql check is
+not a passed Node probe. First schema/record mutation still requires approval.
 
 The following probe only reads connection and role metadata. It requires an
 explicit disposable project reference, verifies URLs/roles before connecting,

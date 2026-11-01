@@ -46,7 +46,7 @@ Evidence: `artifacts/final-checkpoint-audit-zxEkmH/result.json` and
 
 | Item | Classification | Exact remaining action |
 | --- | --- | --- |
-| Production website shared state | BLOCKED BY EXTERNAL DEPENDENCY | Approve non-expiring Render PostgreSQL, verified TLS/network/role limits, backup policy and restoration drill |
+| Production website shared state | BLOCKED BY EXTERNAL DEPENDENCY | Approved provider is now Supabase; complete staging workflows, verified TLS/network/role limits, availability/backup policy and restoration drill |
 | Historical billing completeness | BLOCKED BY EXTERNAL DEPENDENCY | Operator-approved authoritative offline export and record/payment/outbox reconciliation; no empty-state assumption |
 | Nitro live exposure/unknown consumers | BLOCKED BY EXTERNAL DEPENDENCY | Aggregate consumer review and approved isolation of access and auto-deploy, or separately validated supported migration |
 | Nitro authorization/runtime parity | NOT IMPLEMENTED | Prototype is not Render /v1; no supported grant/revocation or distributed authority parity; local WebSocket success is not Vercel validation |

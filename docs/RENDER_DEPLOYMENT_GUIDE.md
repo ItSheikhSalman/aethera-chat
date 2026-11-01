@@ -6,8 +6,8 @@ existing Vercel hosting until an explicit cutover approval; the current task doe
 not automatically migrate the site. Use `/api/healthz` for website shared-state
 readiness and `/healthz` for the separate Render signaling service.
 
-Current shared-state implementation and the user's Render-only target are in
-`RENDER_SHARED_STATE_RELEASE.md`. Verified project/root/branch settings from the
+Supabase is now the approved shared-state provider; see `SUPABASE_SHARED_STATE.md`.
+`RENDER_SHARED_STATE_RELEASE.md` remains an optional alternative. Verified project/root/branch settings from the
 user are recorded in `FINAL_PRODUCTION_DEPLOYMENT_AUDIT.md`; those facts supersede
 the historical dashboard-unknown notes below. No production change was made.
 
