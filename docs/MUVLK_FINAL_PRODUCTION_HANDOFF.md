@@ -12,6 +12,89 @@ implemented and tested. **INCOMPLETE** = required evidence is missing.
 
 ## 1. Release candidate and publication
 
+### Latest full-platform continuation (2026-11-02)
+
+**VERIFIED:** latest tested integration source is
+[`4924a6eee8342e4e4e1bfa5af4a42a212972ecc4`](https://github.com/ItSheikhSalman/aethera-chat/commit/4924a6eee8342e4e4e1bfa5af4a42a212972ecc4).
+The starting publication was `589f3a2819eea311ce1b589ead17da22021b8670`.
+Commit `d13d84a9bc82dfabcbe61862efd83385fcff5e54` added integration-push
+triggers to both test workflows; `4924a6e` fixes a migration-test assumption
+that the ignored artifacts directory exists on a clean checkout. Its isolated
+clean-directory retry passes all 22 checks. No application behavior changed.
+
+**VERIFIED:** GitHub
+[release CI](https://github.com/ItSheikhSalman/aethera-chat/actions/runs/41473702969)
+and [shared-state CI](https://github.com/ItSheikhSalman/aethera-chat/actions/runs/41473702749)
+both completed successfully on `4924a6e`: source, legacy compatibility,
+PostgreSQL direct and PostgreSQL transaction jobs all passed. This includes
+SDK/storage/docs, V3/admission, billing compatibility, bot recovery, encrypted
+backups, inventory, source scanning, package audit thresholds and Next.js build.
+The database jobs use disposable local CI containers, not Supabase staging.
+The earlier failed CI run is retained: migration stopped at missing artifacts
+parent creation; the transaction job was cancelled. Prior green Vercel statuses
+at `589f3a2` were previews, not test runs. Evidence is local under
+`artifacts/full-production-launch-20261102/`.
+
+**VERIFIED, GitHub-recorded deployment references only:**
+
+| Scope | GitHub deployment ID | Commit | Deployment URL |
+| --- | --- | --- | --- |
+| Website production record | 7437361554 | ccd0cb7 | https://muvlk-minudykql-salman25.vercel.app |
+| Nitro production record | 7437352141 | ccd0cb7 | https://vercel-signaling-l8c32iis3-salman25.vercel.app |
+| Website preview record | 7494563482 | 589f3a2 | https://muvlk-knemzvm9f-salman25.vercel.app |
+| Nitro preview record | 7494556051 | 589f3a2 | https://vercel-signaling-yuasevqhk-salman25.vercel.app |
+
+All four records report success. **INCOMPLETE:** current production aliases,
+environment scopes, actual provider plans, Render deployment IDs and compatible
+rollback configuration. GitHub metadata does not verify these. The old website
+production record is file-backed and is not a safe post-migration billing
+rollback. The preview contains database-compatible source but has not been
+certified as a production rollback. Browser dashboard inspection was stopped
+because the computer-use safety check could not verify the browser URL.
+GitHub's main-protection query returned 404; protection status is undetermined.
+
+**INCOMPLETE, full-feature configuration:** the release includes all existing
+chat/temporary-room/file/call/screen features, developer portal, SDK, subscriptions,
+billing and the separate bot. No feature disablement closes a release gate.
+Both website and signaling need `MUVLK_INTEGRATION_ENABLED=1`; the website needs
+the exact HTTPS `MUVLK_INTEGRATION_CONTROL_ORIGIN`, and signaling needs its
+reviewed application registry. Optional persistent SDK ciphertext history uses
+developer-owned PostgreSQL/MongoDB adapters, separate from the nine shared-state
+documents; confirm its actual backend, authorization, retention and cursor-key
+recovery. Standard chat remains database-free. Verify authenticated TURN and
+public-NAT media before full release; no production TURN hostname was found in
+the available local website configuration.
+
+**BLOCKED, existing-key selection:** the locally verified Supabase configuration
+was created for synthetic staging and has its own storage/session roots. The
+local application's bot-settings session root differs. An import must not
+silently substitute either root or imply historical records were migrated.
+The requested private Vercel import was prepared outside Git with owner/SYSTEM
+permissions, runtime credentials and portable verified-CA configuration. Its
+sanitized validation marks key-source selection and production TURN as missing;
+it is not yet a complete deployment configuration. No database connection,
+real-record decryption, credential rotation or Vercel change was performed.
+
+**INCOMPLETE, resource selection:** no actual production destination or durable
+bot/backup host has been identified. Published pricing checked on 2026-11-02:
+[Supabase Pro](https://supabase.com/pricing) starts at USD 25/month and includes
+seven-day daily backups; extra project compute can add cost. It does not replace
+independent encrypted backups and key recovery. [Vercel Pro](https://vercel.com/docs/plans/pro-plan)
+lists USD 20/month platform pricing; [Hobby](https://vercel.com/docs/plans/hobby)
+is limited to personal non-commercial use. The user's university project needs
+its actual use/plan assessed, not an assumed paid upgrade. [R2](https://developers.cloudflare.com/r2/pricing/)
+is one storage option (standard USD 0.015/GB-month plus requests, free allowances
+apply), but the backup worker's generic HTTPS contract requires a reviewed
+adapter/gateway for S3-compatible storage. Render durable-host pricing was not
+verified. No resource was provisioned and no paid choice is approved.
+
+The exact next production step remains selection of the existing project,
+durable destination and independent key custodians, followed by approval of
+the concrete backup/empty-target rehearsal. Historical source authority and
+missing bot inbox must then be reconciled. Section 8 remains the single cutover
+sequence; substitute the final reviewed hash only after those gates close.
+Do not request unconditional main/deployment approval against unresolved targets.
+
 Repository: https://github.com/ItSheikhSalman/aethera-chat
 
 Branch: `integration/signaling-bot-monorepo`.
@@ -20,7 +103,7 @@ Branch: `integration/signaling-bot-monorepo`.
 [`0cd28fec2513052cec44a17a98203c31b5df571a`](https://github.com/ItSheikhSalman/aethera-chat/commit/0cd28fec2513052cec44a17a98203c31b5df571a).
 It follows the recovered and remotely verified
 [`8b78b78098a857a0031c3d8c7b4ad587b5ed1df9`](https://github.com/ItSheikhSalman/aethera-chat/commit/8b78b78098a857a0031c3d8c7b4ad587b5ed1df9).
-The subsequent publication commit changes only this handoff and
+The original subsequent publication commit changes only this handoff and
 `CONTINUE_HERE.md`; application/source behavior is exactly the engineering RC.
 
 The exact final publication hash and GitHub URL are recorded in the publishing
@@ -83,7 +166,8 @@ All new tests use isolated synthetic state. Evidence is under
 | VERIFIED | Nitro offline install, node-server and Vercel preset builds, loopback HTTP/WebSocket lifecycle pass |
 | VERIFIED | Final root/SDK/signaling/bot audits: zero advisories; Nitro: three low entries, zero moderate/high/critical |
 | VERIFIED | Git strict full integrity and whitespace checks; source scan: 700 files, zero recognized secrets; 28 ignore probes; five scanner controls |
-| INCOMPLETE | Remote CI execution/review on the frozen final commit; Linux service installation, physical-device/public TURN/NAT and production capacity/recovery evidence |
+| VERIFIED | Remote release/shared-state CI on 4924a6e; see the latest continuation above |
+| INCOMPLETE | Linux service installation, physical-device/public TURN/NAT and production capacity/recovery evidence; review any later final-commit CI |
 
 Initial interrupted recovery attempts timed out and are retained as failures.
 The resumed 12,302-record workflow passes without relaxing production bounds;

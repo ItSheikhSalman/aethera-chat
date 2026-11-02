@@ -1,5 +1,33 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: full-platform CI and private Vercel import
+
+Read the latest continuation in `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md`.
+Integration source `4924a6eee8342e4e4e1bfa5af4a42a212972ecc4` is pushed;
+release CI 41473702969 and shared-state CI 41473702749 both pass (four jobs).
+Two workflow integration-push triggers and one migration-test clean-directory
+fix are the only new code changes. Earlier preview success was not test CI.
+GitHub-recorded Vercel production/preview references are in the handoff;
+actual provider settings and compatible rollback still need verification.
+
+User now requests a private Vercel Production dotenv import for a university
+project using existing local credentials, without deployment or rotation.
+The local Supabase config has synthetic-state storage/session roots different
+from the historical application's session root. Key-source choice and existing
+production TURN hostname were requested; do not assume answers. A restricted
+outside-Git import and sanitized validation report exist at
+`D:/Muvlk-Vercel-Import-20261102-01/`; they are INCOMPLETE pending those facts.
+No secrets are in this note or new tracked files. Existing settings supply only
+website-required bot bridge/login/payment configuration, never pairing keys.
+Local tooling/evidence: `artifacts/full-production-launch-20261102/`.
+
+Full platform remains the release scope. Resource identities, independent keys,
+production backup drill, historical authority/missing inbox, Nitro consumers,
+provider settings and controlled cutover approval remain outstanding. No main
+push, live bot, real migration or production configuration change is authorized.
+Preserve the same unrelated files and branches recorded below. Do not repeat
+completed Supabase staging initialization or hosted workflows.
+
 ## Latest checkpoint: production blocker engineering resolved
 
 Read `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md` first. Engineering RC is
