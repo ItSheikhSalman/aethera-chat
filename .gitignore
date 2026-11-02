@@ -12,6 +12,10 @@ node_modules/
 /test-results/
 /playwright-report/
 /backups/
+*.muvlk-state-backup
+backup-*.receipt.json
+.backup-job.lock
+.restore-in-progress
 *.db
 *.db-shm
 *.db-wal

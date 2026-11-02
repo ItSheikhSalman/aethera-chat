@@ -1,0 +1,16 @@
+[Unit]
+Description=Verify Muvlk recovery point and off-machine retrieval
+OnFailure=muvlk-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+User=muvlk-backup
+Group=muvlk-backup
+WorkingDirectory=/opt/muvlk
+EnvironmentFile=/etc/muvlk/backup.env
+ExecStart=/usr/bin/node scripts/state/backup-job.mjs status --policy /etc/muvlk/backup-policy.json
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+TimeoutStartSec=120

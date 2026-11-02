@@ -5,9 +5,11 @@ BLOCKED BY EXTERNAL DEPENDENCY. Do not push main until all operational gates pas
 and the user explicitly approves the exact deployment impact.
 
 Current release evidence and unresolved gates are in
-`MUVLK_FINAL_PRODUCTION_HANDOFF.md` (2026-11-02). The integration documentation
-checkpoint `3e04807f01490bf6796b3136ac1021be18004c64` is already published;
-the final handoff publication is resolved and verified as described there.
+`MUVLK_FINAL_PRODUCTION_HANDOFF.md` (2026-11-02). Bounded bot recovery, scheduled
+backup preparation and historical inventory instructions are in
+`MUVLK_BOT_BOUNDED_RECOVERY.md`, `MUVLK_PRODUCTION_RECOVERY_OPERATIONS.md` and
+`MUVLK_HISTORICAL_STATE_INVENTORY.md`. Resolve the latest integration publication
+as described in the handoff; do not use an older documentation hash as the RC.
 
 ## Source checkpoint
 
@@ -22,7 +24,7 @@ the final handoff publication is resolved and verified as described there.
 
 ## Hosting choice and prerequisites
 
-Current verified configuration remains Vercel `muvlk`, main/root `./`, Next.js,
+Previously recorded configuration is Vercel `muvlk`, main/root `./`, Next.js,
 Node 24.x, `muvlk.vercel.app`; Render `muvlk`, main/root
 `services/signaling-server`, Virginia, observed build `npm install`, `/healthz`
 and `/v1`; Vercel `vercel-signaling`, main/root `services/vercel-signaling`,

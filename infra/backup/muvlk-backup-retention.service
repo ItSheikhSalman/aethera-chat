@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply reviewed Muvlk local backup retention
+OnFailure=muvlk-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+User=muvlk-backup
+Group=muvlk-backup
+WorkingDirectory=/opt/muvlk
+EnvironmentFile=/etc/muvlk/backup.env
+ExecStart=/usr/bin/node scripts/state/backup-job.mjs prune --policy /etc/muvlk/backup-policy.json --approved-prune
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/muvlk-backup
+TimeoutStartSec=180

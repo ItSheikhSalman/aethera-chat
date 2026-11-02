@@ -30,6 +30,9 @@ jobs:
       - run: node test_peer_ratchet_flows.mjs
       - run: node scripts/test-monorepo.mjs billing
       - run: node scripts/test-source-checkpoint.mjs
+      - run: node --test services/whatsapp-bot/stateRecovery.test.mjs scripts/test-backup-job.mjs
+      - run: node scripts/test-state-inventory.mjs
+      - run: node scripts/test-legacy-consumers.mjs
       - run: node scripts/audit-source-checkpoint.mjs
       - run: git diff --check
       - run: npm audit --audit-level=high

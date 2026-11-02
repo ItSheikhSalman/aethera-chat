@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { summarizeConsumers } from './audit-legacy-consumers.mjs';
+const policy={start:'2026-01-01T00:00:00Z',end:'2026-02-01T00:00:00Z',ownedOrigins:['https://muvlk.vercel.app']};
+const rows=[{timestamp:'2026-01-02',path:'/api/signal?token=PRIVATE_SENTINEL',status:101,origin:'https://muvlk.vercel.app'},{timestamp:'2026-01-03',path:'/api/signal',status:426,origin:'https://private.example.test'},{timestamp:'2026-01-04',path:'/api/signal',status:200},{timestamp:'2025-12-31',path:'/api/signal',status:101}];
+const result=summarizeConsumers(rows.map(JSON.stringify).join('\n'),policy);
+assert.deepEqual(result.counts,{requests:3,upgrades:1,upgradeRequired:1,ownedOrigin:1,unknownOrigin:1,missingOrigin:1,outsideWindow:1});
+assert(!JSON.stringify(result).includes('PRIVATE_SENTINEL'));assert(!JSON.stringify(result).includes('private.example.test'));
+assert.equal(summarizeConsumers('',policy).consumerAbsenceProven,false);
+assert.throws(()=>summarizeConsumers('{',policy));assert.throws(()=>summarizeConsumers('',{...policy,end:policy.start}));
+console.log('PASS: consumer counts, window bounds, query/origin privacy and no empty-export retirement inference.');

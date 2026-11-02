@@ -3,59 +3,15 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import { writeDurableJSON } from './durableFiles.mjs';
+import { stateManifest } from './stateRecovery.mjs';
+import { readBoundedFile, plainDirectory } from './protectedFiles.mjs';
+export { verifyRestoredState } from './stateRecovery.mjs';
 
 const receiptName = '.restore-verified.json';
-async function regular(file, max = 2 * 1024 * 1024) {
+async function regular(file, maxBytes) {
   const stat = await fs.lstat(file);
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.size > max) throw new Error('Invalid protected bot state file.');
-  if (process.platform !== 'win32' && (stat.mode & 0o077)) throw new Error('Bot state files require private permissions.');
-  return fs.readFile(file);
-}
-async function stateManifest(directory, secret) {
-  const root = await fs.realpath(directory), auth = path.join(root, 'auth_session');
-  const authStat = await fs.lstat(auth);
-  if (!authStat.isDirectory() || authStat.isSymbolicLink()) throw new Error('Invalid authentication directory.');
-  const entries = await fs.readdir(auth);
-  if (!entries.includes('creds.json') || entries.length > 10000) throw new Error('An existing paired authentication backup is required.');
-  const names = ['settings.json', 'notification-delivery.json', ...entries.filter(name => /^[a-zA-Z0-9_@.+=-]+\.json$/.test(name)).map(name => 'auth_session/' + name)];
-  if (entries.some(name => !/^[a-zA-Z0-9_@.+=-]+\.json$/.test(name))) throw new Error('Reconcile unexpected authentication files before migration.');
-  try { await fs.access(path.join(root, 'event-inbox.json')); names.push('event-inbox.json'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-  const key = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret), Buffer.from('muvlk-server-v1'), Buffer.from('whatsapp-auth'), 32));
-  const hashes = {}; let size = 0;
-  try {
-    for (const name of names) {
-      const bytes = await regular(path.join(root, name)); size += bytes.length;
-      if (size > 128 * 1024 * 1024) throw new Error('Bot state backup exceeds its bound.');
-      hashes[name] = crypto.createHash('sha256').update(bytes).digest('hex');
-      const record = JSON.parse(bytes);
-      if (name.startsWith('auth_session/')) {
-        if (record.format !== 'muvlk-wa-auth-v1') throw new Error('Authenticate and encrypt the existing session before migration.');
-        const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(record.nonce, 'base64'));
-        decipher.setAAD(Buffer.from('muvlk-wa-auth-v1:' + path.basename(name)));
-        decipher.setAuthTag(Buffer.from(record.tag, 'base64'));
-        let plaintext;
-        try {
-          plaintext = Buffer.concat([decipher.update(Buffer.from(record.ciphertext, 'base64')), decipher.final()]);
-          const value = JSON.parse(plaintext.toString('utf8'));
-          if (name === 'auth_session/creds.json' && value.registered !== true) throw new Error('Pairing must be completed before enabling combined hosting.');
-        } finally { plaintext?.fill(0); }
-      } else if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Invalid settings or delivery ledger.');
-    }
-  } finally { key.fill(0); }
-  return hashes;
-}
-
-// Run only against an operator-restored copy. It never generates, pairs or migrates credentials.
-export async function verifyRestoredState(source, restored, secret) {
-  if (typeof secret !== 'string' || secret.length < 32) throw new Error('Provide the existing state secret through the environment.');
-  const sourceRoot = await fs.realpath(source), restoredRoot = await fs.realpath(restored);
-  if (sourceRoot === restoredRoot || sourceRoot.startsWith(restoredRoot + path.sep) || restoredRoot.startsWith(sourceRoot + path.sep)) throw new Error('A separate restored copy is required.');
-  const original = await stateManifest(sourceRoot, secret), copy = await stateManifest(restoredRoot, secret);
-  if (JSON.stringify(Object.entries(original).sort()) !== JSON.stringify(Object.entries(copy).sort())) throw new Error('Restored bot state differs from its source backup.');
-  const volumeId = crypto.randomUUID();
-  await writeDurableJSON(path.join(restoredRoot, '.volume-id.json'), { id: volumeId });
-  await writeDurableJSON(path.join(restoredRoot, receiptName), { version: 1, verifiedAt: Date.now(), volumeId, root: restoredRoot, filesVerified: Object.keys(copy).length });
-  return { filesVerified: Object.keys(copy).length, verified: true };
+  if (process.platform !== 'win32' && ((stat.mode & 0o077) || stat.uid !== process.getuid())) throw new Error('Private owner-only bot state is required.');
+  return readBoundedFile(file, maxBytes);
 }
 
 export async function acquireBotState(env = process.env) {
@@ -68,7 +24,7 @@ export async function acquireBotState(env = process.env) {
   }
   const api = new URL(env.MUVLK_API_URL);
   if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash || api.pathname !== '/') throw new Error('Combined bot requires a private HTTPS website origin.');
-  const root = await fs.realpath(env.MUVLK_BOT_STATE_DIR), rootStat = await fs.stat(root);
+  const root = await plainDirectory(env.MUVLK_BOT_STATE_DIR), rootStat = await fs.stat(root);
   if (process.platform !== 'win32' && (rootStat.mode & 0o077)) throw new Error('Bot state directory requires private permissions.');
   if (!testOnly) {
     if (process.platform !== 'linux') throw new Error('Combined production storage validation currently requires Linux.');
@@ -79,7 +35,7 @@ export async function acquireBotState(env = process.env) {
   if (receipt.version !== 1 || receipt.root !== root || !Number.isFinite(receipt.verifiedAt) || receipt.verifiedAt > Date.now() || Date.now() - receipt.verifiedAt > 30 * 86400000) throw new Error('A recent successful backup restoration check is required.');
   const volume = JSON.parse(await regular(path.join(root, '.volume-id.json')));
   if (volume.id !== receipt.volumeId) throw new Error('Bot state volume identity mismatch.');
-  await stateManifest(root, env.WHATSAPP_STATE_SECRET);
+  await stateManifest(root, env.WHATSAPP_STATE_SECRET, { profile: receipt.profile || 'standard' });
   const settings = JSON.parse(await regular(path.join(root, 'settings.json')));
   if (settings.autoConnect !== true) throw new Error('Approve automatic reconnection in the migrated bot settings first.');
   const lockFile = path.join(root, '.bot-instance.lock');

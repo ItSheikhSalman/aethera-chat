@@ -30,7 +30,8 @@ services:
       - key: WHATSAPP_CONTROL_PASSWORD
         generateValue: true
       - key: WHATSAPP_STATE_SECRET
-        generateValue: true
+        # Supply the existing auth root; generating a new root breaks restoration.
+        sync: false
       - key: MUVLK_API_URL
         sync: false
       - key: WHATSAPP_BRIDGE_SECRET

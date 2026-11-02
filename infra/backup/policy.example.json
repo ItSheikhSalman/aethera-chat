@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "directory": "/var/lib/muvlk-backup",
+  "sourceId": "REPLACE_WITH_APPROVED_PRODUCTION_ID",
+  "keyRecoveryId": "REPLACE_WITH_INDEPENDENT_KEY_REFERENCE",
+  "expectedDatabaseHost": "REPLACE_WITH_APPROVED_DATABASE_HOST",
+  "expectedDatabaseUser": "REPLACE_WITH_READ_ONLY_BACKUP_ROLE",
+  "expectedDatabaseName": "postgres",
+  "expectedDatabasePort": 5432,
+  "remoteBaseUrl": "https://backup.example.invalid/objects",
+  "intervalMinutes": 15,
+  "rpoMinutes": 60,
+  "rtoMinutes": 240,
+  "retentionDays": 30,
+  "minimumCopies": 2,
+  "maxBytes": 33554432
+}

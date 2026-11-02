@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Muvlk local retention enforcement
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=muvlk-backup-retention.service
+
+[Install]
+WantedBy=timers.target

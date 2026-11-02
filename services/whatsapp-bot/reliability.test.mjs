@@ -10,6 +10,7 @@ import { createNotificationDelivery } from './delivery.mjs';
 import { useEncryptedAuthState } from './authState.mjs';
 import { verifyRestoredState, acquireBotState } from './stateGuard.mjs';
 import { writeDurableJSON } from './durableFiles.mjs';
+import { createPrivateDirectory } from './protectedFiles.mjs';
 
 const flush = async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve)); };
 function clock() {
@@ -89,16 +90,18 @@ test('Graceful drain waits for active delivery before releasing state', async ()
 test('Encrypted restoration verifies matching copies, rejects wrong keys and locks out duplicate instances', async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'muvlk-restore-'));
   const source = path.join(folder, 'source'), restored = path.join(folder, 'restored');
+  await createPrivateDirectory(source); await createPrivateDirectory(restored);
   const secret = crypto.randomBytes(32).toString('hex');
   const key = () => Buffer.from(crypto.hkdfSync('sha256', Buffer.from(secret), Buffer.from('muvlk-server-v1'), Buffer.from('whatsapp-auth'), 32));
   const auth = await useEncryptedAuthState(path.join(source, 'auth_session'), key);
   auth.state.creds.registered = true; await auth.saveCreds(); await auth.drain();
   await writeDurableJSON(path.join(source, 'settings.json'), { autoConnect: true });
   await writeDurableJSON(path.join(source, 'notification-delivery.json'), {});
+  await writeDurableJSON(path.join(source, 'event-inbox.json'), {});
   await fs.cp(source, restored, { recursive: true });
-  await assert.rejects(verifyRestoredState(source, source, secret), /separate/);
+  await assert.rejects(verifyRestoredState(source, source, secret), /[Ss]eparate/);
   await assert.rejects(verifyRestoredState(source, restored, 'x'.repeat(64)));
-  assert.equal((await verifyRestoredState(source, restored, secret)).filesVerified, 3);
+  assert.equal((await verifyRestoredState(source, restored, secret)).filesVerified, 4);
   const env = { NODE_ENV: 'test', MUVLK_BOT_STATE_DIR: restored, MUVLK_API_URL: 'https://example.test', WHATSAPP_STATE_SECRET: secret,
     WHATSAPP_CONTROL_PASSWORD: secret, WHATSAPP_BRIDGE_SECRET: secret, WHATSAPP_HEALTH_TOKEN: secret };
   const lease = await acquireBotState(env); assert.equal(await lease.probe(), true);

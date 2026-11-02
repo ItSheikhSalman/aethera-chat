@@ -8,6 +8,9 @@ import { openStore, sealStore } from '../../src/lib/server/storeEnvelope.js';
 import { STATE_DEFAULTS, validateState } from '../../src/lib/server/stateSchema.js';
 import { databaseOptions } from '../../src/lib/server/postgresState.js';
 import { reconcileRecords } from './reconcile.mjs';
+import { readBoundedFile, parseJSON, plainDirectory } from '../../services/whatsapp-bot/protectedFiles.mjs';
+
+const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 
 const names = Object.keys(STATE_DEFAULTS).sort();
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -26,6 +29,7 @@ function bundle(records, origin) {
 }
 export async function writeBackup(destination, backup) {
   checkBackup(backup);
+  if (Buffer.byteLength(JSON.stringify(backup)) > Math.floor(MAX_BACKUP_BYTES * 0.7)) throw new Error('Backup exceeds its bound.');
   const handle = await fs.open(destination, 'wx', 0o600);
   try { await handle.writeFile(JSON.stringify(sealStore('state_backup', backup))); await handle.sync(); }
   finally { await handle.close(); }
@@ -35,11 +39,16 @@ export async function writeBackup(destination, backup) {
   }
 }
 export async function readBackup(source) {
-  return checkBackup(openStore('state_backup', JSON.parse(await fs.readFile(source, 'utf8'))));
+  return checkBackup(openStore('state_backup', parseJSON(await readBoundedFile(source, MAX_BACKUP_BYTES))));
 }
 export async function exportFiles(directory, { newInstall = false, quiesced = false, allowPlaintext = false, initializeStores = [] } = {}) {
   if (!quiesced) throw new Error('Stop all writers and explicitly confirm quiescence first.');
-  const entries = await fs.readdir(directory);
+  directory = await plainDirectory(directory);
+  const entries = [];
+  for await (const entry of await fs.opendir(directory)) {
+    if (entries.length >= 10000) throw new Error('Source inventory exceeds its bound.');
+    entries.push(entry.name);
+  }
   if (newInstall && entries.some(name => name.endsWith('.json'))) throw new Error('New-install initialization requires an empty state source; never mix it with historical records.');
   const unknown = entries.filter(name => name.endsWith('.json') && !names.includes(name.slice(0, -5)));
   if (unknown.length) throw new Error('Unrecognized state files require an explicit migration decision.');
@@ -48,7 +57,7 @@ export async function exportFiles(directory, { newInstall = false, quiesced = fa
   if (initializeStores.some(name => !['otp', 'bot_events', 'room_limits', 'bot_sessions', 'bot_orders'].includes(name))) throw new Error('Only explicitly reviewed newly introduced stores may be initialized.');
   for (const name of names) {
     let envelope;
-    try { envelope = JSON.parse(await fs.readFile(path.join(directory, name + '.json'), 'utf8')); }
+    try { envelope = parseJSON(await readBoundedFile(path.join(directory, name + '.json'), 16 * 1024 * 1024)); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
       // Historical authoritative stores must exist unless this is explicitly a new install.
@@ -70,6 +79,9 @@ export async function exportDatabase(client) {
   try {
     const marker = await client.query('SELECT version FROM muvlk_state.checkpoint WHERE id = 1');
     if (marker.rows[0]?.version !== 1) throw new Error('No initialized checkpoint.');
+    // Check inside the same snapshot before pg materializes any encrypted records.
+    const sizes = (await client.query('SELECT count(*)::int AS count, coalesce(sum(octet_length(envelope::text)),0)::bigint AS bytes, coalesce(max(octet_length(envelope::text)),0)::bigint AS largest FROM muvlk_state.records')).rows[0];
+    if (sizes?.count !== names.length || Number(sizes.bytes) > Math.floor(MAX_BACKUP_BYTES * 0.7) || Number(sizes.largest) > 16 * 1024 * 1024) throw new Error('Database export exceeds its record or byte bound.');
     const records = (await client.query('SELECT name, revision, envelope FROM muvlk_state.records ORDER BY name')).rows;
     const backup = bundle(records, 'database-snapshot');
     await client.query('COMMIT'); return backup;

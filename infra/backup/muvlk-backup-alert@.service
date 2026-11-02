@@ -1,0 +1,8 @@
+[Unit]
+Description=Record Muvlk backup failure for the operator alert collector
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/logger --priority daemon.err --tag muvlk-backup "Backup/retrieval/retention unit %i failed; recovery requires attention."
+NoNewPrivileges=true
+ProtectSystem=strict
