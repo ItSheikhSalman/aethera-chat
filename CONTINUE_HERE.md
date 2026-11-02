@@ -1,5 +1,33 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: GharWork handoff and free coturn preparation
+
+Read `docs/GHARWORK_MUVLK_INTEGRATION_GUIDE.md` and the latest section of
+`docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md`. Recovered HEAD was 54ea6b1; this
+publication contains protected coturn preparation/tests, secret-scan guards and
+operating guides. Runtime application/SDK/bot/encryption source is unchanged.
+Fresh five GharWork browser suites (72 checks), signaling 64, Next HTTP 4,
+billing/OTP, bot mocks 35, startup 3, docs 173, coturn prep 3, scanner controls 6,
+TURN 25 and production build pass. Audits: four clean, Nitro three low.
+Evidence: `artifacts/turn-release-20261102`, `artifacts/phase4-browser-WL2ZHF`.
+
+User explicitly chose the existing local application root for a fresh university
+deployment. The new protected draft `D:/Muvlk-Vercel-Fresh-University-20261102-01/`
+contains those roots but no staging database URL. It needs a separate approved
+empty target/runtime URL and verified CA; original import and fixture preserved.
+Supabase allows two active Free projects, but no account slot/target was verified.
+No database/provider/credential change or initialization is authorized yet.
+
+No usable TURN host exists in available configuration. Render reports its issuer
+unconfigured; coturn prepare tooling is ready for an approved free Linux UDP host.
+Local DIRECT data/audio/video passed; two-network relay is unverified. GharWork
+can start with the loopback example now, using application credentials rather
+than console room API keys. Actual GharWork origins/registry, fresh bot pairing
+or existing inbox history/durable host, provider env/rollback and final release
+approval remain external. Never push main/deploy/reconnect the bot on "chlo"
+alone: explicit scoped production approval is still required. Preserve all prior
+unrelated files, keys, existing state and branches; do not repeat staging tests.
+
 ## Latest checkpoint: full-platform CI and private Vercel import
 
 Read the latest continuation in `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md`.

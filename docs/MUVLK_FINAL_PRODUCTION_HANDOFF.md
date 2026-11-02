@@ -12,6 +12,83 @@ implemented and tested. **INCOMPLETE** = required evidence is missing.
 
 ## 1. Release candidate and publication
 
+### Latest GharWork and free-infrastructure preparation (2026-11-02)
+
+**RESOLVED:** practical [GharWork integration guide](GHARWORK_MUVLK_INTEGRATION_GUIDE.md)
+using the private SDK 0.2.0, actual seven-operation OpenAPI contract, backend
+registration/device authorization, media/files, history, limits and event boundaries.
+Console room API keys do not activate the advanced SDK control API. No generic
+integration webhook feed or automatic SDK TURN retrieval is claimed. The local
+customer/provider example is ready for GharWork development without live billing,
+production Supabase or a TURN relay. Real GharWork authentication/origins and
+operator application registration remain deployment inputs.
+
+**VERIFIED:** source checkpoint recovered as `54ea6b1da1782519b2cce1d2cc792812068d307e`.
+Main `ccd0cb7` remains its ancestor, so a fast-forward release is structurally
+possible; final environment approval is still required. This publication adds
+coturn preparation/tests and documentation only; personal/SDK/website/bot runtime
+source is unchanged from the CI-tested `4924a6e` source. Resolve this handoff's
+publication hash with `git log -1 --format=%H -- docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md`
+and compare the integration remote. No main/Phase 5/original-bot push occurred.
+
+**VERIFIED fresh tests:** five SDK browser suites, totaling 72 checks, passed
+text/ACKs, outsider denial, expiry/reconnect, Local/External/Hybrid storage,
+encrypted media/files, recovery and cross-tab synchronization. Signaling integration
+64/64 and compiled Next forwarding/public-room separation 4/4 passed. Billing/OTP
+workflows, bot mocks 35/35, combined/startup 3/3, docs/OpenAPI 173 checks,
+GharWork's seven operations/nine links/two code blocks, coturn preparation 3/3, scanner controls
+6/6 and TURN configuration/security 25 assertions passed. Production Next.js build
+passes. Local evidence: `artifacts/turn-release-20261102` and
+`artifacts/phase4-browser-WL2ZHF`. Prior V3 315, PostgreSQL direct/transaction CI,
+SDK/storage unit and large bot recovery results remain applicable to unchanged
+runtime code; the hosted one-attempt Supabase workflow was not repeated.
+
+**VERIFIED fresh dependency audits:** root/SDK/signaling/bot report zero findings;
+Nitro retains three low entries, zero moderate/high/critical. Unknown Nitro
+consumers and actual deployment triggers still need operator evidence; no service
+was retired or access changed. GitHub-recorded rollback references below remain
+distinct from a currently verified provider rollback configuration.
+
+**RESOLVED key selection, BLOCKED target:** the user selected the existing local
+application root for a fresh university deployment. Fingerprint comparison showed
+staging has different storage/session roots; local storage falls back to the
+existing application session root with purpose-separated HKDF keys. No key was
+rotated or real record decrypted. A second protected import draft at
+`D:/Muvlk-Vercel-Fresh-University-20261102-01/` contains the selected existing roots
+and deliberately omits the staging database URL/CA. The original import is unchanged.
+The new file is incomplete until a separate approved empty target supplies runtime
+credentials and verified TLS. See the fresh-target section of the
+[database runbook](MUVLK_DATABASE_MIGRATION_RUNBOOK.md): Supabase documents two
+active Free projects, but the account's free slot and second target are unverified.
+No paid infrastructure, new project, schema initialization or production change
+was performed. Existing historical records and the staging fixture are preserved.
+
+**RESOLVED coturn preparation, INCOMPLETE relay:** the
+[free-host setup guide](MUVLK_FREE_TURN_SETUP.md) and `scripts/turn/prepare.mjs`
+prepare protected matching coturn/Render files, a public-only Vercel variable,
+finite relay ports/quotas and explicit new-secret opt-in. No real TURN secret
+or hostname was generated. The one missing relay resource is an approved free
+Linux host with public UDP reachability. Oracle Always Free capacity/reclamation
+and Cloudflare's billed overage make neither a verified available free relay here.
+Live Render answered `TURN credential service not configured`. A local Chrome
+host/host data/audio/video test passed; website STUN and relay-port probes did not.
+DIRECT remains unchanged; STUN/public-NAT traversal, authenticated TURN allocation,
+expiry at a real daemon and two-network relay media remain unverified. No protocol
+or cipher fallback was introduced. TURN does not block local GharWork integration.
+
+**VERIFIED bot source / BLOCKED live startup:** bounded auth recovery, missing-inbox
+refusal, durable ledgers, uncertain-send holds and exclusive lease are preserved.
+Fresh identity pairing instructions are added to the existing bot recovery guide;
+pairing and sending still require explicit approval. No new identity bypasses
+production durability/restoration guards, and no combined bot is enabled on Free.
+
+**Exact next release inputs:** a second approved empty Free database target;
+GharWork's exact frontend origins and operator-approved application registration;
+an approved durable bot destination/history or separately approved fresh pairing;
+the free UDP relay host for relay-dependent networks; current hosting settings and
+compatible rollback evidence. Follow section 8 only after those inputs are verified,
+freeze the exact integration hash and obtain approval for migration/main/deployment.
+
 ### Latest full-platform continuation (2026-11-02)
 
 **VERIFIED:** latest tested integration source is

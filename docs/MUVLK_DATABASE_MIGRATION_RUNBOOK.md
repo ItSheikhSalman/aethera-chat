@@ -13,6 +13,41 @@ must not be confused with this migration.
 
 ## Preconditions and inventory
 
+### Fresh university deployment, separate from the preserved fixture
+
+The user has selected the existing local application root for the fresh
+deployment. Do not use that root with the current staging runtime URL. The
+staging configuration has different roots and its completed fixture is preserved.
+
+[Supabase's Free plan](https://supabase.com/docs/guides/platform/billing-on-supabase)
+documents two active free projects across organizations where the account is
+Owner/Administrator; paused projects do not count. This is a plan allowance,
+not verified account capacity. Prefer a second Free project in an eligible
+organization if the account has a slot. Do not upgrade, delete/pause staging,
+or assume a branch/extra database is free. No second target currently exists
+in the available verified configuration and no provider resource was created.
+
+After the operator identifies/approves that target, record its project reference
+and creation provenance, verify it differs from staging, and inspect its catalog
+read-only before any initialization. Confirm no pre-existing application data
+or `muvlk_state` schema; unknown data blocks initialization. Create/review the
+separate restricted runtime and migrator roles only within that approved target,
+using the role/TLS procedure in `SUPABASE_SHARED_STATE.md`.
+
+Use the existing local `settings.json` session root for `SESSION_SECRET` and its
+effective storage root (unset `MUVLK_STORAGE_SECRET` retains the same fallback;
+setting it explicitly to that existing root is equivalent). Do not generate or
+rotate application keys. Do not copy local historical data into this fresh target.
+With explicit new-target initialization approval, use a new empty protected
+source directory and `export-files --new-install --quiesced`, then the existing
+`restore-empty-db` / `verify-restored-db` flow below. Inspect exact nine-document
+counts, revisions, source digest, runtime grants and TLS before enabling writers.
+
+The fresh private Vercel import draft uses the selected local root and contains
+no staging database URL. Complete it only with the new target's runtime URL and
+verified CA; never export the migrator login to Vercel. Existing staging workflow
+tests must not be repeated as part of this fresh target's initialization.
+
 The disposable Supabase staging schema has been initialized and its protected
 baseline/post-init backups verified; see `MUVLK_STAGING_INITIALIZATION_RESULT.md`.
 Do not repeat initialization. The approved Windows Time repair and bounded hosted

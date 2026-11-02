@@ -78,3 +78,30 @@ The standalone bot Blueprints now require supplying the existing auth root;
 they no longer generate a replacement root during restoration. The optional bot
 remains separate from signaling-only Render Free. Deployment, real-state/key
 access, pairing and sending still need their concrete approvals.
+
+## Fresh demonstration identity (prepared, not executed)
+
+A new identity is a separate operation from recovery of the existing 12,301-file
+session. After explicit pairing approval, use a distinct test WhatsApp identity,
+a new protected local directory and an approved isolated website/demo database.
+Point **all** local bootstrap paths there: `MUVLK_BOT_SETTINGS_FILE`,
+`WHATSAPP_AUTH_DIR`, `WHATSAPP_PASSWORD_FILE`, `MUVLK_BOT_INBOX_FILE` and
+`MUVLK_BOT_DELIVERY_FILE`. Preconfigure only the authorized demo bridge/account
+settings and its dedicated auth root; preserve the existing website roots.
+Keep `autoConnect` false until the operator deliberately pairs through the
+loopback-only administrator panel. Never start this from the existing defaults.
+
+The existing local development entry point supports supervised first pairing;
+the production entry point intentionally requires already authenticated,
+restored state and will not bootstrap a blank session. Do not deploy a
+development-mode process to bypass those production checks. Pairing itself
+connects to WhatsApp and requires approval even if no test message is sent.
+
+After pairing, stop the bootstrap instance, preserve the new auth/settings and
+its actual inbox/ledger, and explicitly verify any empty ledger/inbox belongs
+to this fresh identity. Perform bounded offline recovery and independent backup
+verification before production startup. Do not invent an empty inbox for the
+old session. Production still requires one active owner and a protected durable
+mount; a free university host can supply one if authorized. Render Free's
+ephemeral filesystem cannot satisfy that requirement. No pairing, live bot or
+WhatsApp message was performed during this preparation.

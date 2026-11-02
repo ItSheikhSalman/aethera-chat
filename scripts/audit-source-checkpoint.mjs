@@ -20,7 +20,7 @@ const patterns = [
 const runtimePath = /^data(\/|$)|(^|\/)(node_modules|artifacts|auth_session(?:\.backup-[^/]*)?)(\/|$)|^services\/whatsapp-bot\/state(\/|$)|(^|\/)(admin-password\.txt|settings\.json|notification-delivery\.json|event-inbox\.json|\.bot-instance\.lock|\.restore-verified\.json|\.volume-id\.json|\.storage-probe\.json)$|\.(?:db|sqlite3?)(?:-wal|-shm)?$/;
 const findings = [], reviewedPlaceholders = [], hygiene = [], literalCandidates = [];
 for (const file of files) {
-  if (runtimePath.test(file) || /(?:\.muvlk-state-backup|(?:^|\/)backup-[^/]+\.receipt\.json|(?:^|\/)\.(?:backup-job\.lock|restore-in-progress))$/.test(file)) findings.push({ file, kind: 'private-runtime-path' });
+  if (runtimePath.test(file) || /(?:^|\/)(?:turnserver\.conf|render-turn\.env|vercel-turn\.env)$/.test(file) || /^infra\/coturn\/certs\//.test(file) || /(?:\.muvlk-state-backup|(?:^|\/)backup-[^/]+\.receipt\.json|(?:^|\/)\.(?:backup-job\.lock|restore-in-progress))$/.test(file)) findings.push({ file, kind: 'private-runtime-path' });
   if (/^(?:\.max\/|\.windsurf\/)|^services\/vercel-signaling\/(?:\.nitro|\.output)\//.test(file)) hygiene.push(file);
   const bytes = git(['show', tree + file]);
   if (bytes.includes(0)) continue;
@@ -49,6 +49,7 @@ for (const file of files) {
 }
 const probes = ['data/store.json', '.env.local', '.env.supabase-test.local', '.env.supabase-test.local.pending-synthetic', 'backups/checkpoint.zip', 'test-results/result.json', 'playwright-report/index.html', 'local.sqlite-wal', 'local.db', 'artifacts/checkpoint.json', 'services/vercel-signaling/.nitro/test.d.ts', 'services/vercel-signaling/.output/server/test.mjs', ...['auth_session/creds.json', 'auth_session.backup-1/creds.json', 'admin-password.txt', 'settings.json', 'notification-delivery.json', 'event-inbox.json', '.restore-verified.json', '.volume-id.json', '.storage-probe.json', '.bot-instance.lock', '.env.local', 'state/backup.json'].map(p => 'services/whatsapp-bot/' + p)];
 probes.push('offline.muvlk-state-backup', 'backup-1700000000000-synthetic.receipt.json', '.backup-job.lock', '.restore-in-progress');
+probes.push('infra/coturn/turnserver.conf', 'infra/coturn/certs/tls.key', 'render-turn.env', 'vercel-turn.env');
 // check-ignore requires stdin; run separately to keep probes independent of disk state.
 const ignoredProbes = new Set(execFileSync('git', ['check-ignore', '--no-index', '-z', '--stdin'], { input: probes.join('\0') + '\0', encoding: 'utf8' }).split('\0'));
 for (const file of probes) if (!ignoredProbes.has(file)) findings.push({ file, kind: 'missing-ignore-rule' });

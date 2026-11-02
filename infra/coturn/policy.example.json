@@ -1,0 +1,7 @@
+{
+  "host": "REQUIRED_OWNED_TURN_HOST",
+  "publicIp": "REQUIRED_PUBLIC_IPV4",
+  "relayMinPort": 49160,
+  "relayMaxPort": 49259,
+  "ttlSeconds": 1800
+}
