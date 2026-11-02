@@ -7,6 +7,7 @@ import { reconcileRecords } from './state/reconcile.mjs';
 import { sealStore, openStore } from '../src/lib/server/storeEnvelope.js';
 import { exportFiles, writeBackup, readBackup } from './state/transfer.mjs';
 
+await fs.mkdir(path.resolve('artifacts'), { recursive: true });
 const folder = await fs.mkdtemp(path.resolve('artifacts/state-migration-'));
 process.env.MUVLK_STORAGE_SECRET = crypto.randomBytes(32).toString('hex');
 const input = path.join(folder, 'offline'); await fs.mkdir(input);
