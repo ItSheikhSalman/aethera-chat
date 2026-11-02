@@ -1,260 +1,214 @@
 # Muvlk final production handoff
 
-Date: 2026-11-02. **Release status: BLOCKED.** Reviewed source and local/staging
-evidence are preserved; production recovery and cutover evidence remain missing.
-Only integration publication is authorized. No main push, deployment, production
-configuration change, real payment or WhatsApp send was performed.
+Date: 2026-11-02. **Release status: BLOCKED on external production evidence and approvals.**
+Bounded bot recovery, backup operations, inventory tooling and compatible Nitro
+dependency fixes are implemented and locally tested. Standard Muvlk message
+history remains session-based and database-free. No production deployment,
+main push, live bot connection, real payment or historical-state migration occurred.
 
-Classification: **VERIFIED** means directly supported within the stated scope;
-**INCOMPLETE** means evidence or an operator decision is missing; **BLOCKED**
-means the dependent release/migration action must not proceed.
+**VERIFIED** = observed in the stated scope. **RESOLVED** = engineering change
+implemented and tested. **INCOMPLETE** = required evidence is missing.
+**BLOCKED** = the dependent production action must wait.
 
-## 1. Verified source and publication
+## 1. Release candidate and publication
 
 Repository: https://github.com/ItSheikhSalman/aethera-chat
 
 Branch: `integration/signaling-bot-monorepo`.
 
-The first remote check confirmed the previous session had already published
-[3e04807f01490bf6796b3136ac1021be18004c64](https://github.com/ItSheikhSalman/aethera-chat/commit/3e04807f01490bf6796b3136ac1021be18004c64).
-There was nothing intended left to commit from that session. Its only changes
-relative to `69f08d3123d59dd7d372b4ec9f41e34fb4f2a7aa` are these ten documents:
+**VERIFIED engineering RC:**
+[`0cd28fec2513052cec44a17a98203c31b5df571a`](https://github.com/ItSheikhSalman/aethera-chat/commit/0cd28fec2513052cec44a17a98203c31b5df571a).
+It follows the recovered and remotely verified
+[`8b78b78098a857a0031c3d8c7b4ad587b5ed1df9`](https://github.com/ItSheikhSalman/aethera-chat/commit/8b78b78098a857a0031c3d8c7b4ad587b5ed1df9).
+The subsequent publication commit changes only this handoff and
+`CONTINUE_HERE.md`; application/source behavior is exactly the engineering RC.
 
-- `CONTINUE_HERE.md`
-- `docs/MUVLK_APPROVED_WORKFLOW_ATTEMPT.md`
-- `docs/MUVLK_DATABASE_MIGRATION_RUNBOOK.md`
-- `docs/MUVLK_FINAL_STAGING_VALIDATION.md`
-- `docs/MUVLK_GITHUB_CHECKPOINT.md`
-- `docs/MUVLK_HOSTED_SYNTHETIC_TEST_PLAN.md`
-- `docs/MUVLK_HOSTED_WORKFLOW_RESULT.md`
-- `docs/MUVLK_ROLLBACK_RUNBOOK.md`
-- `docs/MUVLK_STAGING_INITIALIZATION_RESULT.md`
-- `docs/MUVLK_STAGING_SCHEMA_PREFLIGHT.md`
-
-This follow-up publishes only this handoff, `CONTINUE_HERE.md`,
-`docs/MUVLK_PRODUCTION_RELEASE_CHECKLIST.md` and `docs/SUPABASE_SHARED_STATE.md`.
-The latter two distinguish completed staging work from outstanding production
-recovery. Application source, dependencies, V3 and Phase 1-5 remain unchanged.
-The release candidate is the commit introducing this handoff, resolved by:
+The exact final publication hash and GitHub URL are recorded in the publishing
+response and local `artifacts/blocker-resolution-resumed-20261102/publication-result.json`.
+Resolve this document's own commit and compare it with the remote branch:
 
 ```text
 git log -1 --format=%H -- docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md
 git ls-remote origin refs/heads/integration/signaling-bot-monorepo
+git diff --name-only 8b78b78098a857a0031c3d8c7b4ad587b5ed1df9 HEAD
 ```
 
-Compare both hashes. The final publishing response and local
-`artifacts/final-production-handoff-20261102/publication-result.json` record its
-exact hash and GitHub URL; a file cannot embed its own commit hash.
+The 36-file engineering commit contains the following intended changes; the
+last command provides the exact publication manifest including the two handoff files.
 
-Preserved references verified against GitHub:
+| Files | Change |
+| --- | --- |
+| Bot stateGuard/stateRecovery/protectedFiles/recover-state and recovery/reliability tests | Bounded authenticated offline recovery, strict private copies, preserved ledger/inbox, large-session profile |
+| `scripts/state/backup-job.mjs`, `transfer.mjs`, backup tests and `infra/backup/` | Encrypted verified read-back, bounded snapshots, policy/identity checks, scheduling/retention/monitor templates |
+| `scripts/state/inventory.mjs` and inventory tests | Read-only historical candidates and explicitly gated synthetic authentication/reconciliation |
+| Consumer audit/test scripts and Nitro package/lock files | Private aggregate consumer checks; compatible glob/minimatch fixes |
+| SDK build script and standalone bot Blueprints | Root-directory build fix; require existing bot encryption root |
+| `.gitignore`, source scanner/tests and release CI | Exclude backups/receipts/locks; run the new recovery checks |
+| Three operating guides, Nitro plan and release checklist | Exact recovery/history/consumer procedures and evidence limits |
 
-| Reference | Commit |
+Preserve these remote references, verified before work and checked again at publication:
+
+| Reference | Expected unchanged commit |
 | --- | --- |
 | Website main | `ccd0cb7678ac12d9a44fa7f6c0890a042e6d7e64` |
 | Phase 5 | `3be0e4220618e2351e529badccbe49cbc2b8eb4e` |
 | Original bot repository main | `1fd75c8c9e4b0729d9092c8dd78b105a8339001d` |
 
-The unrelated `.max/project-context.json` modification and untracked
-`hpke-reference.tmp.md` remain local. Their initial hashes were recorded.
-An additional source archive, preservation manifest, logs and sanitized evidence
-are under `artifacts/final-production-handoff-20261102`. No environment file,
-key, connection string, encrypted backup, journal or runtime state is published.
+The unrelated `.max/project-context.json` and `hpke-reference.tmp.md` remain
+local and retain their recorded hashes. Original private state, backups, keys,
+sessions and journals are excluded. Source snapshots exist under
+`artifacts/blocker-resolution-20261102` and
+`artifacts/blocker-resolution-resumed-20261102`. Only test-generated tracked
+Nitro output that was clean before testing was restored to its prior contents.
 
-## 2. Actual verification
+## 2. Actual test evidence
 
-All fresh application checks use isolated synthetic state and no staging
-credentials. No hosted workflow or schema initialization was repeated.
+All new tests use isolated synthetic state. Evidence is under
+`artifacts/blocker-resolution-resumed-20261102`, with linked child-suite directories.
 
-| Classification | Fresh check | Result |
-| --- | --- | --- |
-| VERIFIED | Git strict full object integrity, work/index/prior checkpoint whitespace | Pass; existing dangling objects retained |
-| VERIFIED | Complete checkpoint source scan | 677 files; zero recognized findings; 24 ignore probes; 34 literal candidates identical to the prior reviewed scan |
-| VERIFIED | Scanner detection/redaction/runtime guards | Four controls and 24 ignore probes pass |
-| VERIFIED | PostgreSQL configuration/TLS/target guards | 10 tests pass |
-| VERIFIED | Offline migration/backup/reconciliation | 22 checks pass; nine envelopes preserved |
-| VERIFIED | Documentation/OpenAPI/compiled examples/control HTTP | 173 checks pass |
-| VERIFIED | Bot mocks/recovery and combined/startup guards | 35 + 3 tests pass; no live bot |
-| VERIFIED | V3 cryptographic regression | 315 pass, zero fail |
-| VERIFIED | Historical/current billing envelope compatibility | Owner retry passes old/new format, restart, wrong key, missing/empty/corrupt state and failed flush |
-| VERIFIED | Production Next build | Pass using a fresh isolated output directory |
-| VERIFIED | Full lockfile audits: root/SDK/signaling/bot | Zero advisories in each |
-| VERIFIED | Full lockfile audit: retained Nitro | Eight moderate, two low, zero high/critical; all-severity audit exits 1 |
+| Classification | Actual result |
+| --- | --- |
+| VERIFIED | Final bot recovery: 14/14, including 12,302 encrypted fixture records, 16,385-entry refusal, byte/path/link/tamper bounds, private ACLs, two-process lease, restart and missing-inbox refusal |
+| VERIFIED | Bot/runtime/combined/startup checks: 30/30; final changed-guard retry passes |
+| VERIFIED | Backup worker: 6/6, encrypted upload/read-back, corruption/missing-key refusal, retention, worker lock and database identity pinning |
+| VERIFIED | Inventory: 10 assertions; default no decryption, explicit authentication gate and missing/corrupt-state reconciliation |
+| VERIFIED | PostgreSQL configuration: 10/10; offline transfer/reconciliation: 22 checks |
+| VERIFIED | Real local PostgreSQL: 24 checks plus seven history checks, including TLS, grants, empty-target restore, OTP/payment races, revocation, restart and uncertain commit |
+| VERIFIED | V3 cryptography: 315 passed, zero failed; all eight Phase 1-4 core suites and transport regression pass |
+| VERIFIED | SDK builds from root and package directory; 24 SDK unit tests and 18 storage-server tests pass |
+| VERIFIED | Billing/OTP end-to-end mocks, historical billing compatibility and website API forwarding pass |
+| VERIFIED | Browser standard rooms: encrypted chat, exact 85,000-byte file, two-way video, screen replacement, repeated calls, audio-only upgrade, mismatch rejection and cleanup |
+| VERIFIED | SDK browser encryption/storage/media/recovery/synchronization suites and developer/docs browser suites pass |
+| VERIFIED | Documentation/OpenAPI/compiled examples: 173 checks; isolated production Next.js build passes |
+| VERIFIED | Nitro offline install, node-server and Vercel preset builds, loopback HTTP/WebSocket lifecycle pass |
+| VERIFIED | Final root/SDK/signaling/bot audits: zero advisories; Nitro: three low entries, zero moderate/high/critical |
+| VERIFIED | Git strict full integrity and whitespace checks; source scan: 700 files, zero recognized secrets; 28 ignore probes; five scanner controls |
+| INCOMPLETE | Remote CI execution/review on the frozen final commit; Linux service installation, physical-device/public TURN/NAT and production capacity/recovery evidence |
 
-Commands and timestamps are in `checks.json`, `billing-owner-checks.json`, the
-individual logs and `audits-retry/audit-results.json` in the evidence directory.
-The first aggregate remains failure-marked because Git rejected the sandbox
-account's ownership during billing compatibility. The separate owner run passed;
-no Git trust or security configuration was changed. The first audit wrapper
-stopped on an npm update notice; its corrected read-only retry completed. Initial
-network denials and tool failures are retained, not represented as passing tests.
+Initial interrupted recovery attempts timed out and are retained as failures.
+The resumed 12,302-record workflow passes without relaxing production bounds;
+its synthetic test deadline allows the complete multi-phase verification run.
+The SDK's root invocation initially failed because esbuild captured the wrong
+working directory; explicit working-directory configuration fixed it and both
+invocation paths passed. Earlier npm HTTPS transfer/audit failures are retained;
+verified cached tarballs and a successful advisory retry resolved them without
+disabling certificate validation. The all-severity Nitro audit exits nonzero
+because of its three documented low entries, not a clean-audit claim.
 
-Prior real PostgreSQL, SDK, browser, encrypted chat/file/call/screen and hosted
-tests remain historical evidence for unchanged source; see
-[final source](MUVLK_FINAL_COMPLETION_REPORT.md) and
-[staging validation](MUVLK_FINAL_STAGING_VALIDATION.md). They were not freshly
-repeated here. This is not an independent security audit or capacity guarantee.
-The final index/publication scan is recorded separately from the 677-file scan.
+The scan's 35 literal candidates comprise the prior reviewed 34 and one new
+literal path to the default administrator-password file; no credential value is
+present. This is pattern scanning and regression evidence, not an independent
+security audit or a production capacity guarantee.
 
-## 3. Supabase staging and backup evidence
+## 3. Supabase staging remains complete
 
-**VERIFIED, disposable staging only:** saved initialization/readiness/grant
-evidence and protected hosted result were inspected. Verified TLS/hostname,
-separate runtime/migrator roles, nine encrypted documents and application
-read/reconnect/fail-closed checks passed in the completed session.
+**VERIFIED, historical disposable-staging evidence:** initialization, nine
+encrypted documents, separate runtime/migrator grants, verified TLS/hostname,
+Windows Time correction and the approved 34-step hosted workflow succeeded.
+It performed exactly 43 workflow UPDATEs and four guarded cleanup UPDATEs,
+with no real payment/message. The original encrypted state was restored and
+protected final backups/journal were verified in the prior checkpoint.
 
-The completed hosted result records 34 steps, 43 workflow UPDATEs, four guarded
-cleanup UPDATEs, 53 transaction attempts and 120.188 seconds. All original
-envelopes and checkpoint fields were preserved/restored. Current recorded
-revisions: billing 19, API keys 11, OTP 18, revocations 3; five others remain 1.
-There were zero external sends and zero schema writes during that workflow.
-The original Windows Time issue is resolved in saved successful synchronization
-and independent UTC evidence; no timestamp rewriting is required.
+Current recorded revisions are billing 19, keys 11, OTP 18 and revocations 3;
+the other five documents remain 1. Final backup hash remains recorded as
+`8fc313244e00e755612cc4cb0bb9617fed91b501c2cf6b205e3cdce4543a4513`.
+No staging key was loaded, no staging connection/write occurred, and neither
+initialization nor the one-attempt hosted workflow was repeated here. The old
+revision-1 precondition is false. See `MUVLK_HOSTED_WORKFLOW_RESULT.md`.
 
-Fresh read-only hashing confirmed the post-init, after-workflow and final
-backup files and encrypted journal match the published hashes. The final backup
-hash is `8fc313244e00e755612cc4cb0bb9617fed91b501c2cf6b205e3cdce4543a4513`.
-Their ACLs permit the owner and SYSTEM; the post-init file inherits those grants.
-The saved result verifies 422 authenticated journal entries and both backups.
-This session did not load staging keys, decrypt these backups or contact the DB.
+## 4. Production backup and recovery
 
-**Do not rerun the one-attempt workflow.** Its revision-1 precondition is false.
-Do not compare the current target to a new backup using `verify-restored-db`:
-the live checkpoint retains initialization provenance, while the final backup
-has later revisions. That verifier is appropriate after a separately approved
-restore into an empty target. See [hosted result](MUVLK_HOSTED_WORKFLOW_RESULT.md).
+**RESOLVED:** bounded encrypted snapshots, authenticated verification,
+off-machine transport contract/read-back, policy validation, pinned database
+identity, local retention, exclusive jobs and sanitized failure reporting.
+Read [production recovery operations](MUVLK_PRODUCTION_RECOVERY_OPERATIONS.md).
 
-## 4. Production database and recovery readiness
+**INCOMPLETE:** approved production availability/pausing policy, actual protected
+off-machine destination, independent existing-key recovery, restricted backup
+reader/runtime/migrator roles, verified production TLS/capacity, installed
+schedule, remote retention, delivered on-call alerts, numeric accepted RPO/RTO
+and measured empty-target recovery/reconciliation. Proposed 15-minute cadence,
+60-minute RPO, 240-minute RTO and 30-day retention are unapproved examples.
+Local backups and systemd templates do not establish production durability.
 
-| Classification | Requirement | Evidence still required |
-| --- | --- | --- |
-| INCOMPLETE | Production target and availability policy | Approved project/plan, pausing tolerance, monitoring and availability objective; staging is not production authorization |
-| INCOMPLETE | Retention and off-machine encrypted backups | Retention duration, destination/access, completed scheduled exports, failure alerting and tested retrieval from outside this machine/project |
-| INCOMPLETE | Independently recoverable keys | Existing effective storage/session roots recoverable under separate access; key identifiers and recovery verification, never values in reports |
-| INCOMPLETE | RPO/RTO and restore | Agreed numeric objectives, measured restore into an approved empty target and reconciliation through the recovery cutoff |
-| INCOMPLETE | Production roles/TLS/network | Least-privilege effective grants, verified certificate and hostname, network rules and independent migrator access on the actual target |
-| INCOMPLETE | Production capacity | Peak instance count, per-instance pool cap, actual Supavisor client/backend limits and operator reserve |
-| BLOCKED | Production migration/settings | All preceding evidence plus explicit approval for the concrete changes |
+**BLOCKED:** installing jobs, uploading real data, provisioning paid resources,
+changing provider settings or restoring production until the concrete resources
+and actions are approved. No new staging setup or credentials are needed.
 
-Supabase Free is not evidence of always-on availability or managed backup
-coverage. A paid plan is not assumed or purchased. Local-only recovery was
-accepted solely for the disposable staging fixture. Backup tooling does not
-install scheduling, retention or off-machine copies. A production restore drill
-must not overwrite staging, incident state or historical records.
+## 5. Historical billing/account state
 
-Server-only requirements are implemented in source:
+**VERIFIED:** three local nonempty `muvlk-store-v1` documents:
+`api_keys`, `billing`, `rooms`. Six required stores are absent locally:
+`bot_events`, `bot_orders`, `bot_sessions`, `otp`, `revoked_sessions`,
+`room_limits`. Envelope hashes/metadata were inventoried without decryption.
+The old main and current local source both use `MUVLK_DATA_DIR` or working
+directory `data/`; hosted current code refuses filesystem fallback.
 
-- `MUVLK_STATE_BACKEND=postgres`, runtime `MUVLK_STATE_DATABASE_URL`,
-  `MUVLK_STATE_DATABASE_MODE=transaction`, normally `MUVLK_STATE_POOL_MAX=1`.
-- Verified TLS uses system roots or exactly one appropriate trusted CA input:
-  `MUVLK_STATE_DATABASE_CA_FILE` / `MUVLK_STATE_DATABASE_CA_PEM_BASE64`.
-  Preserve verification; no URL SSL override or IP-host substitution.
-- Preserve exact effective `MUVLK_STORAGE_SECRET` and `SESSION_SECRET`, including
-  legacy configured derivation roots. Do not rotate them during migration.
-- `MUVLK_STATE_MIGRATION_DATABASE_URL`, direct/session mode and corresponding
-  migration CA inputs stay with the operator, never on the website or signaling.
-- Preserve the existing private WhatsApp bridge/admin/control configuration,
-  public Render signaling URL, allowed origins and TURN/integration settings.
-  Do not enable optional integration flags or the combined bot incidentally.
-
-See [Supabase configuration](SUPABASE_SHARED_STATE.md) and
-[migration runbook](MUVLK_DATABASE_MIGRATION_RUNBOOK.md) for exact contracts.
-Standard message history remains session-based and database-free. Supabase
-holds developer/billing/OTP/key/revocation and required control state; optional
-SDK ciphertext storage and bot pairing state remain separate.
-
-## 5. Historical records
-
-**VERIFIED:** local `data/billing.json`, `api_keys.json` and `rooms.json` exist,
-are nonempty and declare `muvlk-store-v1`. Their byte sizes and hashes were
-recorded without decrypting them. Six other required document files are absent
-at this default local path. A missing file is not evidence of an empty record.
-
-**INCOMPLETE:** the authoritative production writer, production data location,
-record counts, account/order/key ownership, payment references, cutoff and full
-history are not established. Local files may be development or historical data;
-neither their presence nor disposable staging defaults establish production truth.
-
-**BLOCKED:** real migration/reset/overwrite. Obtain a provenance-backed offline
-source inventory, recover the matching keys and reconcile all nine documents,
-orders/subscriptions, API-key hashes/revocations, sessions, audit/outbox IDs and
-delivery ACKs. Approve every missing-store decision explicitly. Never apply
-`--new-install` or synthetic staging defaults to an unknown production history.
+**INCOMPLETE:** authoritative writer/location, record counts/ownership,
+payment cutoff, missing-store decisions and migration necessity. Local files
+cannot be classified as fixtures or production merely from their presence.
+Read [historical inventory](MUVLK_HISTORICAL_STATE_INVENTORY.md) for exact
+Vercel/Render deployment, working-directory, volume, env-provenance and writer
+evidence required. **BLOCKED:** decrypting/migrating/resetting real records until
+the authoritative offline source and that access/action are explicitly approved.
 
 ## 6. WhatsApp recovery
 
-**VERIFIED, source/mocks:** encrypted auth persistence, durable inbox/ledger,
-exclusive persistent-volume lease, duplicate billing handling, bounded reconnect,
-graceful drain and uncertain-delivery holds are implemented and tested. Website
-transactions/ACKs do not guarantee exactly-once external WhatsApp delivery.
+**RESOLVED:** an explicit 16,384-entry profile with independent byte/path/time
+bounds, authenticated existing-format recovery, protected new destinations,
+source preservation, required ledger/inbox, uncertain holds and exclusive lease.
+Read [bounded bot recovery](MUVLK_BOT_BOUNDED_RECOVERY.md).
 
-**VERIFIED, local metadata:** the existing auth directory has 12,301 regular
-JSON files, all declaring `muvlk-wa-auth-v1`, including `creds.json`. No file is
-invalid JSON and no entry was pruned/decrypted. Format inspection is not key
-authentication or proof that WhatsApp still accepts the pairing. Its directory
-inherits access for additional local groups, including Authenticated Users/Users;
-it does not match the owner/SYSTEM-only backup policy. The local delivery file
-exists, while no default inbox, restoration receipt or managed state volume was
-established. Local process inspection found no explicitly identifiable bot or
-combined Node command; this does not establish the number of hosted instances.
+**VERIFIED, metadata only:** 12,301 auth files, 1,920,709 bytes total, maximum
+42,489 bytes, credentials file present, zero unsafe/linked/duplicate paths.
+The real auth portion fits the profile. Its original directory still inherits
+11 ACL entries; no ACL, auth file or key was changed, read as plaintext or copied.
+The default event inbox is absent; the new guard refuses to silently initialize it.
 
-**BLOCKED, concrete restoration issue:** `services/whatsapp-bot/stateGuard.mjs`
-rejects more than 10,000 auth entries, so this 12,301-entry candidate cannot pass
-the current guarded restore as-is. Identify the authoritative bot source and
-review a bounded compatibility/reconciliation solution before migration. Do not
-delete Baileys records, raise limits blindly, weaken the guard or change ACLs
-as an undocumented release step.
+**INCOMPLETE:** actual cryptographic/pairing validity, authoritative inbox/ledger
+history, approved protected durable destination, independently recoverable bot
+backup and proof the prior bot instance has stopped. File leases protect one
+shared volume, not separate cloned volumes. **BLOCKED:** certifying the whole
+real candidate, reconnecting, pairing or sending. Resolve the missing-inbox
+history and authorize an offline authenticated copy before a controlled restore.
+The standalone Blueprints now require the existing auth root rather than a newly
+generated secret; the bot remains separate from Render Free signaling.
 
-**INCOMPLETE:** approved protected durable destination, independently recoverable
-state key, authenticated restored copy, inbox/delivery reconciliation and sole
-live instance/lease evidence. Preserve the original bot repository. No live bot,
-pairing, automatic reconnect or real send was started. Keep combined bot disabled
-on Render Free; its monitor cannot prevent provider sleep.
+## 7. Nitro and hosting disposition
 
-## 7. Nitro and hosting evidence
+**RESOLVED:** glob/minimatch overrides remove the moderate dependency entries;
+builds and local legacy compatibility pass. **INCOMPLETE:** three low affected
+packages from one deepmerge build-time advisory (no compatible upstream patch
+found). The inspected call uses static build defaults. This does not fix Nitro's
+caller-supplied rendezvous authority or certify it as supported signaling.
 
-Fresh verified-TLS public GETs on 2026-11-02 returned:
+**VERIFIED:** official website source uses Render `wss://muvlk.onrender.com/v1`,
+with no active Nitro reference. Fresh public checks at 13:50 UTC on 2026-11-02:
+website `/chat` 200, Render `/healthz` 200/ok, Nitro `/health` 200/ok.
+Website CSP permits Render and excludes Nitro. Website `/api/healthz` is still
+404 on the old deployment; the candidate route is built/tested locally.
 
-| Classification | Endpoint | Observation |
-| --- | --- | --- |
-| VERIFIED | Website `/chat` | 200; CSP permits Render, excludes Nitro |
-| VERIFIED | Website `/api/healthz` | 404 on the current deployment; candidate readiness is not yet deployed/verified there |
-| VERIFIED | Render `/healthz` | 200, status `ok` |
-| VERIFIED | Nitro `/health` | 200, status `ok`; this is not socket/authorization verification |
+**INCOMPLETE:** complete consumer/log window and owned integration inventory.
+The new aggregate consumer checker never treats empty logs as proof of absence.
+**BLOCKED:** disabling access/builds or retiring Nitro until consumers and the
+reversible action are approved. See [Nitro plan](NITRO_RETIREMENT_PLAN.md).
 
-Current source embeds `wss://muvlk.onrender.com/v1`; no current official website
-dependency on Nitro was found. Nitro still trusts caller-supplied rendezvous
-identifiers without supported Render admission/grant authority. Its unchanged
-audit remains eight moderate/two low. No new live WebSocket probe or consumer
-interruption was performed; prior 426 upgrade evidence is historical.
+**VERIFIED, source only:** Vercel website configuration builds Next.js; Render
+Blueprint remains signaling-only with `npm ci`, `npm start`, health `/healthz`
+and socket `/v1`. Existing origins/TURN, SDK grants, subscriptions, API-key
+quotas, revocations and V3 behavior are preserved and regression-tested.
+Database URL, storage/session roots and bridge secrets are server-only. Use
+transaction pooler mode and a reviewed per-instance pool cap, normally one.
+Keep operator migration/backup credentials off the website. Preserve the actual
+existing roots, production origins and authenticated TURN policy at cutover.
 
-**INCOMPLETE:** aggregate logs over the supported client-retention window,
-owned integration inventory and unknown external/cached consumers. **BLOCKED:**
-retirement or isolation until consumers are resolved and the concrete action is
-approved. Isolate both deployment triggers and public access when approved;
-disabling builds alone leaves a deployment reachable. Preserve source/history,
-configuration and rollback IDs. Follow [Nitro plan](NITRO_RETIREMENT_PLAN.md).
-
-Previously user-verified dashboard settings are retained, not newly certified:
-
-| Service | Recorded configuration |
-| --- | --- |
-| Vercel website `muvlk` | This repository, main, root `./`, Next.js defaults, Node 24, `muvlk.vercel.app` |
-| Render `muvlk` | This repository, main, root `services/signaling-server`, Virginia, build `npm install`, health `/healthz`, socket `/v1` |
-| Vercel `vercel-signaling` | This repository, main, root `services/vercel-signaling`, Nitro, Node 24 |
-
-Source `render.yaml` recommends `npm ci` and signaling-only `npm start`; no live
-build command was changed. Optional paid bot Blueprints are review artifacts.
-Both Vercel projects and Render may react to a main push; effective auto-deploy,
-ignore-build and promotion rules require a release-time check. Test workflows
-use pull requests/manual dispatch, not an assumed integration-push execution.
-Actual CI results on the selected release candidate must be reviewed.
-
-Dashboard verification could not be completed: browser access host was absent,
-then native Chrome inspection stopped because the URL safety check could not
-verify the current URL. No further UI action was attempted. The installed Vercel
-CLI launcher references a missing module. No provider login, credential entry,
-CLI installation or permission change was attempted. Read-only project evidence
-is still needed; do not ask for credential values in chat.
+**INCOMPLETE, provider settings:** previously recorded projects track main:
+Vercel website root `./`, Render root `services/signaling-server`, legacy
+Vercel root `services/vercel-signaling`. Effective production branch, build
+overrides, auto-deploy/preview/promotion rules, env scopes, deployment/rollback
+IDs and release CI require current authenticated evidence. This session's
+computer-use inventory returned no browser access host, so no dashboard setting
+was newly verified. Public health cannot establish those provider settings.
 
 ## 8. Controlled final main push and deployment
 
@@ -263,7 +217,7 @@ The following is a prepared procedure, **not executed or authorized now**:
 1. Close the production target/availability/backup/key/RPO/RTO gates, reconcile
    authoritative history and complete the approved empty-target recovery drill.
    Record backup IDs, source digests, cutoff and role/TLS/capacity evidence.
-2. Resolve the bot's actual source, count/ACL issues and recovery/sole-instance
+2. Authenticate the bot's authoritative source and resolve missing-inbox history, durable recovery and sole-instance
    evidence; resolve Nitro consumers and approve its deployment/access disposition.
 3. Record successful website, Render and Nitro deployment IDs with source commits
    and configuration. Select and rehearse a schema-v1-compatible database-backed
@@ -332,19 +286,23 @@ Investigate uncertain commits before retrying. Restore bot state independently;
 hold uncertain sends and prove the prior lease holder stopped. Use the prior
 approved Render deployment for signaling; never route users to Nitro as fallback.
 
-## 10. Only remaining approvals and resources
+## 10. Only remaining external resources and approvals
 
-- **BLOCKED:** approved production availability/capacity/retention policy,
-  off-machine backup and independent key recovery resources, numeric RPO/RTO and
-  measured restoration evidence on the approved target.
-- **BLOCKED:** provenance and reconciliation of authoritative historical website
-  and bot records, followed by explicit approval of any real migration.
-- **BLOCKED:** bot recovery/count/ACL resolution, protected durable destination,
-  sole active instance evidence and approval before reconnecting or sending.
-- **BLOCKED:** Nitro consumer/log evidence and approved isolation/retirement or
-  supported consumer migration; no unknown-client disconnection.
-- **BLOCKED:** actual deployment/rollback IDs, current provider trigger/env
-  evidence, release-candidate CI review and explicit controlled release approval.
+- **BLOCKED:** approved production availability/capacity/retention/RPO/RTO,
+  off-machine storage and independent key recovery; actual grants/TLS, installed
+  schedule, delivered alerts and measured empty-target recovery.
+- **BLOCKED:** authoritative historical website/bot source and missing-store
+  decisions, including the absent inbox; approval to authenticate/reconcile an
+  offline copy and then migrate the exact reviewed source digest.
+- **BLOCKED:** durable protected bot destination, independent recovery and proof
+  of one writer; separate approval before any reconnect, pairing or real send.
+- **BLOCKED:** Nitro consumer/alias/log evidence and approved reversible
+  retirement/isolation or separately scoped supported-consumer migration. Its
+  remaining low advisory and unsupported admission model are explicit risks.
+- **BLOCKED:** current hosting/env/trigger evidence, actual compatible deployment
+  and rollback IDs, final-commit CI review, and explicit approval of the exact
+  main push, migration/writer freeze and production rollout.
 
-No new staging credentials, schema initialization, clock repair or repetition of
-the completed hosted workflow is required to satisfy these remaining gates.
+The source work is checkpointed for that controlled release. No repetition of
+staging initialization, the completed hosted workflow, clock repair or Phase 1-5
+development is required to close these external gates.

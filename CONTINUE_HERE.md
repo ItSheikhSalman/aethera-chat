@@ -1,5 +1,42 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: production blocker engineering resolved
+
+Read `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md` first. Engineering RC is
+`0cd28fec2513052cec44a17a98203c31b5df571a` on integration. The follow-up
+publication changes only this note and the handoff; resolve its exact hash with
+`git log -1 --format=%H -- docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md` and compare
+the integration remote. Only integration publication is authorized, never main.
+
+Bounded bot recovery (explicit 16,384 entries, per-file/total/time/path/ACL checks)
+passes 14 synthetic recovery tests including 12,302 encrypted records. Missing
+inbox now fails closed. Real metadata fits (12,301 files, 1,920,709 bytes), but
+its default inbox is absent and auth ACLs remain broad. No real auth was read,
+decrypted, copied, paired or reconnected. Real authority/recovery still needs approval.
+
+New encrypted backup/read-back/retention/monitor tooling and uninstalled systemd
+templates pass six tests. Historical inventory finds the same three encrypted
+local stores and six missing stores, with authority unestablished; no decryption.
+SDK root-build bug fixed and tested both ways. Nitro glob/minimatch updates pass
+node/Vercel builds and local WebSocket lifecycle; audit is now three low entries
+from one deepmerge build advisory, zero moderate/high/critical. Other four audits
+are clean. No consumers disconnected and no hosting setting changed.
+
+Fresh V3 315, PostgreSQL 24 plus seven history checks, config 10, transfer 22,
+SDK 24, storage 18, docs 173, transport/core, billing/OTP, developer browser and
+standard encrypted chat/file/call/screen regressions pass. A 700-file staged scan
+found no recognized secrets (35 reviewed literals, 28 ignore probes). Evidence:
+`artifacts/blocker-resolution-resumed-20261102`. Initial interrupted timeouts,
+SDK build failure and network failures are retained alongside passing retries.
+
+Remaining gates: actual production availability/off-machine recovery/keys and
+RPO/RTO; authoritative history and absent bot inbox; durable single-writer bot;
+Nitro consumer/disposition; provider/rollback IDs, final RC CI and explicit release.
+Browser access host unavailable; current website health route remains 404 until
+the candidate is deployed. Do not rerun staging/workflows or modify real records.
+Preserve main ccd0cb7, Phase 5 3be0e42, original bot 1fd75c8 and unrelated
+`.max/project-context.json` / `hpke-reference.tmp.md` with recorded hashes.
+
 ## Latest checkpoint: final production handoff
 
 Read `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md` first. On 2026-11-02 the prior
