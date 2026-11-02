@@ -1,5 +1,38 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: final production handoff
+
+Read `docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md` first. On 2026-11-02 the prior
+ten-document checkpoint `3e04807f01490bf6796b3136ac1021be18004c64` was verified
+on GitHub. There were no pending intended changes; only the two documented
+unrelated files were dirty. Application/dependency source remains `69f08d3`.
+Resolve this handoff publication with
+`git log -1 --format=%H -- docs/MUVLK_FINAL_PRODUCTION_HANDOFF.md`, then verify
+the integration remote. Only integration publishing is authorized, never main.
+
+Fresh build, V3 (315), bot recovery mocks (35), startup (3), docs (173), config
+(10), offline migration (22), scanner controls and billing compatibility pass.
+The billing test's sandbox ownership failure is retained; owner retry passes.
+Primary lockfile audits remain clean; Nitro remains 8 moderate/2 low.
+Protected staging backup/journal hashes and saved 34-step/47-update evidence
+were rechecked without loading staging keys or connecting to its database.
+Do not rerun initialization, clock repair or the completed hosted workflow.
+
+New concrete findings: local encrypted billing/API-key/room files exist but
+their production authority is unknown. Local bot auth has 12,301 encrypted
+files, exceeding the 10,000-entry restore guard; its inherited ACLs are broader
+than owner/SYSTEM. No state was pruned, decrypted, paired, sent or migrated.
+Production recovery, authoritative history, bot restoration/sole instance,
+Nitro aggregate consumer evidence and actual rollback deployment IDs remain
+gates. Public website/Render/Nitro health checks are recorded; website
+`/api/healthz` returns 404 before release. Browser dashboard access was stopped
+by URL verification; Vercel CLI is a broken launcher. Do not treat prior
+dashboard configuration as newly verified settings or request credentials in chat.
+
+Evidence/source archive: `artifacts/final-production-handoff-20261102`.
+Preserve main `ccd0cb7`, Phase 5 `3be0e42`, original bot `1fd75c8`, all private
+state/backups, `.max/project-context.json` and `hpke-reference.tmp.md`.
+
 ## Latest checkpoint: final staging documentation publication
 
 Read `docs/MUVLK_GITHUB_CHECKPOINT.md` and `docs/MUVLK_HOSTED_WORKFLOW_RESULT.md`.

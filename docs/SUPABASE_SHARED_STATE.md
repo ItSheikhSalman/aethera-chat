@@ -11,6 +11,12 @@ encrypted application/control documents remain under `muvlk_state`, schema
 version **1**. Standard chat history remains session-based and database-free;
 optional SDK ciphertext history and Baileys pairing storage are separate.
 
+Current evidence (2026-11-02): staging initialization, verified TLS/roles and all
+34 approved hosted synthetic workflow steps are complete. Read
+`MUVLK_HOSTED_WORKFLOW_RESULT.md` and `MUVLK_FINAL_PRODUCTION_HANDOFF.md`.
+Do not repeat initialization or the one-attempt workflow. Production
+availability, historical migration and independent recovery remain separate gates.
+
 ## Connection selection
 
 | Purpose | Connection | Reason |
@@ -25,9 +31,9 @@ hostname or replace it with an IP. A shared-pooler username is
 the bare role name. Database is `postgres`. Percent-encode special password
 characters. Keep the URL free of query parameters and fragments: even
 `sslmode=require` is rejected, because URL SSL settings can override `pg`'s
-explicit verification policy. Saved staging psql checks now verify both role
-logins, TLS and effective privileges. Node provider/workflow validation remains
-separate; see `MUVLK_SUPABASE_FINAL_RELEASE_REPORT.md` for current evidence.
+explicit verification policy. Saved staging checks verify both role logins,
+TLS and effective privileges. Node provider and bounded workflow validation
+also passed; see `MUVLK_HOSTED_WORKFLOW_RESULT.md` for the result and its limits.
 
 Source compatibility: each mutation checks out one client, sends sequential
 `BEGIN`, transaction-local timeouts, sorted row locks, revision-conditional
@@ -37,7 +43,8 @@ or session-persistent settings are used by the runtime. `pg` parameterized
 queries are unnamed; do not copy Postgres.js-only `prepare: false` into `pg`.
 Supavisor assigns a backend for a transaction, not one for the lifetime of a
 client connection. `FOR UPDATE`/`FOR SHARE` are transaction-scoped, compatible in
-design; real provider row-lock/concurrency validation is still a release gate.
+design and verified by the bounded staging concurrency rehearsal. Production
+capacity, availability and recovery require their own evidence.
 
 `transaction` mode omits startup `statement_timeout`. Runtime operations set
 `SET LOCAL statement_timeout='15s'`, `lock_timeout='5s'` and

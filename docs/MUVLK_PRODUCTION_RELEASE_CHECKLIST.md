@@ -4,6 +4,11 @@ Classification: source candidate IMPLEMENTED / locally TESTED; production releas
 BLOCKED BY EXTERNAL DEPENDENCY. Do not push main until all operational gates pass
 and the user explicitly approves the exact deployment impact.
 
+Current release evidence and unresolved gates are in
+`MUVLK_FINAL_PRODUCTION_HANDOFF.md` (2026-11-02). The integration documentation
+checkpoint `3e04807f01490bf6796b3136ac1021be18004c64` is already published;
+the final handoff publication is resolved and verified as described there.
+
 ## Source checkpoint
 
 - [ ] Record the final integration commit from the publishing response and verify
@@ -41,8 +46,11 @@ approval, so neither database cutover nor automatic site migration is authorized
 Account-specific pricing, DB limits and uptime/backups must be verified before
 resource approval; no fixed costs or 24/7 availability are claimed.
 
-- [ ] Authorize a disposable Supabase test connection and run hosted workflow,
-  concurrency, outage and restoration validation; local PostgreSQL is not Supavisor.
+- [x] Disposable Supabase initialization, verified TLS/roles, read/reconnect checks
+  and the 34-step hosted workflow/concurrency rehearsal passed. Original envelopes
+  were restored with four guarded updates. Do not rerun the one-attempt workflow.
+- [ ] Complete the separately scoped production recovery rehearsal into an
+  approved empty target, with measured RPO/RTO and provider outage/restart evidence.
 - [ ] Approve production database capacity, pausing/availability policy and
   off-site backup/restore coverage. Supabase Free alone is not evidence of these.
 - [ ] Verify certificate AND hostname, connection/network restrictions, separate
@@ -64,6 +72,9 @@ resource approval; no fixed costs or 24/7 availability are claimed.
 - [ ] Approve protected non-ephemeral bot storage and verify encrypted pairing,
   inbox and delivery-ledger restoration with a sole lease owner. No combined bot
   on Render Free. The five-minute internal monitor cannot wake a sleeping service.
+- [ ] Reconcile the inspected local bot candidate before any migration: 12,301
+  encrypted auth files exceed the 10,000-entry restore guard, and the directory
+  inherits broader access than owner/SYSTEM. Do not prune state or bypass the guard.
 - [ ] Reconcile uncertain notifications before enabling sends. No test sends or
   fabricated payments. Website PostgreSQL does not replace Baileys auth storage.
 - [ ] Inventory Nitro consumers from aggregate logs; approve retirement/isolation
