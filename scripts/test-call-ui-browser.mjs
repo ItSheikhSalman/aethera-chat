@@ -126,6 +126,11 @@ try {
     await expect(page.getByRole('complementary', { name: 'Call participants' })).toBeVisible();
     await page.screenshot({ path: `${out}/participants-mobile.png` });
     await page.keyboard.press('Escape'); await expect(page.getByRole('button', { name: 'Participants (2)' })).toBeFocused();
+    await configure({ notice: { message: 'Could not access your camera. Check browser permissions.', type: 'error' } });
+    await expect(page.getByText('Could not access your camera. Check browser permissions.', { exact: true })).toBeVisible();
+    await layoutCheck('Permission notice keeps call controls clear', false);
+    await page.screenshot({ path: `${out}/camera-permission-notice.png` });
+    await configure({ notice: undefined });
     for (const state of ['joining','connecting','disconnected','failed','connected']) {
       await configure({ state });
       await expect(page.getByRole('dialog')).toHaveAttribute('data-connection', state === 'disconnected' ? 'reconnecting' : state);

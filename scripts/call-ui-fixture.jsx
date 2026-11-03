@@ -44,7 +44,7 @@ function Fixture() {
   const connections = new Map(peers.map(peer => [peer.peerId, { peerConnection: { connectionState: config.state } }]));
   if (config.ended) return <p role="status">Call ended</p>;
   return <MeetingPanel roomId="MUV234" username={names[0]} callType={audio ? 'audio' : 'video'} localStream={config.state === 'joining' ? null : audio ? streams[0].audio : streams[0].video}
-    screenStream={streams[0].video} remoteStreams={peers} peerMediaStates={states} mediaConnections={connections} isMuted={config.muted} isCameraOff={audio || config.cameraOff} isScreenSharing={false} duration={754}
+    screenStream={streams[0].video} remoteStreams={peers} peerMediaStates={states} mediaConnections={connections} notice={config.notice} isMuted={config.muted} isCameraOff={audio || config.cameraOff} isScreenSharing={false} duration={754}
     onMute={() => { streams[0].audio.getAudioTracks().forEach(t => { t.enabled = config.muted; }); setConfig(previous => ({ ...previous, muted: !previous.muted })); }}
     onCamera={() => setConfig(previous => ({ ...previous, mode: 'video', cameraOff: !previous.cameraOff && previous.mode !== 'audio' }))}
     onShare={() => setConfig(previous => ({ ...previous, share: !previous.share }))}

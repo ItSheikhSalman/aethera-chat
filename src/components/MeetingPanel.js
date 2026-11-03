@@ -92,7 +92,7 @@ function Participant({ tile, audioOnly, speaking, pinned, onPin, preview, onMove
 
 const statusLabels = { joining: 'Joining call', waiting: 'Waiting for participants', connecting: 'Connecting', connected: 'Connected', reconnecting: 'Reconnecting', failed: 'Connection failed' };
 
-export default function MeetingPanel({ roomId, username, callType = 'video', localStream, screenStream, remoteStreams, peerMediaStates, mediaConnections, isMuted, isCameraOff, isScreenSharing, duration, onMute, onCamera, onShare, onLeave, onInvite }) {
+export default function MeetingPanel({ roomId, username, callType = 'video', localStream, screenStream, remoteStreams, peerMediaStates, mediaConnections, notice, isMuted, isCameraOff, isScreenSharing, duration, onMute, onCamera, onShare, onLeave, onInvite }) {
   const [view, setView] = useState('speaker');
   const [pinned, setPinned] = useState(null);
   const [showPeople, setShowPeople] = useState(false);
@@ -175,9 +175,9 @@ export default function MeetingPanel({ roomId, username, callType = 'video', loc
         <button className={styles.invite} onClick={onInvite}><CopyIcon size={16} /><span>Invite</span></button>
       </div>
     </header>
-    <div className={styles.statusLine}>
+    <div className={styles.statusLine} data-has-notice={Boolean(notice)}>
       <span className={styles.security}><LockIcon size={13} /> Encrypted connection</span>
-      <span role="status" className={styles.announcement}>{announcement || (connection === 'reconnecting' ? 'Trying to restore your connection...' : connection === 'failed' ? 'Connection lost. Leave and rejoin the call.' : presenter ? `${tiles.find(t => t.peerId === presenter)?.username} is presenting` : audioOnly ? 'A little closer, wherever you are.' : 'Together, wherever you are.')}</span>
+      <span role="status" className={`${styles.announcement} ${notice ? styles.notice : ''}`} data-notice-type={notice?.type}>{notice?.message || announcement || (connection === 'reconnecting' ? 'Trying to restore your connection...' : connection === 'failed' ? 'Connection lost. Leave and rejoin the call.' : presenter ? `${tiles.find(t => t.peerId === presenter)?.username} is presenting` : audioOnly ? 'A little closer, wherever you are.' : 'Together, wherever you are.')}</span>
     </div>
     <div className={styles.workspace}>
       <div ref={stage} className={styles.stage} inert={showPeople ? '' : undefined} data-call-grid data-portrait-focus={portrait} data-layout={audioOnly ? 'audio' : spotlight ? 'spotlight' : 'gallery'} data-count={tiles.length}>

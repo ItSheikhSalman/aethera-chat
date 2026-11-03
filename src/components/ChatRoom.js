@@ -2887,7 +2887,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
       {/* Video Call Overlay — Dual-Mode (1-on-1 preserved, Multi-User Zoom-style for 3+ users) */}
       {callState && <MeetingPanel
-        callType={callState} mediaConnections={peerRef.current?.mediaConnections}
+        callType={callState} mediaConnections={peerRef.current?.mediaConnections} notice={toasts[toasts.length - 1]}
         roomId={roomId} username={currentDisplayName} localStream={localStream}
         screenStream={peerRef.current?.screenStream} remoteStreams={remoteStreams}
         peerMediaStates={peerMediaStates} isMuted={isMuted} isCameraOff={isCameraOff}
@@ -3481,7 +3481,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
       {/* Toasts */}
       <div className="toast-container">
-        {toasts.map((toast) => (
+        {!callState && toasts.map((toast) => (
           <div key={toast.id} className={`toast ${toast.type}`}>{toast.message}</div>
         ))}
       </div>
