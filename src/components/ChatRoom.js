@@ -80,6 +80,7 @@ import QRCodeModal from './QRCodeModal';
 import QuantumProofModal from './QuantumProofModal';
 import ThemeToggle from '@/components/ThemeToggle';
 import MeetingPanel from './MeetingPanel';
+import callStyles from './MeetingPanel.module.css';
 
 
 // Voice Message Player with Interactive Audio Waveform
@@ -1661,7 +1662,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     } catch (err) {
       privacyLog.error('Call failed:', err);
       handleCallEnd();
-      addToast('Failed to start call. Check permissions.', 'error');
+      addToast(err?.name === 'NotAllowedError' ? 'Microphone permission denied. Allow access in your browser to join the call.' : 'Failed to start call. Check your microphone and camera permissions.', 'error');
       setCallState(null);
     }
   };
@@ -1750,7 +1751,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     } catch (err) {
       privacyLog.error('Answer failed:', err);
       handleCallEnd();
-      addToast('Failed to answer call', 'error');
+      addToast(err?.name === 'NotAllowedError' ? 'Microphone permission denied. Allow access in your browser to answer.' : 'Failed to answer call. Check your microphone and camera permissions.', 'error');
       setCallState(null);
       setIncomingCall(null);
     }
@@ -2886,6 +2887,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
       {/* Video Call Overlay — Dual-Mode (1-on-1 preserved, Multi-User Zoom-style for 3+ users) */}
       {callState && <MeetingPanel
+        callType={callState} mediaConnections={peerRef.current?.mediaConnections}
         roomId={roomId} username={currentDisplayName} localStream={localStream}
         screenStream={peerRef.current?.screenStream} remoteStreams={remoteStreams}
         peerMediaStates={peerMediaStates} isMuted={isMuted} isCameraOff={isCameraOff}
@@ -2898,16 +2900,16 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       />}
 
       {/* Incoming Call */}
-      {incomingCall && (
-        <div className="incoming-call">
-          <h4>Incoming {incomingCall.type === 'video' ? 'Video' : 'Audio'} Call</h4>
-          <p>{incomingCall.from} is calling you...</p>
-          <div className="call-actions">
-            <button className="btn btn-accent btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={answerCall}>
-              <PhoneIcon size={14} /> Accept
+      {incomingCall && !callState && (
+        <div className={callStyles.incoming} role="region" aria-label="Incoming call" aria-live="polite">
+          <div className={callStyles.incomingAvatar}>{getInitials(incomingCall.from)}</div>
+          <div className={callStyles.incomingIdentity}><span>Incoming {incomingCall.type === 'video' ? 'video' : 'audio'} call</span><h4>{incomingCall.from}</h4><p><LockIcon size={12} /> Encrypted connection</p></div>
+          <div className={callStyles.incomingActions}>
+            <button className={callStyles.acceptCall} onClick={answerCall}>
+              <PhoneIcon size={18} /> Accept
             </button>
-            <button className="btn btn-danger btn-sm" style={{ display: 'flex', alignItems: 'center', gap: '6px' }} onClick={rejectCall}>
-              <PhoneOffIcon size={14} /> Decline
+            <button className={callStyles.declineCall} onClick={rejectCall}>
+              <PhoneOffIcon size={18} /> Decline
             </button>
           </div>
         </div>

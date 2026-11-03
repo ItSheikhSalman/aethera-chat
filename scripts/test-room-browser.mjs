@@ -125,15 +125,29 @@ try {
   }
   console.log('PASS: two-way video decodes in both isolated browser contexts.');
   await host.screenshot({ path: `${out}/video.png` });
+  for (const theme of ['light', 'dark']) {
+    await guest.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+    for (const [width, height] of [[360,800],[390,844],[768,1024],[1024,768],[1440,960],[2560,1440],[844,390]]) {
+      await guest.setViewportSize({ width, height });
+      await expect.poll(() => guest.locator('[aria-label="Call controls"] button').evaluateAll(buttons => buttons.every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight && button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      }))).toBe(true);
+      expect(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight)).toBe(true);
+      await guest.screenshot({ path: `${out}/video-${theme}-${width}.png` });
+    }
+  }
+  await guest.setViewportSize({ width: 1440, height: 960 });
+  console.log('PASS: live encrypted video in light/dark at 360, 390, 768, 1024, 1440, 2560 and landscape; controls visible and clickable.');
   await host.getByTitle('Share Screen', { exact: true }).click();
   await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).toBe(960);
   await guest.screenshot({ path: `${out}/screen.png` });
   await guest.getByTitle('Gallery view').click();
-  await expect(guest.locator('.meeting-grid')).not.toHaveClass(/has-spotlight/);
+  await expect(guest.locator('[data-call-grid]')).toHaveAttribute('data-layout', 'gallery');
   await host.getByTitle('Share Screen', { exact: true }).click();
   await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).not.toBe(960);
   await host.getByTitle('Turn Camera Off', { exact: true }).click();
-  await expect(guest.locator('[data-participant="remote"] .meeting-avatar')).toContainText('Camera off');
+  await expect(guest.locator('[data-participant="remote"] [data-call-avatar]')).toContainText('Camera off');
   await host.getByTitle('Turn Camera On', { exact: true }).click();
   await Promise.all([remoteVideo(host, 1), remoteVideo(guest, 1)]);
   await guest.setViewportSize({ width: 390, height: 844 });
@@ -152,7 +166,11 @@ try {
   console.log('PASS: screen replacement, camera restoration, gallery, mobile layout and media cleanup.');
   await host.getByTitle('Audio Call', { exact: true }).click();
   await guest.getByRole('button', { name: /Accept|Answer/ }).click({ timeout: 20000 });
-  await expect(guest.locator('[data-participant="local"] .meeting-avatar')).toContainText('Camera off');
+  await expect(guest.locator('[data-call-mode="audio"]')).toBeVisible();
+  await expect(guest.locator('[data-participant="local"] [data-call-avatar]')).toContainText('Test Guest');
+  await expect(guest.locator('[data-call-mode="audio"] video')).toHaveCount(0);
+  await expect.poll(() => guest.locator('[data-participant="remote"] audio').evaluate(audio => !audio.paused && audio.readyState >= 2)).toBe(true);
+  await guest.screenshot({ path: `${out}/audio.png` });
   await host.getByTitle('Share Screen', { exact: true }).click();
   await remoteVideo(guest, 1);
   await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).toBe(960);
@@ -181,6 +199,10 @@ try {
   await guest.getByRole('button', { name: /Accept|Answer/ }).click({ timeout: 20000 });
   await expect(guest.getByRole('dialog', { name: 'Meeting', exact: true })).toHaveCount(0);
   await expect(host.getByRole('dialog', { name: 'Meeting', exact: true })).toHaveCount(0);
+  await expect(guest.getByText('Microphone permission denied. Allow access in your browser to answer.', { exact: true })).toBeVisible();
+  await guest.screenshot({ path: `${out}/permission-denied.png` });
+  await expect(host.getByText('Call ended', { exact: true }).last()).toBeVisible();
+  await host.screenshot({ path: `${out}/call-ended.png` });
   await guest.evaluate(() => { window.__denyCapture = false; });
   await input(guest).fill('Chat still works after calls');
   await guest.locator('.floating-send-btn').click();
