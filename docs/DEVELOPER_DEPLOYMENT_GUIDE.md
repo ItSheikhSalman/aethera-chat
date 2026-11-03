@@ -4,6 +4,8 @@ This is preparation guidance. The Phase 5 task does not deploy, publish packages
 
 ## Components and ownership
 
+Canonical website: https://muvlk.vercel.app. Developer Portal: https://muvlk.vercel.app/developers. Documentation: https://muvlk.vercel.app/docs. Signaling HTTP: https://muvlk.onrender.com; WebSocket: wss://muvlk.onrender.com/v1. Use relative paths for same-origin browser API requests. External backends configure MUVLK_API_ORIGIN (room API) or MUVLK_CONTROL_ORIGIN (registered integration authority). These are application configuration names; the website forwarder uses server-only MUVLK_INTEGRATION_CONTROL_ORIGIN. Never place application secrets in public configuration.
+
 Run Next.js for the website and HTTP forwarder, plus the existing long-running Node signaling service for `/v1` WebSockets and optional integration authority. Standard rooms do not need a message database. Hosted room/account/billing metadata uses encrypted PostgreSQL shared state; local single-process development retains a file backend. Serverless ephemeral filesystems do not provide durable shared account storage.
 
 ## Website shared state

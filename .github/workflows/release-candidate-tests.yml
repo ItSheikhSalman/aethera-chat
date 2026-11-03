@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - integration/signaling-bot-monorepo
+      - release/production-urls-call-ui
   workflow_dispatch:
   pull_request:
 permissions:
@@ -28,6 +29,7 @@ jobs:
       - run: npm run test:sdk
       - run: npm run test:storage-server
       - run: npm run test:docs
+      - run: node scripts/test-production-urls.mjs
       - run: npm run test:security
       - run: npm run test:admission
       - run: node test_peer_ratchet_flows.mjs

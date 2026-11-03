@@ -17,6 +17,8 @@ export const phoneNumber = value => {
 export function loadSettings() {
   fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
   if (!fs.existsSync(settingsFile)) {
+    // Local Development bootstrap only; production requires explicit API configuration
+    // and stateGuard validation. Existing operator settings are never overwritten.
     fs.writeFileSync(settingsFile, JSON.stringify({ botNumber: '', adminNumbers: '', publicUrl: 'http://localhost:3000', apiUrl: 'http://localhost:3000', bridgeUrl: 'http://127.0.0.1:3001/api/send', bridgeSecret: crypto.randomBytes(32).toString('hex'), sessionSecret: crypto.randomBytes(32).toString('hex'), paymentMethods: [], autoConnect: false }, null, 2), { mode: 0o600 });
   }
   return JSON.parse(fs.readFileSync(settingsFile, 'utf8'));

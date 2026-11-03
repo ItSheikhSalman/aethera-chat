@@ -1,4 +1,5 @@
 import { privacyLog } from './privacyLog.js';
+import { resolveSignalingUrl } from './publicOrigins.js';
 // ============================================================
 // SecureVault Chat — PeerJS Connection Manager
 // Handles P2P connections, data channels, and media streams
@@ -371,19 +372,8 @@ export class PeerManager {
     this.roomAuthSecretHex = this._resolveRoomAuthSecretHex();
     const signalingMaterial = await this._deriveSignalingMaterial(this.roomAuthSecretHex);
 
-    let signalingUrl = process.env.NEXT_PUBLIC_SIGNALING_URL;
-    if (!signalingUrl) {
-      if (typeof window !== 'undefined') {
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-          signalingUrl = `${proto}//${window.location.hostname}:8080/v1`;
-        } else {
-          signalingUrl = `${proto}//${window.location.hostname}/v1`;
-        }
-      } else {
-        signalingUrl = 'ws://localhost:8080/v1';
-      }
-    }
+    let signalingUrl = resolveSignalingUrl(process.env.NEXT_PUBLIC_SIGNALING_URL,
+      typeof window !== 'undefined' ? window.location : null, process.env.NODE_ENV);
 
     // Room signaling is public infrastructure; never place a developer key in a URL.
     const urlObj = new URL(signalingUrl);

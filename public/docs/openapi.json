@@ -7,8 +7,12 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:3000",
-      "description": "Illustrative local Next forwarder; configure your own test environment"
+      "url": "https://muvlk.vercel.app",
+      "description": "Canonical website forwarder; requires separately enabled integration and registered application credentials"
+    },
+    {
+      "url": "https://muvlk.onrender.com",
+      "description": "Existing signaling HTTP authority; use the same configured authority as WebSockets"
     }
   ],
   "paths": {

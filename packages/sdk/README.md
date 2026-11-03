@@ -7,7 +7,7 @@ history authorization. See [storage configuration](docs/PHASE3_STORAGE.md).
 Private local package, version 0.2.0. Nothing has been published or deployed.
 The SDK renders no Muvlk UI and requires no message database.
 
-The website portal is at `/docs`. The source-checkout walkthrough is
+The Developer Portal is https://muvlk.vercel.app/developers; documentation is https://muvlk.vercel.app/docs. The source-checkout walkthrough is
 [DEVELOPER_QUICKSTART.md](../../docs/DEVELOPER_QUICKSTART.md); the generated
 [SDK reference](../../docs/DEVELOPER_SDK_REFERENCE.md) is checked with
 `npm.cmd run test:docs` at the repository root. Console room API credentials
@@ -42,7 +42,9 @@ Declarations are in `dist/types`. Output and test artifacts are ignored by Git.
 Use the generated module through a local package dependency, or serve the
 browser bundle from the integrating application's own origin.
 
-## Minimal browser integration
+## Minimal browser integration (Vite)
+
+Set VITE_MUVLK_APP_ID to your operator-registered app ID and VITE_MUVLK_SIGNALING_URL to wss://muvlk.onrender.com/v1 in your frontend build environment. These two values are public; never prefix the application secret with VITE_ or NEXT_PUBLIC_. Other bundlers should pass the same values through their public configuration mechanism. The booking callback routes below are implemented by your backend and require authenticated membership.
 
 ```ts
 import { MuvlkClient, DeviceIdentity } from '@muvlk/sdk';
@@ -51,8 +53,8 @@ import type { Authorization, SessionSnapshot } from '@muvlk/sdk';
 const identity = await DeviceIdentity.generate('authenticated-user', 'this-device', location.origin);
 const client = new MuvlkClient({
   enabled: true,
-  appId: 'registered-application',
-  signalingUrl: 'wss://your-existing-signaling.example/v1',
+  appId: import.meta.env.VITE_MUVLK_APP_ID,
+  signalingUrl: import.meta.env.VITE_MUVLK_SIGNALING_URL,
   identity,
   authorize: async (enrollment, signal): Promise<Authorization> => {
     const response = await fetch('/booking/chat/authorize', {

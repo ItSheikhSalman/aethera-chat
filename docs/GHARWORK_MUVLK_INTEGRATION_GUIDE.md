@@ -15,7 +15,7 @@ Pin the reviewed integration commit and record it alongside the package version;
 version 0.2.0 alone does not identify the source revision.
 
 ```powershell
-git clone --branch integration/signaling-bot-monorepo https://github.com/ItSheikhSalman/aethera-chat.git
+git clone --branch main https://github.com/ItSheikhSalman/aethera-chat.git
 Set-Location aethera-chat
 git rev-parse HEAD
 npm.cmd ci
@@ -25,6 +25,8 @@ npm.cmd run sdk:build
 npm.cmd run test:sdk
 npm.cmd run sdk:example
 ```
+
+### Local Development
 
 Open `http://127.0.0.1:3042` in two browser profiles. Choose customer/provider,
 have the provider accept the booking, then connect both clients and send text.
@@ -89,9 +91,9 @@ booking-controlled SDK access rather than mixing the two namespaces.
 ## 4. Exact backend API
 
 Base prefix: `/api/v1/integration`, on the configured signaling authority or
-Next.js forwarder. Intended deployment URLs are `https://muvlk.vercel.app` and
+Next.js forwarder. The canonical website origin is `https://muvlk.vercel.app` and
 `wss://muvlk.onrender.com/v1`; advanced API enablement there is **not verified**.
-Control HTTP and WebSockets must use the same authority instance.
+The signaling HTTP origin is `https://muvlk.onrender.com`; configure `MUVLK_CONTROL_ORIGIN` on the GharWork backend and its public SDK signaling URL through the GharWork frontend environment. The Developer Portal is `https://muvlk.vercel.app/developers` and docs are `https://muvlk.vercel.app/docs`. Control HTTP and WebSockets must use the same authority instance.
 
 Every operation needs `Authorization: Bearer APPLICATION_SECRET` and
 `X-Muvlk-Application: APP_ID`. POST needs JSON. Send from the backend with no
@@ -112,7 +114,10 @@ Backend request example (environment names here are GharWork configuration,
 not browser variables or extra variables to add to the Muvlk Vercel import):
 
 ```js
-const response = await fetch(process.env.MUVLK_CONTROL_ORIGIN + '/api/v1/integration/sessions', {
+// Set this flag only for your authorized booking workflow, never a production test.
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Operation not authorized');
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+const response = await fetch(new URL('/api/v1/integration/sessions', origin), {
   method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: {
     Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,

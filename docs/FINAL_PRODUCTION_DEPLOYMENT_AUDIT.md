@@ -1,5 +1,7 @@
 # Final production deployment audit
 
+> Archived provider observations: preview URLs, Nitro endpoints and recorded deployment hashes below are historical evidence, not current production configuration. Use [canonical production origins](PRODUCTION_ORIGINS.md). This record does not authorize enabling Nitro or changing services.
+
 Date: 2026-11-01. **INFERRED release decision: a production main push is not
 currently safe.** Git can fast-forward, and the local application regression
 suites pass, but the deployed billing architecture needs durable shared state

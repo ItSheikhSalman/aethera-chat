@@ -1,5 +1,7 @@
 # Muvlk final production handoff
 
+> Archived provider observations: preview URLs, Nitro endpoints and recorded deployment hashes below are historical evidence, not current production configuration. Use [canonical production origins](PRODUCTION_ORIGINS.md). This record does not authorize enabling Nitro or changing services.
+
 Date: 2026-11-02. **Release status: BLOCKED on external production evidence and approvals.**
 Bounded bot recovery, backup operations, inventory tooling and compatible Nitro
 dependency fixes are implemented and locally tested. Standard Muvlk message

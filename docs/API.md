@@ -27,7 +27,11 @@ Send a JSON object. All fields are optional.
 `maxParticipants` is not enforced by this endpoint. Actual meeting capacity depends on browsers, available bandwidth and the full-mesh peer topology.
 
 ```js
-// Run on your backend; the API key does not belong in frontend bundles.
+// Run on your backend after authorizing a room-creation request.
+// Explicit opt-in prevents this documentation snippet from creating a live room by accident.
+if (process.env.MUVLK_ALLOW_ROOM_CREATION !== '1') throw new Error('Authorize room creation first');
+const serviceOrigin = process.env.MUVLK_API_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_API_KEY) throw new Error('Configure your server-only API key, or use the documented community flow');
 const response = await fetch(serviceOrigin + '/api/v1/rooms', {
   method: 'POST',
   headers: {

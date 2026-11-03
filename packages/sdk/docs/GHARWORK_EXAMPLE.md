@@ -4,7 +4,7 @@
 backend membership/device authorization and two real browser SDK peers.
 No real GharWork repository, account or production configuration is used.
 
-## Run two browsers
+## Local Development: run two browsers
 
 From `D:\Chatting Website`:
 

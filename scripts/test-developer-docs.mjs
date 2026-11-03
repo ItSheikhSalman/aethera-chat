@@ -48,8 +48,8 @@ for (const page of pages) {
   }
 }
 for (const href of Object.values(legacyAnchors)) check(hrefs.has(href.split('#')[0]), 'Preserved legacy anchor ' + href);
-const quickstart = await fs.readFile('docs/DEVELOPER_QUICKSTART.md', 'utf8');
-assert.equal(await fs.readFile('examples/developer-portal/client.ts', 'utf8'), quickstart.match(/```ts\n([\s\S]*?)\n```/)[1] + '\n'); checks++;
+const quickstart = (await fs.readFile('docs/DEVELOPER_QUICKSTART.md', 'utf8')).replace(/\r\n/g, '\n');
+assert.equal((await fs.readFile('examples/developer-portal/client.ts', 'utf8')).replace(/\r\n/g, '\n'), quickstart.match(/```ts\n([\s\S]*?)\n```/)[1] + '\n'); checks++;
 for (const name of ['MuvlkClient', 'DeviceIdentity', 'DeviceVault', 'MediaCalls', 'AttachmentTransfers', 'MessageInteractions']) check(content.sdk.markdown.includes(name), name + ': generated reference');
 check(content.security.markdown.includes('no forward secrecy or post-compromise security'), 'Static SDK security boundary');
 check(content.attachments.markdown.includes('8 MiB') && content.attachments.markdown.includes('resume after'), 'Attachment limits');
@@ -62,7 +62,7 @@ for (const [index, block] of apiExamples.entries()) {
   const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
   let request;
   await new AsyncFunction('process', 'fetch', block.text)({ env: {
-    MUVLK_TEST_ORIGIN: 'http://127.0.0.1:3000', MUVLK_SESSION_ID: 'A'.repeat(43),
+    MUVLK_CONTROL_ORIGIN: 'http://127.0.0.1:3000', MUVLK_ALLOW_CONTROL_MUTATIONS: '1', MUVLK_SESSION_ID: 'A'.repeat(43),
     MUVLK_PARTICIPANT_ID: 'customer', MUVLK_DEVICE_ID: 'browser',
     MUVLK_APPLICATION_SECRET: 'test-fixture', MUVLK_APP_ID: 'docs-test',
   } }, async (url, options) => { request = { url, options }; return { ok: true, json: async () => ({ success: true }) }; });

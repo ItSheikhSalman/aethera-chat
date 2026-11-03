@@ -2,7 +2,15 @@
 
 This walkthrough runs the existing mock customer/provider application locally. It creates random test credentials in its backend, starts an isolated signaling service, and exercises the real SDK. It never calls the live Muvlk site or the real GharWork application. The role chooser is test authentication and must never be deployed.
 
-## Prerequisites
+## Production configuration
+
+The website is https://muvlk.vercel.app, documentation is https://muvlk.vercel.app/docs and the Developer Portal is https://muvlk.vercel.app/developers. Your backend selects MUVLK_CONTROL_ORIGIN (the website forwarder or https://muvlk.onrender.com); browser SDK configuration selects wss://muvlk.onrender.com/v1. Supply these through your application environment/configuration, along with its registered app ID. Application secrets stay server-side. Canonical origins do not imply that advanced integration is enabled or that your application is registered.
+
+For same-origin website APIs, use relative paths such as /api/v1/rooms. The /api/authorize and /api/session callbacks below belong to your application, not to the hosted Muvlk website. Replace mock login with authenticated booking membership before production use.
+
+## Local Development
+
+### Prerequisites
 
 Use this repository checkout, Node.js 24 (the locally tested runtime), npm, and two separate desktop Chrome profiles. The packages are private: `@muvlk/sdk` 0.2.0 and `@muvlk/isolated-interface` 0.1.0 have not been published to npm. Installation from a public package registry is not an available quickstart.
 
@@ -17,7 +25,7 @@ npm.cmd run test:sdk
 npm.cmd run sdk:example
 ```
 
-## Connect two authorized devices
+### Connect two authorized devices
 
 1. Open `http://127.0.0.1:3042` in two separate browser profiles, not two tabs sharing one login cookie.
 2. Sign in as customer in one profile and provider in the other.

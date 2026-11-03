@@ -1,6 +1,9 @@
 // ==============================================================================
 // MUVLK Sovereign Communications — WhatsApp Bot Command
 // Bridges Yuxli/Levix WhatsApp Bot with MUVLK API & Developer Portal.
+// ARCHIVED LOCAL DEVELOPMENT ADAPTER: retained for historical compatibility.
+// This adapter's legacy OTP/billing/key examples are not the production bot.
+// Do not configure it against live accounts; use services/whatsapp-bot instead.
 // ==============================================================================
 
 const MUVLK_HOST = process.env.MUVLK_API_URL || 'http://localhost:3000';

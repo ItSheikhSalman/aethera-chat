@@ -1,5 +1,7 @@
 # Legacy Nitro disposition
 
+> Archived provider observations: preview URLs, Nitro endpoints and recorded deployment hashes below are historical evidence, not current production configuration. Use [canonical production origins](PRODUCTION_ORIGINS.md). This record does not authorize enabling Nitro or changing services.
+
 Date: 2026-11-02. Status: **RESOLVED: compatible dependency remediation;
 INCOMPLETE: external consumer evidence; BLOCKED: operational isolation.**
 No source was deleted and no live setting was changed.

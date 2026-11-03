@@ -50,6 +50,33 @@ try {
       }) });
     }
   }
+  await page.goto(base + '/docs/rooms');
+  const roomBlocks = await page.locator('.docs-article').evaluate(article => {
+    const headings = [];
+    return [...article.querySelectorAll('h2,h3,h4,pre')].map(node => {
+      if (/^H[234]$/.test(node.tagName)) {
+        const level = Number(node.tagName.slice(1));
+        headings.length = level; headings[level - 1] = node.textContent;
+      }
+      return { code: node.tagName === 'PRE' ? node.textContent : '', local: headings.some(text => /local development/i.test(text)) };
+    }).filter(block => block.code);
+  });
+  expect(roomBlocks.filter(block => !block.local).every(block => !/(?:https?|wss?):\/\/(?:localhost|127\.0\.0\.1|\[::1\])/.test(block.code))).toBe(true);
+  expect(roomBlocks[0].code).toContain("process.env.MUVLK_API_ORIGIN || 'https://muvlk.vercel.app'");
+  expect(roomBlocks[0].code).toContain('export async function createRoom');
+  expect(roomBlocks.some(block => block.code.includes("fetch('/api/v1/rooms?roomId='"))).toBe(true);
+  for (const theme of ['light', 'dark']) {
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    if (await page.locator('html').getAttribute('data-theme') !== theme) await page.getByRole('button', { name: `Switch to ${theme} theme` }).click();
+    for (const width of [1440, 390, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+      await page.screenshot({ path: path.join(folder, `rooms-${theme}-${width}.png`) });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  results.interactions.push('rendered production room examples, relative browser API, light/dark and 360/390/1440 widths');
   await page.goto(base + '/docs');
   await expect.poll(async () => { await page.keyboard.press('Control+k'); return page.evaluate(() => document.activeElement?.id); }).toBe('docs-search');
   await page.getByLabel('Search documentation').fill('vault');
@@ -65,7 +92,8 @@ try {
   expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(code);
   results.interactions.push('exact clipboard contents');
   await page.getByRole('link', { name: 'Connect two authorized devices', exact: true }).last().click();
-  await expect(page.locator('.docs-toc a[aria-current=location]')).toContainText('Connect two authorized devices');
+  await expect(page).toHaveURL(base + '/docs/quickstart#connect-two-authorized-devices');
+  await expect(page.locator('.docs-toc a[aria-current=location]')).toContainText('Local Development');
   results.interactions.push('deep links and active heading');
   await page.screenshot({ path: path.join(folder, 'quickstart-desktop.png') });
   await page.getByRole('button', { name: 'Switch to dark theme' }).click();
@@ -121,7 +149,9 @@ try {
   const sitemap = await context.request.get(base + '/sitemap.xml'); expect(sitemap.status()).toBe(200);
   const sitemapText = await sitemap.text(); for (const entry of pages) expect(sitemapText).toContain('https://muvlk.vercel.app' + entry.href);
   const robots = await context.request.get(base + '/robots.txt'); expect(await robots.text()).toContain('Disallow: /console');
-  const openapi = await context.request.get(base + '/docs/openapi.json'); expect((await openapi.json()).openapi).toBe('3.1.0');
+  const openapi = await context.request.get(base + '/docs/openapi.json'); const spec = await openapi.json();
+  expect(spec.openapi).toBe('3.1.0');
+  expect(spec.servers.map(server => server.url)).toEqual(['https://muvlk.vercel.app', 'https://muvlk.onrender.com']);
   results.interactions.push('public sitemap, robots and OpenAPI');
   const status = await (await context.request.get(base + '/api/status')).json();
   expect(status.services.filter(service => service.status === 'operational')).toHaveLength(1);

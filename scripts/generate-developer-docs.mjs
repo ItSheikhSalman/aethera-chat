@@ -5,7 +5,7 @@ import { introductions, guideSources } from '../src/lib/docs/content.mjs';
 import { endpoints, schemas, errors, openApi } from '../src/lib/docs/api-reference.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
-const read = file => fs.readFile(path.join(root, file), 'utf8');
+const read = async file => (await fs.readFile(path.join(root, file), 'utf8')).replace(/\r\n/g, '\n');
 const sourceRoutes = Object.fromEntries(Object.entries(guideSources).flatMap(([slug, files]) => files.map(file => [file, '/docs/' + slug])));
 Object.assign(sourceRoutes, {
   'packages/sdk/README.md': '/docs/quickstart', 'packages/sdk/docs/PHASE4.md': '/docs/messaging',
@@ -28,7 +28,7 @@ All paths below are relative to /api/v1/integration on the configured signaling 
 
 No query parameters are supported. GET/DELETE accept no body. All times are Unix milliseconds. Identifiers use 1-64 letters, digits, underscores or hyphens; session IDs are 43 base64url characters. Unknown fields, noncanonical keys, duplicate sensitive headers and invalid UTF-8 fail closed.
 
-[Download OpenAPI 3.1](/docs/openapi.json). Its localhost server is illustrative; configure your own test instance. Examples below are schema fixtures with placeholder identity/key values, not live credentials or captured production responses. Automated contract checks exercise the actual authority with generated test keys.
+[Download OpenAPI 3.1](/docs/openapi.json). Its default server is https://muvlk.vercel.app; the existing signaling HTTP authority is https://muvlk.onrender.com. Configure MUVLK_CONTROL_ORIGIN on your backend to select the enabled authority paired with wss://muvlk.onrender.com/v1. A canonical URL does not enable integration or register an application. Examples below use synthetic schema values, not live credentials. Mutations require an explicit opt-in and an authorized application workflow; never run revocation examples against customer sessions as a test.
 
 ## Limits, expiry and errors
 
@@ -55,7 +55,8 @@ for (const e of endpoints) {
   const response = e.response === 'Session' ? sessionExample : e.response === 'Grant' ? grantExample : e.response === 'Ended' ? { sessionId: sessionExample.sessionId, state: 'ended' } : { revoked: true };
   api += `\n## ${e.title}\n\n${e.method} /api/v1/integration${e.path}\n\nPermission: ${e.permission}. ${e.note}\n\nPath parameters: ${[...e.path.matchAll(/\{(\w+)\}/g)].map(x => x[1]).join(', ') || 'none'}. Query parameters: none.\n\n`;
   if (e.body) api += `Request schema (${e.body}):\n\n${jsonCode(schemas[e.body])}\n\nExample request body:\n\n${jsonCode(e.example)}\n\n`;
-  api += '```javascript\n' + `// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.\n${pathSetup}const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration${requestPath}', {\n  method: '${e.method}', redirect: 'error', signal: AbortSignal.timeout(10000),\n  headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,\n    'X-Muvlk-Application': process.env.MUVLK_APP_ID${e.body ? ", 'Content-Type': 'application/json'" : ''} },${e.body ? '\n  body: JSON.stringify(' + JSON.stringify(e.example) + '),' : ''}\n});\nconst result = await response.json();\nif (!response.ok || !result.success) throw new Error('Control request rejected');\n// Use result.data only inside your authorized backend response path.\n` + '```\n\n';
+  const mutationGuard = e.method === 'GET' ? '' : "if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');\n";
+  api += '```javascript\n' + `// Node.js backend only; credentials come from server-side configuration.\nconst origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';\nif (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');\n${mutationGuard}${pathSetup}const response = await fetch(origin.replace(/\\/$/, '') + '/api/v1/integration${requestPath}', {\n  method: '${e.method}', redirect: 'error', signal: AbortSignal.timeout(10000),\n  headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,\n    'X-Muvlk-Application': process.env.MUVLK_APP_ID${e.body ? ", 'Content-Type': 'application/json'" : ''} },${e.body ? '\n  body: JSON.stringify(' + JSON.stringify(e.example) + '),' : ''}\n});\nconst result = await response.json();\nif (!response.ok || !result.success) throw new Error('Control request rejected');\n// Use result.data only inside your authorized backend response path.\n` + '```\n\n';
   api += `${e.status} response schema: {success:true,data:${e.response}}. All relevant common error responses above apply.\n\n${jsonCode({ success: true, data: response })}\n\n`;
 }
 api += '\n## Response schemas\n\n' + ['ApprovedDevice', 'Session', 'Grant', 'Revoked', 'Ended'].map(name => `### ${name}\n\n${jsonCode(schemas[name])}`).join('\n\n');

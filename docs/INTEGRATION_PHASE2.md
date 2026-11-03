@@ -14,7 +14,7 @@ existing uncommitted Phase 1 and unrelated work. Integration remains optional
 and disabled by default. Nothing was committed, pushed, published or deployed.
 No real GharWork files, paid services or mandatory message database were added.
 
-## Reading and running
+## Local Development: reading and running
 
 - [SDK README](../packages/sdk/README.md): build/use the private `@muvlk/sdk` package.
 - [API reference](../packages/sdk/docs/API.md): strict public options, lifecycle,

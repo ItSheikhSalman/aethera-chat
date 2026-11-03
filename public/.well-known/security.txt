@@ -8,8 +8,7 @@
 # Contact: [BLOCKED — OWNER CONTACT REQUIRED]
 # Contact: mailto:security@example.com (PROHIBITED: DO NOT UNCOMMENT PLACEHOLDER)
 
-# Canonical: [BLOCKED — OWNER CANONICAL DOMAIN REQUIRED]
-# Canonical: https://muvlk.internal/.well-known/security.txt
+# Canonical: https://muvlk.vercel.app/.well-known/security.txt
 
 # Encryption: [BLOCKED — OWNER PGP KEY URL REQUIRED]
 

@@ -9,18 +9,18 @@ no application database. It does not store chat, files or video.
 
 The root `render.yaml` selects `plan: free`, Node.js 24, `npm ci`, `npm start`
 and `/healthz`. Set `ALLOWED_ORIGINS` to the exact Vercel site origin, such as
-`https://your-site.vercel.app`. Use comma-separated origins for additional
+`https://muvlk.vercel.app`. Use comma-separated origins for additional
 approved domains. Do not use `*`.
 
 Set these variables in Vercel, then redeploy the website because public values
 are included at build time:
 
 ```text
-NEXT_PUBLIC_SIGNALING_URL=wss://YOUR_SIGNALING_HOST/v1
-NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN=wss://YOUR_SIGNALING_HOST
+NEXT_PUBLIC_SIGNALING_URL=wss://muvlk.onrender.com/v1
+NEXT_PUBLIC_MUVLK_SIGNALING_ORIGIN=wss://muvlk.onrender.com
 ```
 
-`GET https://YOUR_SIGNALING_HOST/healthz` must return JSON with `status: ok`.
+`GET https://muvlk.onrender.com/healthz` must return JSON with `status: ok`.
 HTTP 503 alone does not identify the cause: check Render's deployment logs,
 service status, free-hour allocation and whether the configured host exists.
 Cold starts can initially fail, so retry after startup. Repeated health pings

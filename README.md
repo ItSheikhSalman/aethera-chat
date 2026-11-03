@@ -32,7 +32,7 @@ long-running Next.js process until shared storage is added.
 - Separate admin-only WhatsApp control panel in `services/whatsapp-bot`
 - Embeddable via iframe
 
-## Quick start
+## Local Development quick start
 
 ```bash
 npm install

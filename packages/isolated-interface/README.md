@@ -11,7 +11,7 @@ hostile-message cleanup. **Not production validated or independently audited.**
 See [actual results](docs/REPORT.md), [security boundaries](docs/SECURITY.md),
 [API](docs/API.md) and [deployment prerequisites](docs/DEPLOYMENT.md).
 
-## Run the standalone reference
+## Local Development: run the standalone reference
 
 From the workspace root:
 

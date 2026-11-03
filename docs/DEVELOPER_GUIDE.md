@@ -47,10 +47,10 @@ For a host embed, use the actual private returned `hostUrl` and add `embed=true`
 
 ## Browser SDK
 
-Load `sdk.js` from your Muvlk service. Its default service origin is derived from the script URL.
+Load `sdk.js` from your configured Muvlk service (the canonical website is shown below). Its default service origin is derived from the script URL. Self-hosted integrations must substitute their configured HTTPS origin.
 
 ```html
-<script src="https://YOUR_MUVLK_HOST/sdk.js"></script>
+<script src="https://muvlk.vercel.app/sdk.js"></script>
 <div id="meeting"></div>
 ```
 

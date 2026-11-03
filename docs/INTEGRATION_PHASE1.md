@@ -88,7 +88,7 @@ The website forwarding route separately needs:
 
 ```dotenv
 MUVLK_INTEGRATION_ENABLED=1
-MUVLK_INTEGRATION_CONTROL_ORIGIN=https://signal.example.com
+MUVLK_INTEGRATION_CONTROL_ORIGIN=https://muvlk.onrender.com
 ```
 
 The target must be an exact origin with no path, query or credentials. HTTPS is

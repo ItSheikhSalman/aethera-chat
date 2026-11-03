@@ -52,7 +52,7 @@ const PRIVATE_SIGNAL_TYPES = new Set([SignalingMessageType.OFFER, SignalingMessa
  */
 export class SignalingClient {
   /**
-   * @param {string} signalingUrl - e.g., 'wss://signal.example.com/v1'
+   * @param {string} signalingUrl - e.g., 'wss://muvlk.onrender.com/v1'
    * @param {object} options
    * @param {Uint8Array} options.transportPeerId - our ephemeral transport peer ID
    * @param {Uint8Array} options.rendezvousId - derived opaque room ID

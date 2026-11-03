@@ -46,6 +46,9 @@ const errors = [], checks = [];
 page.on('pageerror', error => errors.push(error.message));
 const configure = async config => { await page.evaluate(value => window.configureCall(value), config); await page.waitForTimeout(160); };
 async function layoutCheck(name, audio) {
+  // ResizeObserver and React can settle after the first frame on a busy runner.
+  // Retry geometry checks, keeping persistent overflow a failure.
+  await expect(async () => {
   const result = await page.evaluate(() => {
     const stage = document.querySelector('[data-call-grid]').getBoundingClientRect();
     const tiles = [...document.querySelectorAll('[data-participant]')].map(tile => { const box = tile.getBoundingClientRect(); return { id: tile.dataset.peerId, x: box.x, y: box.y, w: box.width, h: box.height }; });
@@ -63,6 +66,7 @@ async function layoutCheck(name, audio) {
     if (!audio) expect(Math.abs(tile.w / tile.h - (result.portrait && tile.id !== 'local' ? 3 / 4 : 16 / 9)), `${name} aspect ratio`).toBeLessThan(.03);
   }
   if (audio) await expect(page.locator('video')).toHaveCount(0);
+  }).toPass({ timeout: 3000, intervals: [100, 200, 400] });
   checks.push(name);
 }
 try {

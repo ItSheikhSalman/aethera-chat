@@ -7,7 +7,7 @@ export default function TableOfContents({ headings }) {
     function update() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const nodes = headings.map(h => document.getElementById(h.id)).filter(Boolean);
+        const nodes = headings.filter(h => h.level === 2).map(h => document.getElementById(h.id)).filter(Boolean);
         const current = nodes.filter(node => node.getBoundingClientRect().top <= 160).at(-1) || nodes[0];
         setActive(current?.id);
       });

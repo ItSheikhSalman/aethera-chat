@@ -8,7 +8,7 @@ All paths below are relative to /api/v1/integration on the configured signaling 
 
 No query parameters are supported. GET/DELETE accept no body. All times are Unix milliseconds. Identifiers use 1-64 letters, digits, underscores or hyphens; session IDs are 43 base64url characters. Unknown fields, noncanonical keys, duplicate sensitive headers and invalid UTF-8 fail closed.
 
-[Download OpenAPI 3.1](/docs/openapi.json). Its localhost server is illustrative; configure your own test instance. Examples below are schema fixtures with placeholder identity/key values, not live credentials or captured production responses. Automated contract checks exercise the actual authority with generated test keys.
+[Download OpenAPI 3.1](/docs/openapi.json). Its default server is https://muvlk.vercel.app; the existing signaling HTTP authority is https://muvlk.onrender.com. Configure MUVLK_CONTROL_ORIGIN on your backend to select the enabled authority paired with wss://muvlk.onrender.com/v1. A canonical URL does not enable integration or register an application. Examples below use synthetic schema values, not live credentials. Mutations require an explicit opt-in and an authorized application workflow; never run revocation examples against customer sessions as a test.
 
 ## Limits, expiry and errors
 
@@ -89,8 +89,11 @@ Example request body:
 ```
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions', {
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions', {
   method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID, 'Content-Type': 'application/json' },
@@ -129,10 +132,12 @@ Permission: sessions:read. Returns approved public device metadata, never grant 
 Path parameters: sessionId. Query parameters: none.
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
 const sessionId = process.env.MUVLK_SESSION_ID;
 if (!sessionId) throw new Error('Set sessionId from your authorized backend session mapping');
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '', {
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '', {
   method: 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID },
@@ -248,10 +253,13 @@ Example request body:
 ```
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
 const sessionId = process.env.MUVLK_SESSION_ID;
 if (!sessionId) throw new Error('Set sessionId from your authorized backend session mapping');
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants', {
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants', {
   method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID, 'Content-Type': 'application/json' },
@@ -296,14 +304,17 @@ Permission: participants:revoke. Removes this approved slot and its token; close
 Path parameters: sessionId, participantId, deviceId. Query parameters: none.
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
 const sessionId = process.env.MUVLK_SESSION_ID;
 if (!sessionId) throw new Error('Set sessionId from your authorized backend session mapping');
 const participantId = process.env.MUVLK_PARTICIPANT_ID;
 if (!participantId) throw new Error('Set participantId from your authorized backend session mapping');
 const deviceId = process.env.MUVLK_DEVICE_ID;
 if (!deviceId) throw new Error('Set deviceId from your authorized backend session mapping');
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants/' + encodeURIComponent(participantId) + '/devices/' + encodeURIComponent(deviceId) + '', {
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants/' + encodeURIComponent(participantId) + '/devices/' + encodeURIComponent(deviceId) + '', {
   method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID },
@@ -334,12 +345,15 @@ Permission: participants:revoke. Removes all devices for this participant in thi
 Path parameters: sessionId, participantId. Query parameters: none.
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
 const sessionId = process.env.MUVLK_SESSION_ID;
 if (!sessionId) throw new Error('Set sessionId from your authorized backend session mapping');
 const participantId = process.env.MUVLK_PARTICIPANT_ID;
 if (!participantId) throw new Error('Set participantId from your authorized backend session mapping');
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants/' + encodeURIComponent(participantId) + '', {
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '/participants/' + encodeURIComponent(participantId) + '', {
   method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID },
@@ -370,10 +384,13 @@ Permission: sessions:end. Invalidates grants and closes sockets. Repeated deleti
 Path parameters: sessionId. Query parameters: none.
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
 const sessionId = process.env.MUVLK_SESSION_ID;
 if (!sessionId) throw new Error('Set sessionId from your authorized backend session mapping');
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '', {
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/sessions/' + encodeURIComponent(sessionId) + '', {
   method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID },
@@ -405,8 +422,11 @@ Permission: application:revoke. Requires this explicitly configured permission. 
 Path parameters: none. Query parameters: none.
 
 ```javascript
-// Node.js backend; point MUVLK_TEST_ORIGIN at your local/test authority.
-const response = await fetch(process.env.MUVLK_TEST_ORIGIN + '/api/v1/integration/application', {
+// Node.js backend only; credentials come from server-side configuration.
+const origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';
+if (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');
+if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');
+const response = await fetch(origin.replace(/\/$/, '') + '/api/v1/integration/application', {
   method: 'DELETE', redirect: 'error', signal: AbortSignal.timeout(10000),
   headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,
     'X-Muvlk-Application': process.env.MUVLK_APP_ID },

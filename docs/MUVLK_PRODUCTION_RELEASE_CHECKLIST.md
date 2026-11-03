@@ -1,5 +1,7 @@
 # Production approval checklist
 
+> Archived provider observations: preview URLs, Nitro endpoints and recorded deployment hashes below are historical evidence, not current production configuration. Use [canonical production origins](PRODUCTION_ORIGINS.md). This record does not authorize enabling Nitro or changing services.
+
 Classification: source candidate IMPLEMENTED / locally TESTED; production release
 BLOCKED BY EXTERNAL DEPENDENCY. Do not push main until all operational gates pass
 and the user explicitly approves the exact deployment impact.

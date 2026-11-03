@@ -48,7 +48,7 @@ workflow; it is not exposed in the standard create/join form.
 There are two ways to join:
 
 - **Invite link** — the recommended way. The host shares a link shaped like
-  `https://your-host/j/<ROOMCODE>#<secret>`. The part after `#` is the room's secret key and never
+  `https://muvlk.vercel.app/j/<ROOMCODE>#<secret>`. The part after `#` is the room's secret key and never
   leaves your browser or gets sent to a server. Opening the link stores the secret locally and takes
   you straight into the room.
 - **6-character code** — enter the code and your display name on the Join form. Because the bare code

@@ -4,6 +4,7 @@ import { getPlan, getPlanPrice } from '../payments/plans.js';
 import { normalizePhone, normalizeWhatsAppName, accountEmail, adminNumbers, botConfigured } from './whatsappAuth.js';
 import { readBotSettings, botSetting } from './botSettings.js';
 import { appendWhatsAppNotification } from './whatsappOutbox.js';
+import { WEBSITE_ORIGIN } from '../publicOrigins.js';
 
 const STORE = 'billing';
 const EMPTY = { orders: [], subscriptions: {}, audit: [] };
@@ -81,7 +82,7 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
       data.subscriptions[order.email] = { planId: plan.id, status: 'active', startedAt: now, expiresAt: new Date(start + (order.interval === 'year' ? 365 : 30) * 86400000).toISOString(), apiKeyQuota: plan.apiKeyQuota, orderId: order.orderId };
     }
     (data.audit ||= []).push({ action: approve ? 'PAYMENT_APPROVED' : 'PAYMENT_REJECTED', orderId, actor: admin, at: now, reason: order.reviewReason });
-    const url = botSetting('MUVLK_PUBLIC_URL', 'publicUrl', 'http://localhost:3000').replace(/\/$/, '');
+    const url = botSetting('MUVLK_PUBLIC_URL', 'publicUrl', WEBSITE_ORIGIN).replace(/\/$/, '');
     if (approve) appendWhatsAppNotification(data, { id: order.orderId + ':reviewed:customer', type: 'plan_activation', to: order.phone, orderId, text: 'Plan activated successfully.\nYour ' + getPlan(order.planId).name + ' ' + (order.interval === 'year' ? 'yearly' : 'monthly') + ' plan is now active.\nOpen your workspace: ' + url + '/console' });
     return order;
   });
