@@ -34,6 +34,10 @@ long-running Next.js process until shared storage is added.
 
 ## Local Development quick start
 
+The canonical checkout on this workstation is `D:\MuvlkSecrets\muvlk-call-ui`.
+See [workspace layout and recovered history](docs/PROJECT_CONSOLIDATION.md) for
+module locations, local configuration and the protected consolidation archives.
+
 ```bash
 npm install
 

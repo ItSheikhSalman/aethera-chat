@@ -6,7 +6,7 @@ No real GharWork repository, account or production configuration is used.
 
 ## Local Development: run two browsers
 
-From `D:\Chatting Website`:
+From the repository root (on this workstation, `D:\MuvlkSecrets\muvlk-call-ui`):
 
 ```powershell
 npm.cmd --prefix packages/sdk ci
