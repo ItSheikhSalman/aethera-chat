@@ -1,5 +1,16 @@
 # Muvlk execution handoff
 
+## Current private bot activation preparation
+
+The owner verified private Supabase initialization and all 17 post-checks. Do
+not rerun its SQL. The [current activation handoff](PRIVATE_BOT_ACTIVATION.md) supersedes earlier bot
+provisioning, local pairing-server and developer-OTP transport descriptions.
+Restricted credentials are prepared outside Git but not installed. Auth-only
+pairing, whole-state encrypted backup, project-pinned Supavisor configuration
+and admin-only policy are implemented and synthetically tested. No real pairing,
+import, credential assignment, Render update, deployment or main push occurred.
+
+
 Latest local continuation: `feature/private-bot-production-preflight` implements
 the opt-in encrypted Supabase bot-state backend and the reviewed read-only
 production preflight. Read `PRIVATE_BOT_PRODUCTION_PREFLIGHT.md` and its SQL

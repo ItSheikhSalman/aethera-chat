@@ -1,4 +1,8 @@
-# Private bot empty-schema initialization: approval pending
+# Private bot empty-schema initialization: completed owner checkpoint
+
+The owner has now verified completion and all 17 post-checks. **Do not rerun
+this procedure.** The remaining procedure is preserved as the historical
+review/approval record. Use the [current activation handoff](PRIVATE_BOT_ACTIVATION.md) for next steps.
 
 Target: existing Supabase project `eurbslkwzxlluwgmwtjs` (`muvlk-production`).
 Source checkpoint: `1bb5398ccd8d5b2add443ca01dffeca035991e5e`; read-only owner

@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sendEvent } from './bridge.mjs';
 
-const config = { apiUrl: 'https://example.test', bridgeSecret: 'synthetic-bridge-secret' };
-const event = { id: 'synthetic-event', from: '12025550199', text: 'otp' };
+const config = { apiUrl: 'https://example.test', bridgeSecret: 'synthetic-bridge-secret', adminNumbers: '12025550199' };
+const event = { id: 'synthetic-event', from: '12025550199', text: 'done', replyTo: 'SYNTHETIC_REVIEW' };
 const dispatch = response => sendEvent(event, config, async () => response);
 
 test('Bridge preserves current response fields and accepts omitted optional arrays', async () => {
-  const payload = { ok: true, replies: ['Your synthetic login code.'], notifications: [{ to: '12025550199', text: 'Synthetic notification' }], forwardProofTo: [] };
+  const payload = { ok: true, replies: ['Synthetic review acknowledgement.'], notifications: [{ to: '12025550199', text: 'Synthetic notification' }], forwardProofTo: [] };
   assert.deepEqual(await dispatch(Response.json(payload)), payload);
   assert.deepEqual(await dispatch(Response.json({ ok: true, replies: [] })), { ok: true, replies: [] });
   const atLimit = { ok: true, replies: Array(20).fill('x'.repeat(4000)) };

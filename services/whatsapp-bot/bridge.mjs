@@ -1,5 +1,6 @@
 import { phoneNumber } from './settings.mjs';
 import { privateEndpoint } from './security.mjs';
+import { isAdmin, isAdminEvent } from './adminPolicy.mjs';
 
 const MAX_RESPONSE_BYTES = 262144;
 const MAX_MESSAGES = 20;
@@ -47,7 +48,7 @@ async function readBridgeResponse(response) {
 export function isBotCommand(content) {
   const text = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
   const replyTo = content?.extendedTextMessage?.contextInfo?.stanzaId;
-  return /^(login|otp)$/i.test(text) || (text.toLowerCase() === 'done' && typeof replyTo === 'string' && /^[a-zA-Z0-9_.:-]{1,200}$/.test(replyTo));
+  return text.toLowerCase() === 'done' && typeof replyTo === 'string' && /^[a-zA-Z0-9_.:-]{1,200}$/.test(replyTo);
 }
 
 export function eventFromMessage(message, sender, content) {
@@ -60,6 +61,7 @@ export function eventFromMessage(message, sender, content) {
 }
 
 export async function sendEvent(event, config, fetcher = fetch) {
+  if (!isAdminEvent(event, config.adminNumbers)) throw new Error('Private administrator command required.');
   const response = await fetcher(privateEndpoint(config.apiUrl) + '/api/wa/webhook', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.bridgeSecret },
     body: JSON.stringify(event), signal: AbortSignal.timeout(15000), redirect: 'error',
@@ -69,5 +71,8 @@ export async function sendEvent(event, config, fetcher = fetch) {
     throw new Error('Website bridge returned ' + response.status + '. Check the API URL and shared bridge secret.');
   }
   // Validate the complete bounded response before any WhatsApp reply can be sent.
-  return readBridgeResponse(response);
+  const payload = await readBridgeResponse(response);
+  if (payload.notifications?.some(item => !isAdmin(item.to, config.adminNumbers))
+    || payload.forwardProofTo?.some(to => !isAdmin(to, config.adminNumbers))) throw new Error('Private administrator recipient required.');
+  return payload;
 }

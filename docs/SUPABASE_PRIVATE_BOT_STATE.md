@@ -1,20 +1,15 @@
 # Private bot state on the existing Supabase Free project
 
-Current production gate and reviewed SQL manifest:
-[private bot production preflight](PRIVATE_BOT_PRODUCTION_PREFLIGHT.md). The
-read-only legacy check authenticated one credential record with its existing
-key, but that record is not registered and its inbox is absent. Production
-import/activation remains blocked; no guard or historical data was changed.
-The owner has since reported the production read-only preflight passed: existing
-application schema present, bot schema/roles absent, database 11,015,859 bytes,
-16 observed connections of 60 configured. Read the
-[initialization procedure](PRIVATE_BOT_INITIALIZATION_PROCEDURE.md) for the
-separately pinned empty-schema application and post-check. No DDL has run.
+Current status: **owner-verified production initialization complete; bot NOT
+imported or activated.** All 17 post-checks passed: the exact two tables/eight
+functions/three roles, one empty uninitialized namespace, no records or lease,
+no PUBLIC grants/publications and unchanged muvlk_state fingerprint
+4769559d42c0f2f064fd00d3c845c6e2. Data API remains disabled.
+Do not rerun initialization. See the [current activation handoff](PRIVATE_BOT_ACTIVATION.md).
 
-Status: **IMPLEMENTED and locally tested; NOT provisioned or activated.**
-Target after approval: existing `muvlk-production` project,
-`eurbslkwzxlluwgmwtjs`. Keep the existing single Render Free service `muvlk`,
-Vercel website and production schemas/records/encryption roots unchanged.
+Target remains the existing muvlk-production project, eurbslkwzxlluwgmwtjs.
+No production connection, DDL, password assignment or data change was performed
+by this source preparation. Legacy roots and state are preserved.
 
 ## Architecture and limits
 
@@ -23,14 +18,15 @@ inbox and delivery ledger in a new private PostgreSQL schema. It does not use
 Supabase Storage, PostgREST, Realtime, a public API or a service-role key. No
 second Supabase project or Render service is needed. The worker talks directly
 to PostgreSQL/Supavisor with a dedicated restricted database login and verified
-TLS. Its existing website bridge still owns OTP, accounts, billing and orders.
+TLS. The existing website owns accounts, OTP, billing and orders; this private bot
+only transports administrator payment reviews/approvals, never developer OTP.
 
 The last-known published Free allowances used for planning are **500 MB database
 size**, **1 GB file Storage** and **5 GB uncached egress per month**. Database
 usage is shared with the existing application; the unused Storage allowance
 does not enlarge PostgreSQL. These are planning figures, not a current account
 quota verification. Fetching https://supabase.com/pricing failed from this runner
-on 2026-11-04 (`curl` exit 7). Before provisioning, verify the current pricing,
+on 2026-11-04 (`curl` exit 7). Before activation, verify the current pricing,
 database size, headroom, egress and connection limits in the existing project.
 Official references: https://supabase.com/pricing,
 https://supabase.com/docs/guides/platform/billing-on-supabase,
@@ -106,11 +102,11 @@ a claim of exactly-once delivery across WhatsApp and PostgreSQL. A database-wide
 rollback by an administrator cannot be detected without an independent trusted
 checkpoint; disaster recovery requires offline reconciliation and no live writer.
 
-## Exact resources and permissions requiring approval
+## Exact initialized resources and permissions
 
-Review `services/whatsapp-bot/sql/001-private-state.sql` before running it. It is
-a new transactional, one-time provisioning script. It fails if names already
-exist; do not drop/replace existing resources to force it through.
+The original `services/whatsapp-bot/sql/001-private-state.sql` and its approved
+production wrapper are preserved and pinned. Initialization is completed according
+to owner evidence. Do not rerun, drop or replace these resources.
 
 | Resource | Scope |
 | --- | --- |
@@ -155,6 +151,7 @@ Remote worker requirements:
 | `MUVLK_BOT_ENABLED` | Keep `0` until provisioning, recovery verification and separate activation approval. |
 | `MUVLK_BOT_STORAGE_POLICY` | `supabase-postgres-v1` selects this opt-in backend. Existing `persistent-volume` behavior remains available. |
 | `MUVLK_BOT_DATABASE_URL` | Dedicated runtime role URL for existing Supabase project; server-only. No query/SSL override parameters. |
+| `MUVLK_BOT_SUPABASE_PROJECT_REF` | Required project pin: `eurbslkwzxlluwgmwtjs`. |
 | `MUVLK_BOT_DATABASE_CA_PEM_BASE64` | Optional verified CA bundle if needed for the provider's certificate chain. Never disable verification. |
 | `WHATSAPP_STATE_SECRET` | The verified unchanged pairing root, at least 32 characters. |
 | `WHATSAPP_BRIDGE_SECRET` | Existing website-matching bridge secret, at least 32 characters. |
@@ -247,11 +244,11 @@ transactions, unchanged unrelated canary data, encrypted local-source import,
 complete filesystem-independent recovery, 12,302 auth records, wrong roots,
 tampering, CAS conflicts, duplicate leases, uncertain commits/sends and ACK retry.
 
-The owner-reported absent-resource catalog and size/connection results are now
-accepted production evidence; post-creation grants still require verification.
-Current Free quotas/pooler TLS, Render connectivity, real-history
-authority, real pairing validity and paired resource use remain unverified.
-No production SQL, credentials, bot connection, setting, deployment, Git push
-or production data change was performed. Existing developer WhatsApp OTP is
-preserved; payment administration remains allowlisted. This is not a replacement
-developer authentication implementation.
+The owner-reported initialization/post-check and dashboard results are accepted
+production evidence. Supavisor custom-role TLS, pool/client limits, Render
+connectivity, real pairing/import and paired resource use remain unverified.
+The current admin-only worker disables developer login/OTP commands; website
+OTP routes are unchanged and no replacement developer login was implemented.
+No production credentials, WhatsApp connection, Render setting, deployment or
+main push occurred in this preparation. See the [current activation handoff](PRIVATE_BOT_ACTIVATION.md) and its
+current test evidence for the exact remaining actions.

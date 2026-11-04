@@ -30,7 +30,7 @@ async function login(from) {
   return response.headers.get('set-cookie').split(';')[0];
 }
 const sent = [];
-const delivery = createNotificationDelivery({ config: () => ({ apiUrl: base, bridgeSecret: secret }), connected: () => true, ledgerFile: path.join(folder, 'delivery.json'), send: async (to, content) => { const key = { id: 'TESTMESSAGE' + (sent.length + 1) }; sent.push({ to, content, key }); return { key }; } });
+const delivery = createNotificationDelivery({ config: () => ({ apiUrl: base, bridgeSecret: secret, adminNumbers: admin }), connected: () => true, ledgerFile: path.join(folder, 'delivery.json'), send: async (to, content) => { const key = { id: 'TESTMESSAGE' + (sent.length + 1) }; sent.push({ to, content, key }); return { key }; } });
 async function checkout(cookie, planId = 'developer', interval = 'month') {
   const response = await request('/api/v1/billing/checkout', { method: 'POST', headers: { Cookie: cookie, Origin: base, 'Content-Type': 'application/json' }, body: JSON.stringify({ planId, interval, methodId: 'test_bank', amount: 0 }) });
   assert.equal(response.status, 201); return response.json();
@@ -50,16 +50,16 @@ try {
   const cookie = await login(phone), otherCookie = await login(other);
   const foreign = new FormData(); foreign.set('orderId','fake'); foreign.set('transactionId','fake');
   assert.equal((await request('/api/v1/billing/submit',{method:'POST',headers:{Cookie:cookie,Origin:'https://untrusted.example'},body:foreign})).status,403);
-  await delivery.pump(); assert.equal(sent.length, 2); assert.ok(sent.every(item => item.content.text.startsWith('Login successful')));
+  await delivery.pump(); assert.equal(sent.length, 0, 'Private bot must not send developer login notifications');
   const purchase = await checkout(cookie); assert.equal(purchase.order.amount, 19); assert.equal(purchase.paymentUrl, '/checkout/' + purchase.order.orderId);
-  assert.equal((await request(purchase.paymentUrl)).status, 200); assert.equal(sent.length, 2);
+  assert.equal((await request(purchase.paymentUrl)).status, 200); assert.equal(sent.length, 0);
   assert.equal((await submit(cookie, purchase.order.orderId, '')).status, 400);
   assert.equal((await submit(otherCookie, purchase.order.orderId, 'TX-1001')).status, 404);
   const confirmed = await submit(cookie, purchase.order.orderId, 'TX-1001'); assert.equal(confirmed.status, 200);
   const submitted = (await confirmed.json()).order; assert.equal(submitted.status, 'SUBMITTED'); assert.equal(submitted.hasScreenshot, undefined); assert.equal(submitted.customerName,'Ali Test');
   assert.equal((await submit(cookie, purchase.order.orderId, 'TX-1001')).status, 200);
   const sessionBefore = await (await request('/api/auth/session', { headers: { Cookie: cookie } })).json(); assert.equal(sessionBefore.subscription, null);
-  await delivery.pump(); assert.equal(sent.length, 3); assert.ok(sent.slice(2).every(item=>item.to===admin));
+  await delivery.pump(); assert.equal(sent.length, 1); assert.ok(sent.every(item=>item.to===admin));
   const review = sent.find(item => item.to === admin && item.content.text?.startsWith('Plan purchase'));
   assert.ok(review); assert.match(review.content.text, /TX-1001/); assert.match(review.content.text,/Ali Test/); assert.ok(review.content.text.includes(phone)); assert.ok(!review.content.text.includes('Screenshot')); assert.match(review.content.text, /done/);
   assert.deepEqual((await event(phone, 'done', review.key.id)).replies, []);
@@ -69,24 +69,24 @@ try {
   const account = await (await request('/api/auth/session', { headers: { Cookie: cookie } })).json(); assert.equal(account.plan, 'developer');
   await event(admin, 'done', review.key.id);
   assert.equal((await (await request('/api/auth/session', { headers: { Cookie: cookie } })).json()).subscription.expiresAt, account.subscription.expiresAt);
-  await delivery.pump(); assert.equal(sent.length, 4); assert.match(sent[3].content.text, /^Plan activated successfully/); assert.equal(sent[3].to,phone); assert.ok(!sent[3].content.text.includes('TX-1001'));
+  await delivery.pump(); assert.equal(sent.length, 1, 'Customer activation notification stays undelivered by the private bot');
   const second = await checkout(cookie, 'business', 'year');
   assert.equal((await submit(cookie, second.order.orderId, 'TX-1001')).status, 400);
   const unsupported=new FormData();unsupported.set('orderId',second.order.orderId);unsupported.set('transactionId','TX-1002');unsupported.set('screenshot',new File(['image'],'receipt.png',{type:'image/png'}));
   assert.equal((await request('/api/v1/billing/submit',{method:'POST',headers:{Cookie:cookie,Origin:base},body:unsupported})).status,415);
   assert.equal((await request('/api/v1/billing/submit',{method:'POST',headers:{Cookie:cookie,Origin:base,'Content-Type':'application/json'},body:JSON.stringify({orderId:second.order.orderId,transactionId:'TX-1002',screenshot:'invalid'})})).status,400);
   assert.equal((await submit(cookie,second.order.orderId,'TX-1002')).status,200);
-  await delivery.pump(); assert.equal(sent.length,5); assert.equal(sent[4].to,admin);
+  await delivery.pump(); assert.equal(sent.length,2); assert.equal(sent[1].to,admin);
   await event(admin,'done',review.key.id);
   assert.equal((await (await request('/api/auth/session',{headers:{Cookie:cookie}})).json()).plan,'developer');
-  await event(admin,'done',sent[4].key.id); await delivery.pump(); assert.equal(sent.length,6); assert.equal(sent[5].to,phone);
+  await event(admin,'done',sent[1].key.id); await delivery.pump(); assert.equal(sent.length,2); assert.ok(sent.every(item=>item.to===admin));
   assert.equal((await request('/api/wa/receipt?notificationId=fake',{headers})).status,404);
   assert.ok(sent.every(item=>!item.content.image&&!item.content.document));
   assert.ok(!sent.filter(item=>item.to===phone).some(item=>item.content.text.includes('Transaction ID:')));
   const changed = await (await request('/api/auth/session', { headers: { Cookie: cookie } })).json(); assert.equal(changed.plan, 'business');
-  assert.equal((await (await request('/api/wa/outbox', { headers })).json()).notifications.length, 0);
-  await fs.writeFile(path.join(folder, 'result.json'), JSON.stringify({ passed: true, messages: sent.length, screenshotsRemoved: true, adminOnlyDetails: true, customerNameAndNumber: true, transactionRequired: true, replyApproval: true, privateReceipts: true }));
-  console.log('PASS: isolated website login, success notification, payment page, ID-only confirmation, admin-only details with name/number, customer activation-only messages, quoted-admin done approval and idempotency. No real WhatsApp messages or payments.');
+  assert.equal((await (await request('/api/wa/outbox', { headers: {...headers,'X-Muvlk-Bot-Scope':'admin-only'} })).json()).notifications.length, 0);
+  await fs.writeFile(path.join(folder, 'result.json'), JSON.stringify({ passed: true, messages: sent.length, screenshotsRemoved: true, adminOnlyDetails: true, developerNotificationsDisabled: true, customerNameAndNumber: true, transactionRequired: true, replyApproval: true, privateReceipts: true }));
+  console.log('PASS: isolated website account setup, suppressed developer notifications, payment page, ID-only confirmation, admin-only details with name/number, admin-only delivery, quoted-admin done approval and idempotency. No real WhatsApp messages or payments.');
 } catch (error) {
   await fs.writeFile(path.join(folder, 'failure.txt'), error.stack + '\n' + logs); throw error;
 } finally { server.kill(); }

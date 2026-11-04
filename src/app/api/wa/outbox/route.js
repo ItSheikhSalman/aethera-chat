@@ -7,7 +7,8 @@ import { privateJSON } from '@/lib/server/privateRequest';
 export const dynamic = 'force-dynamic';
 export const GET = withStateErrors(async (request) => {
   if (!isBotRequest(request)) return NextResponse.json({ error: 'Unauthorized bot bridge.' }, { status: 401 });
-  const notifications = (await claimWhatsAppNotifications()).map(item => ({ id: item.id, to: item.to, text: item.text, type: item.type }));
+  const adminOnly = request.headers.get('x-muvlk-bot-scope') === 'admin-only';
+  const notifications = (await claimWhatsAppNotifications({ adminOnly })).map(item => ({ id: item.id, to: item.to, text: item.text, type: item.type }));
   return NextResponse.json({ notifications }, { headers: { 'Cache-Control': 'no-store' } });
 });
 export const POST = withStateErrors(async (request) => {

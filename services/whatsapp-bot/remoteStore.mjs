@@ -7,10 +7,19 @@ export function botDatabaseOptions(env = process.env, { importer = false } = {})
   try {
     const url = new URL(env.MUVLK_BOT_DATABASE_URL);
     const expected = importer ? 'muvlk_bot_import' : 'muvlk_bot_runtime';
-    if (!['postgres:','postgresql:'].includes(url.protocol) || url.search || url.hash || !url.password || url.pathname !== '/postgres' && !/^\/muvlk_bot_test_[a-z0-9_]+$/.test(url.pathname)) throw new Error();
-    if (!new RegExp('^' + expected + '(?:\\.[a-z0-9]+)?$').test(decodeURIComponent(url.username))) throw new Error();
+    if (!['postgres:','postgresql:'].includes(url.protocol) || url.search || url.hash || !url.password) throw new Error();
     const local = env.NODE_ENV === 'test' && env.MUVLK_BOT_TEST_DATABASE === '1' && !env.RENDER && !env.VERCEL && ['127.0.0.1','[::1]'].includes(url.hostname);
-    if (!local && !/^(?:db\.[a-z0-9]+\.supabase\.co|[a-z0-9-]+\.[a-z0-9-]+\.pooler\.supabase\.com)$/.test(url.hostname)) throw new Error();
+    if (local) {
+      if (decodeURIComponent(url.username) !== expected || !/^\/muvlk_bot_test_[a-z0-9_]+$/.test(url.pathname)) throw new Error();
+    } else {
+      const project = env.MUVLK_BOT_SUPABASE_PROJECT_REF;
+      if (!/^[a-z0-9]{20}$/.test(project || '') || url.pathname !== '/postgres') throw new Error();
+      const direct = url.hostname === 'db.' + project + '.supabase.co';
+      const pooler = /^[a-z0-9-]+\.pooler\.supabase\.com$/.test(url.hostname);
+      if (!direct && !pooler) throw new Error();
+      if (decodeURIComponent(url.username) !== expected + (pooler ? '.' + project : '')) throw new Error();
+      if (!(direct ? ['5432'] : ['5432','6543']).includes(url.port || '5432')) throw new Error();
+    }
     let ca;
     if (env.MUVLK_BOT_DATABASE_CA_PEM_BASE64) {
       const raw = env.MUVLK_BOT_DATABASE_CA_PEM_BASE64;

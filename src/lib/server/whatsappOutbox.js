@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { readStore, updateStore } from './sharedStore.js';
-import { normalizePhone } from './whatsappAuth.js';
+import { normalizePhone, adminNumbers } from './whatsappAuth.js';
 
 const EMPTY = { orders: [], subscriptions: {}, audit: [] };
 export function appendWhatsAppNotification(data, notification) {
@@ -17,10 +17,13 @@ export function appendWhatsAppNotification(data, notification) {
 export async function queueWhatsAppNotification(notification) {
   return updateStore('billing', EMPTY, data => appendWhatsAppNotification(data, notification));
 }
-export async function claimWhatsAppNotifications() {
+export async function claimWhatsAppNotifications({ adminOnly = false } = {}) {
+  const admins = adminOnly ? adminNumbers() : [];
   return updateStore('billing', EMPTY, data => {
     const now = Date.now();
-    const claimed = (data.whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer') && (!item.leaseUntil || item.leaseUntil <= now)).slice(0, 20);
+    const claimed = (data.whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer')
+      && (!adminOnly || (item.type === 'payment_review' && admins.includes(item.to)))
+      && (!item.leaseUntil || item.leaseUntil <= now)).slice(0, 20);
     for (const item of claimed) { item.leaseUntil = now + 300000; item.deliveryAttempts = (item.deliveryAttempts || 0) + 1; item.lastAttemptAt = new Date(now).toISOString(); }
     return claimed;
   });

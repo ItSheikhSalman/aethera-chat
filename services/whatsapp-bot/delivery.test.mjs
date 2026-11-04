@@ -8,7 +8,7 @@ import { createNotificationDelivery } from './delivery.mjs';
 test('A failed delivery acknowledgement is retried after restart without sending twice', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'muvlk-delivery-'));
   let sent = 0, failAck = true;
-  const options = { ledgerFile: path.join(directory, 'delivery.json'), config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test' }), connected: () => true, send: async () => { sent++; return { key: { id: 'MESSAGE1' } }; }, fetcher: async (url, request) => request?.method === 'POST' ? { ok: !failAck, status: failAck ? 503 : 200 } : { ok: true, json: async () => ({ notifications: [{ id: 'notice', to: '12025550199', text: 'Plan purchase' }] }) } };
+  const options = { ledgerFile: path.join(directory, 'delivery.json'), config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test', adminNumbers: '12025550197,12025550198,12025550199' }), connected: () => true, send: async () => { sent++; return { key: { id: 'MESSAGE1' } }; }, fetcher: async (url, request) => request?.method === 'POST' ? { ok: !failAck, status: failAck ? 503 : 200 } : { ok: true, json: async () => ({ notifications: [{ id: 'notice', to: '12025550199', type: 'payment_review', text: 'Plan purchase' }] }) } };
   await assert.rejects(createNotificationDelivery(options).pump(), /acknowledgement/);
   assert.equal(sent, 1); failAck = false;
   await createNotificationDelivery(options).pump(); assert.equal(sent, 1);
@@ -17,9 +17,9 @@ test('A failed delivery acknowledgement is retried after restart without sending
 test('A failed recipient does not prevent other notifications from being delivered', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'muvlk-delivery-'));
   const sent = [], acked = [];
-  const delivery = createNotificationDelivery({ ledgerFile: path.join(directory, 'delivery.json'), config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test' }), connected: () => true, send: async to => { if (to === '12025550198') throw new Error('Recipient unavailable'); sent.push(to); return { key: { id: 'GOODMESSAGE' } }; }, fetcher: async (url, request) => {
+  const delivery = createNotificationDelivery({ ledgerFile: path.join(directory, 'delivery.json'), config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test', adminNumbers: '12025550197,12025550198,12025550199' }), connected: () => true, send: async to => { if (to === '12025550198') throw new Error('Recipient unavailable'); sent.push(to); return { key: { id: 'GOODMESSAGE' } }; }, fetcher: async (url, request) => {
     if (request?.method === 'POST') { acked.push(JSON.parse(request.body).id); return { ok: true }; }
-    return { ok: true, json: async () => ({ notifications: [{ id: 'bad', to: '12025550198', text: 'Plan purchase' }, { id: 'good', to: '12025550199', text: 'Plan purchase' }] }) };
+    return { ok: true, json: async () => ({ notifications: [{ id: 'bad', to: '12025550198', type: 'payment_review', text: 'Plan purchase' }, { id: 'good', to: '12025550199', type: 'payment_review', text: 'Plan purchase' }] }) };
   } });
   await assert.rejects(delivery.pump(), /Recipient unavailable/); assert.deepEqual(sent, ['12025550199']); assert.deepEqual(acked, ['good']);
 });
@@ -32,7 +32,7 @@ test('A fast admin reply records its review while the original acknowledgement i
   const acked = [];
   const delivery = createNotificationDelivery({
     ledgerFile: path.join(directory, 'delivery.json'),
-    config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test' }), connected: () => true,
+    config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test', adminNumbers: '12025550197,12025550198,12025550199' }), connected: () => true,
     send: async () => { sent++; return { key: { id: 'REVIEW1' } }; },
     fetcher: async (url, request) => {
       if (request?.method !== 'POST') return { ok: true, json: async () => ({ notifications: [{ id: 'order1:review:admin', to: '12025550197', type: 'payment_review', text: 'Plan purchase' }] }) };
@@ -61,7 +61,7 @@ test('After restart a reply acknowledges only its matching review, never custome
     customer: { to: '12025550199', messageId: 'ACTIVATED', type: 'plan_activation' },
   }));
   const delivery = createNotificationDelivery({
-    ledgerFile, config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test' }), connected: () => true,
+    ledgerFile, config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test', adminNumbers: '12025550197,12025550198,12025550199' }), connected: () => true,
     send: async () => { assert.fail('Reply acknowledgement must not resend a message'); },
     fetcher: async (url, request) => { acked.push(JSON.parse(request.body)); return { ok: true }; },
   });

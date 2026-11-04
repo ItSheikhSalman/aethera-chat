@@ -1,11 +1,14 @@
 # Private bot production preflight: eurbslkwzxlluwgmwtjs
 
-Status on 2026-11-04: **owner-reported production read-only preflight PASSED;
-empty-schema initialization prepared; approval PENDING.** Import, pairing,
-connection and deployment remain unapproved. The owner's latest sanitized
-results supersede the earlier runner-network block for those reported fields.
-No production DDL has run. See the exact next-step procedure in
-[PRIVATE_BOT_INITIALIZATION_PROCEDURE.md](PRIVATE_BOT_INITIALIZATION_PROCEDURE.md).
+Current status: the owner verified production initialization with all 17
+post-checks passing. Do not rerun initialization. See the
+[current activation handoff](PRIVATE_BOT_ACTIVATION.md) for credentials, TLS,
+admin-only pairing and recovery preparation. Existing muvlk_state fingerprint:
+`4769559d42c0f2f064fd00d3c845c6e2`.
+
+This document retains the reviewed pre-initialization evidence and rollback
+boundaries as history. Earlier absent-resource/PENDING statements below describe
+that earlier checkpoint, not current work or a repeated approval request.
 
 ## Exact SQL manifest
 
@@ -85,7 +88,7 @@ private runtime wiring and unchanged `/healthz`/WebSocket behavior. Exact curren
 run evidence and commit are recorded under
 `artifacts/bot-production-preflight-20261104/`.
 
-## Production catalog: owner-reported preflight passed
+## Historical production catalog before initialization
 
 The owner reports successful read-only execution on `eurbslkwzxlluwgmwtjs`:
 
@@ -107,7 +110,8 @@ Retain the complete JSON privately and compare it after initialization. An absen
 schema's empty grants/publications do not prove the eventual created schema's
 isolation. The new post-initialization verifier checks that separately.
 
-Remaining execution/activation checks:
+Historical initialization gates (now owner-verified; hosted runtime TLS and
+pooler capacity still require the current handoff checks):
 
 - New schema and all three bot role names must be absent. Unexpected existing
   resources require review; do not drop/reuse them or rerun provisioning blindly.
@@ -184,7 +188,8 @@ Encrypt the complete archive, including settings, inbox and ledger metadata;
 encrypted auth records alone are insufficient. Use an approved authenticated
 encryption backup tool and keep its recovery key separately. Do not place
 plaintext archives, root keys, pairing data or password-bearing dumps in Git.
-No backup tool is claimed installed/executed by this document.
+The new offline encrypted archive tool and its synthetic restore drill are
+documented in the current activation handoff. No real-state drill has run.
 
 For future remote-state disaster recovery, retain a consistent encrypted
 snapshot restricted to the bot schema, including BOTH schema and data, and the
@@ -221,10 +226,6 @@ writing against newer state. No source rollback changes database records.
 
 ## Minimum next operator action
 
-Review the generated initialization file and the linked procedure. The next
-approval is only for its pinned empty-schema transaction and read-only
-verification on `eurbslkwzxlluwgmwtjs`, subject to the read-only operator/version,
-capacity and API-exposure guards. No passwords, pairing state, import, live
-connection, Render changes, deployment or main update are included. Missing
-registered fresh state and independent recovery evidence block later import/
-activation, not preparation of this empty namespace.
+Use the [current activation handoff](PRIVATE_BOT_ACTIVATION.md): privately assign the prepared restricted-role
+passwords after scoped authorization and verify actual Supavisor TLS/role access.
+Initialization is already complete; do not regenerate or execute its DDL.

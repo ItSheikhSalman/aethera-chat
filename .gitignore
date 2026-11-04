@@ -85,5 +85,6 @@ next-env.d.ts
 /services/whatsapp-bot/auth_session/
 /services/whatsapp-bot/auth_session.backup-*/
 *.session
+*.muvlk-bot-backup
 
 

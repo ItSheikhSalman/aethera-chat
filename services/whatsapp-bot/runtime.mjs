@@ -11,6 +11,7 @@ import { useEncryptedAuthState } from './authState.mjs';
 import { createBotMonitor } from './monitor.mjs';
 import { createEventInbox } from './inbox.mjs';
 import { writeDurableJSONSync } from './durableFiles.mjs';
+import { isAdmin } from './adminPolicy.mjs';
 
 let activeRuntime = false;
 export function createBotRuntime({ basePath = '', controlEnabled = true, probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection, remoteState } = {}) {
@@ -18,7 +19,8 @@ if (remoteState && controlEnabled) throw new Error('Remote state is restricted t
 const readSettings = remoteState ? remoteState.settings : loadSettings;
 const config = () => {
   const saved = readSettings();
-  return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret };
+  return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret,
+    adminNumbers: process.env.WHATSAPP_ADMIN_NUMBERS ?? saved.adminNumbers };
 };
 if (activeRuntime) throw new Error('Only one bot runtime is allowed per process.');
 readSettings(); if (controlEnabled) controlPassword();
@@ -60,20 +62,22 @@ const connection = connectionFactory({
       if (message.key.fromMe) {
         const ownText = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
         const ownPhone = connection.status().phone;
-        if (ownText.toLowerCase() !== 'done' || !(process.env.WHATSAPP_ADMIN_NUMBERS || readSettings().adminNumbers).split(',').map(phoneNumber).includes(ownPhone)) continue;
+        if (ownText.toLowerCase() !== 'done' || !isAdmin(ownPhone, config().adminNumbers)) continue;
       }
       const deliveryId = jid + ':' + message.key.id;
       if (delivered.has(deliveryId)) continue;
+      let authorized = false;
       try {
         monitor?.eventStarted();
-        let sender = message.key.fromMe ? connection.status().phone + '@s.whatsapp.net' : jid.endsWith('@s.whatsapp.net') ? jid : message.key.remoteJidAlt;
-        if (!sender?.endsWith('@s.whatsapp.net')) sender = await client.signalRepository.lidMapping.getPNForLID(jid);
-        if (!sender?.endsWith('@s.whatsapp.net')) continue;
+        let recipient = jid.endsWith('@s.whatsapp.net') ? jid : await client.signalRepository?.lidMapping?.getPNForLID(jid);
+        if (!recipient?.endsWith('@s.whatsapp.net') || !isAdmin(recipient.split('@')[0].split(':')[0], config().adminNumbers)) continue;
+        const sender = message.key.fromMe ? connection.status().phone + '@s.whatsapp.net' : recipient;
         const event = eventFromMessage(message, sender.split('@')[0].split(':')[0], content);
         if (!event) continue;
         // Reject administration locally before writing an inbox event or
         // contacting the website; the website independently checks it again.
-        if (event.text.toLowerCase() === 'done' && !(process.env.WHATSAPP_ADMIN_NUMBERS || readSettings().adminNumbers).split(',').map(phoneNumber).includes(event.from)) continue;
+        if (!isAdmin(event.from, config().adminNumbers)) continue;
+        authorized = true;
         const processed = await inbox.processEvent(deliveryId, async () => {
         if (event.text.toLowerCase() === 'done') await delivery.acknowledgeReply(event.from, event.replyTo);
         const result = await sendEvent(event, config());
@@ -81,7 +85,8 @@ const connection = connectionFactory({
         for (const text of result.replies || []) { if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(jid, { text }, { quoted: message }); }
         for (const notification of result.notifications || []) {
           const to = phoneNumber(notification.to);
-          if (to) { if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(to + '@s.whatsapp.net', { text: notification.text }); }
+          if (!isAdmin(to, config().adminNumbers)) throw new Error('Private administrator recipient required.');
+          if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(to + '@s.whatsapp.net', { text: notification.text });
         }
         });
         monitor?.eventFinished(processed);
@@ -92,7 +97,7 @@ const connection = connectionFactory({
         monitor?.eventFinished(false);
         connection.setError('A message could not be processed. Check the authenticated bridge and storage.');
         console.error('[Muvlk bot] Message dispatch failed. Check the control panel.');
-        if (await probeStorage()) await client.sendMessage(jid, { text: 'Your request could not be completed. Please try again shortly.' }).catch(() => {});
+        if (authorized && await probeStorage()) await client.sendMessage(jid, { text: 'Your request could not be completed. Please try again shortly.' }).catch(() => {});
       } finally { monitor?.eventFinished(false); }
     }
     });
@@ -111,6 +116,7 @@ async function flushNotifications() {
 monitor = createBotMonitor({ inspect: connection.status, probeStorage, worker: () => ({ ...delivery.status(), uncertain: delivery.status().uncertain + inbox.status().uncertain }),
   recover: () => connection.connect(), intervalMs: monitorIntervalMs });
 const controlled = { ...connection, connect: async () => { if (stopping || !(await probeStorage())) throw new Error('Bot storage is unavailable.'); connection.connect(); },
+  send: async (to, text) => { if (!isAdmin(to, config().adminNumbers) || stopping || !(await probeStorage())) throw new Error('Private administrator recipient required.'); return connection.send(to, text); },
   relink: async () => { if (stopping || !(await probeStorage())) throw new Error('Bot storage is unavailable.'); connection.relink(); } };
 const server = controlEnabled ? createControlServer(controlled, { basePath }) : null;
 activeRuntime = true;

@@ -20,11 +20,11 @@ test('Remote encryption authenticates namespace, record identity, revision and c
 test('Database credentials enforce dedicated roles, Supabase host and certificate/hostname verification',()=>{
   const configured=new URL('postgresql://muvlk_bot_runtime@db.eurbslkwzxlluwgmwtjs.supabase.co/postgres');
   configured.password=crypto.randomBytes(32).toString('hex');const url=configured.href;
-  const options=botDatabaseOptions({MUVLK_BOT_DATABASE_URL:url});assert.equal(options.ssl.rejectUnauthorized,true);assert.equal(options.max,1);
+  const options=botDatabaseOptions({MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',MUVLK_BOT_DATABASE_URL:url});assert.equal(options.ssl.rejectUnauthorized,true);assert.equal(options.max,1);
   assert.equal(typeof options.ssl.checkServerIdentity,'function');
-  for(const bad of [url.replace('muvlk_bot_runtime','postgres'),url+'?sslmode=disable',url.replace('db.eurbslkwzxlluwgmwtjs.supabase.co','example.test'),url.replace('muvlk_bot_runtime','muvlk_bot_import')])assert.throws(()=>botDatabaseOptions({MUVLK_BOT_DATABASE_URL:bad}));
-  assert.throws(()=>botDatabaseOptions({MUVLK_BOT_DATABASE_URL:url,MUVLK_BOT_DATABASE_CA_PEM_BASE64:'not-a-cert'}));
-  assert.throws(()=>botDatabaseOptions({NODE_ENV:'test',RENDER:'true',MUVLK_BOT_TEST_DATABASE:'1',MUVLK_BOT_DATABASE_URL:url.replace('db.eurbslkwzxlluwgmwtjs.supabase.co','127.0.0.1')}));
+  for(const bad of [url.replace('muvlk_bot_runtime','postgres'),url+'?sslmode=disable',url.replace('db.eurbslkwzxlluwgmwtjs.supabase.co','example.test'),url.replace('muvlk_bot_runtime','muvlk_bot_import')])assert.throws(()=>botDatabaseOptions({MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',MUVLK_BOT_DATABASE_URL:bad}));
+  assert.throws(()=>botDatabaseOptions({MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',MUVLK_BOT_DATABASE_URL:url,MUVLK_BOT_DATABASE_CA_PEM_BASE64:'not-a-cert'}));
+  assert.throws(()=>botDatabaseOptions({NODE_ENV:'test',RENDER:'true',MUVLK_BOT_TEST_DATABASE:'1',MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',MUVLK_BOT_DATABASE_URL:url.replace('db.eurbslkwzxlluwgmwtjs.supabase.co','127.0.0.1')}));
 });
 test('Complete process/local-filesystem loss retains pairing, key deletions and inbox after clean remote restart',async()=>{
   const f=fixture(),db=memoryDatabase(f.records);
@@ -60,8 +60,8 @@ for(const position of ['before','after'])test('A '+position+'-commit failure pre
 });
 test('Uncertain sends survive restart and are never automatically resent; ACK retries do not resend',async()=>{
   const f=fixture(),db=memoryDatabase(f.records);let store=await openRemoteStore({backend:db.backend(),secret:f.secret});let sends=0,ackFails=true;
-  const item={id:'synthetic-review',to:'12025550102',text:'synthetic'};
-  const options=()=>({config:()=>({apiUrl:'https://example.test',bridgeSecret:'synthetic'}),connected:()=>true,storage:store.document('notification-delivery.json'),
+  const item={id:'synthetic-review',to:'12025550102',type:'payment_review',text:'synthetic'};
+  const options=()=>({config:()=>({apiUrl:'https://example.test',bridgeSecret:'synthetic',adminNumbers:'12025550102'}),connected:()=>true,storage:store.document('notification-delivery.json'),
     send:async()=>{sends++;return {key:{id:'synthetic-msg'}};},fetcher:async(_url,opts)=>opts?.method==='POST'?{ok:!ackFails}:{ok:true,json:async()=>({notifications:[item]})}});
   await assert.rejects(createNotificationDelivery(options()).pump());await store.release();
   store=await openRemoteStore({backend:db.backend(),secret:f.secret});ackFails=false;await createNotificationDelivery(options()).pump();assert.equal(sends,1);

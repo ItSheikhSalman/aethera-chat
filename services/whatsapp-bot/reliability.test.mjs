@@ -64,9 +64,9 @@ test('Durable inbox deduplicates concurrent events and survives restart without 
 test('Delivery intent survives uncertain sends; acknowledged duplicates do not resend', async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'muvlk-uncertain-'));
   let sends = 0, fail = true;
-  const options = { ledgerFile: path.join(folder, 'ledger.json'), config: () => ({ apiUrl: 'https://example.test', bridgeSecret: 'test' }), connected: () => true,
+  const options = { ledgerFile: path.join(folder, 'ledger.json'), config: () => ({ apiUrl: 'https://example.test', adminNumbers: '12025550199', bridgeSecret: 'test' }), connected: () => true,
     send: async () => { sends++; if (fail) throw new Error('Uncertain delivery'); return { key: { id: 'MSG1' } }; },
-    fetcher: async (url, opts) => opts?.method === 'POST' ? { ok: true } : { ok: true, json: async () => ({ notifications: [{ id: 'notice1', to: '12025550199', text: 'Mock' }] }) } };
+    fetcher: async (url, opts) => opts?.method === 'POST' ? { ok: true } : { ok: true, json: async () => ({ notifications: [{ id: 'notice1', to: '12025550199', type: 'payment_review', text: 'Mock' }] }) } };
   await assert.rejects(createNotificationDelivery(options).pump()); fail = false;
   await assert.rejects(createNotificationDelivery(options).pump(), /reconciliation/); assert.equal(sends, 1);
   options.ledgerFile = path.join(folder, 'success.json');
@@ -80,9 +80,9 @@ test('Corrupt delivery ledgers fail closed on every attempt', async () => {
 });
 test('Graceful drain waits for active delivery before releasing state', async () => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'muvlk-drain-')); let release, drained = false;
-  const delivery = createNotificationDelivery({ ledgerFile: path.join(folder, 'ledger.json'), config: () => ({ apiUrl: 'https://example.test' }), connected: () => true,
+  const delivery = createNotificationDelivery({ ledgerFile: path.join(folder, 'ledger.json'), config: () => ({ apiUrl: 'https://example.test', adminNumbers: '12025550199' }), connected: () => true,
     send: () => new Promise(resolve => { release = () => resolve({ key: { id: 'MSG' } }); }),
-    fetcher: async (url, options) => options?.method === 'POST' ? { ok: true } : { ok: true, json: async () => ({ notifications: [{ id: 'notice', to: '12025550199', text: 'Mock' }] }) } });
+    fetcher: async (url, options) => options?.method === 'POST' ? { ok: true } : { ok: true, json: async () => ({ notifications: [{ id: 'notice', to: '12025550199', type: 'payment_review', text: 'Mock' }] }) } });
   const pumping = delivery.pump(); while (!release) await flush();
   const draining = delivery.drain().then(() => { drained = true; }); await flush(); assert.equal(drained, false);
   release(); await pumping; await draining; assert.equal(drained, true);

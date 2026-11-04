@@ -1,212 +1,89 @@
 # Private bot configuration for the existing Render service
 
-Current continuation: the opt-in remote backend is implemented in
-[Supabase private bot state](SUPABASE_PRIVATE_BOT_STATE.md). It requires a new
-private schema and dedicated roles in the existing project, plus approved import
-and activation. None has been provisioned. The protected disabled import below
-is preserved unchanged; its persistent-mount blocker describes that earlier
-backend, not the newly implemented remote option.
+Current status: the owner verified initialization of the private bot schema in
+`muvlk-production`; no bot auth is imported and no worker is activated. See
+[activation handoff](PRIVATE_BOT_ACTIVATION.md) for role credentials, pairing,
+backup and exact remaining operator actions. Keep the existing single Free
+service `muvlk`, signaling URL `https://muvlk.onrender.com`, `/healthz`, `/v1`,
+one public port and Auto-Deploy OFF.
 
-Prepared 2026-11-04 against canonical commit
-`7aed28ede8946f0705bb5d825e4d7a119124dba4`. This is preparation only: no Render
-setting, deployment, live WhatsApp session, production record or GitHub branch
-was changed. The owner reports that the `muvlk` Environment dashboard currently
-contains only `PORT`; its value and inherited environment groups were not read.
+## Remote backend environment
 
-**The existing bot cannot safely activate on Render Free with environment
-variables alone.** `stateGuard.mjs` requires a separate durable Linux mount and
-rejects the root filesystem, overlay, tmpfs and ramfs. The existing Free service
-has no compatible persistent disk. Keep `MUVLK_BOT_ENABLED=0`. Declaring
-`persistent-volume`, setting the billing assertion or choosing an arbitrary
-directory does not create durable storage. No second service or paid resource
-is proposed, and the storage guard has not been weakened.
+The source supports `supabase-postgres-v1` with no local auth files or durable
+Render disk. The older `persistent-volume` backend still requires its real
+separate durable mount; its storage guards have not been weakened.
 
-## Prepared private import
-
-`D:\MuvlkSecrets\render-private-bot-20261104\render.disabled.env` is outside the
-canonical Git repository, restricted to the creating owner and SYSTEM. It is a
-disabled-bot draft, not a completed activation configuration. It preserves the
-existing `PORT` by omitting it. It contains an existing bridge secret and the
-configured bot/admin numbers read from the preserved legacy bot settings. No
-credential values, QR codes or account numbers belong in this document or Git.
-
-The existing legacy bridge and numbers must be compared privately with the
-website's deployed values before activation. Existing owner-only Vercel import
-directories could not be read from the agent session; their ACLs remain intact.
-The legacy `settings.json.sessionSecret` was deliberately not copied: the
-effective encryption root for the intended pairing backup is not yet established.
-No Supabase password, service-role key, migrator credential, website session
-root, pairing data, fresh secret or placeholder credential is in the draft.
-
-## Mandatory and already configured variables
-
-| Variable | Requirement and prepared value |
+| Variable | Requirement |
 | --- | --- |
-| `PORT` | Already configured according to the owner. Preserve it; do not add a second bot port. Source prioritizes it over `SIGNALING_PORT`. |
-| `NODE_ENV` | Set `production`; prepared. Required for intended production security behavior, although the code can boot without it. |
-| `MUVLK_BOT_ENABLED` | `0` in the draft. Only `0`, `1` or unset are accepted. Unset disables the worker; `1` requires all following gates. |
-| `MUVLK_API_URL` | `https://muvlk.vercel.app`; prepared. Worker requires a bare HTTPS origin, with no credentials, query, fragment or path. |
-| `MUVLK_BOT_STATE_DIR` | Required for enabled worker: absolute path on an approved separate persistent mount. Omitted; no eligible Render Free mount exists. |
-| `MUVLK_BOT_STORAGE_POLICY` | Must equal `persistent-volume`; prepared as the required policy, not proof of storage. |
-| `MUVLK_BILLING_DURABILITY_CONFIRMED` | Must be `1` after actual website billing durability verification. Draft is `0` because readiness has not been reverified. |
-| `WHATSAPP_STATE_SECRET` | Required stable existing pairing encryption root, at least 32 characters. Omitted pending provenance/matching backup verification. Never rotate it to make restoration pass. |
-| `WHATSAPP_BRIDGE_SECRET` | At least 32 characters and identical to the website's private bridge secret. Existing legacy value copied; deployed equality remains unverified. |
-| `WHATSAPP_BOT_NUMBER` | Prepared from existing settings. Operational identity pin; code otherwise falls back to `settings.json.botNumber` and can learn an unset identity. Confirm the intended linked account privately. |
-| `WHATSAPP_ADMIN_NUMBERS` | Prepared from existing settings as comma-separated normalized country-code numbers. Code falls back to settings; an empty list permits no payment administrators. Must agree with the website's allowlist. |
+| `PORT` | Already configured according to owner evidence. Preserve its value. |
+| `NODE_ENV` / `NODE_VERSION` | Production / Node 24. |
+| `MUVLK_BOT_ENABLED` | Keep `0` until separately approved activation. Unset also disables the bot. |
+| `MUVLK_BOT_STORAGE_POLICY` | `supabase-postgres-v1`. |
+| `MUVLK_BOT_SUPABASE_PROJECT_REF` | `eurbslkwzxlluwgmwtjs`; new mandatory project pin. |
+| `MUVLK_BOT_DATABASE_URL` | Dedicated `muvlk_bot_runtime` URL, database postgres, actual project direct/pooler hostname. Never administrator/migrator/import credentials. |
+| `MUVLK_BOT_DATABASE_CA_PEM_BASE64` | Optional verified PEM CA bundle if required by the provider; system certificate trust otherwise. TLS and hostname verification are always enabled. |
+| `WHATSAPP_STATE_SECRET` | Exact new pairing root matching the separately approved fresh session/import. Preserve legacy roots independently. |
+| `WHATSAPP_BRIDGE_SECRET` | Existing secret, privately confirmed equal to the website value. |
+| `WHATSAPP_BOT_NUMBER` | Pinned normalized account; must match paired/imported state. |
+| `WHATSAPP_ADMIN_NUMBERS` | Nonempty normalized comma-separated allowlist, exactly matching imported settings and approved website administrators. |
+| `MUVLK_API_URL` | `https://muvlk.vercel.app`, bare HTTPS origin. |
+| `MUVLK_BILLING_DURABILITY_CONFIRMED` | `1` only after actual website shared billing durability verification. |
 
-Other mandatory state is not representable by environment variables: protected
-`settings.json` with explicitly approved `autoConnect: true`, registered encrypted
-`auth_session/creds.json` and keys, complete `event-inbox.json`,
-`notification-delivery.json`, `.volume-id.json` and a valid matching
-`.restore-verified.json` no older than 30 days. Directory/file ownership and
-permissions, authenticated state contents and the exclusive `.bot-instance.lock`
-are checked at startup. All earlier writers must be stopped before activation;
-separate copies of a volume do not share a lease.
+Required non-environment state: registered auth, settings with approved
+`autoConnect:true`, complete real inbox/ledger, initialized remote namespace and
+no conflicting lease. The runtime validates all of these before connecting.
 
-## Optional variables and defaults
+Do not set local path overrides (`MUVLK_BOT_STATE_DIR`, `MUVLK_BOT_SETTINGS_FILE`,
+`WHATSAPP_AUTH_DIR`, `WHATSAPP_PASSWORD_FILE`, `MUVLK_BOT_DELIVERY_FILE`,
+`MUVLK_BOT_INBOX_FILE`) in remote mode. Do not put import passwords, pairing or
+import approval flags, backup keys, control passwords or owner credentials on
+Render. The temporary import login is disabled after import/read-back.
 
-| Variables | Contract/default; draft decision |
-| --- | --- |
-| `NODE_VERSION` | Hosting toolchain selector, not read by application code. Prepared `24`, consistent with existing service configuration. |
-| `SIGNALING_HOST` | Defaults to `0.0.0.0` with `PORT`, `RENDER` or production. Prepared explicitly. |
-| `ALLOWED_ORIGINS` | Prepared `https://muvlk.vercel.app`. Source also defaults to two labeled development origins; confirm any additional authorized SDK website origins before applying. |
-| `SIGNALING_PORT` | Fallback `8080` only when `PORT` is absent; omit on Render. |
-| `WHATSAPP_MONITOR_INTERVAL_MS` | Integer 1000-3600000; prepared default `300000`. Combined worker always enables its monitor. |
-| `MAX_ROOM_PEERS`, `ROOM_TTL_SECONDS`, `MAX_ROOMS_PER_IP` | Defaults `10`, `1800`, `20`; omitted/preserved. |
-| `MAX_WS_FRAME_BYTES`, `RATE_LIMIT_MESSAGES_PER_SECOND`, `MAX_JOINS_PER_IP_PER_MINUTE` | Defaults `131072`, `60`, `30`; omitted/preserved. |
-| `MAX_CONNECTIONS_PER_IP`, `MAX_MALFORMED_FRAMES_PER_WINDOW` | Defaults `50`, `10`; omitted/preserved. |
-| `TURN_HOST`, `TURN_SHARED_SECRET`, `TURN_REALM` | Conditional on an actual configured TURN server. Defaults are local host/realm and empty secret, disabling issuance. No values invented or added. |
-| `TURN_CREDENTIAL_TTL_SECONDS`, `RATE_LIMIT_TURN_CREDENTIALS_PER_SOCKET` | Defaults `1800`, `5`; only useful with verified TURN configuration. |
-| `MUVLK_INTEGRATION_ENABLED`, `MUVLK_INTEGRATION_APPLICATIONS` | Developer SDK signaling is off unless enabled `1` with a valid private application registry. Omitted; never invent application secrets or replace a deployed registry. |
-| `TRUST_PROXY` | Off unless `1`; only enable after verifying the trusted Render proxy/header boundary for integration HTTPS and client-IP checks. Omitted. |
-| `RENDER`, `RENDER_EXTERNAL_URL` | Platform-provided context; do not fabricate them in the import. |
+Optional signaling, TURN and SDK integration variables retain existing source
+contracts. Preserve `ALLOWED_ORIGINS`, `SIGNALING_HOST`, admission limits and
+existing authorized integration registry. Do not invent TURN credentials or
+copy website application encryption roots. Monitor interval defaults to 300000
+milliseconds; the remote outbox poll is 15 seconds. No bot HTTP port is needed.
 
-The guard derives `MUVLK_BOT_SETTINGS_FILE`, `WHATSAPP_AUTH_DIR`,
-`WHATSAPP_PASSWORD_FILE`, `MUVLK_BOT_DELIVERY_FILE` and `MUVLK_BOT_INBOX_FILE`
-under `MUVLK_BOT_STATE_DIR`. Omit custom values in combined mode; conflicting
-paths are rejected. `settings.mjs` loads its local `.env` only after the worker
-guard, so guard-required production secrets must be in the service environment.
+## Exact combined build and start
 
-Standalone-only controls: `WHATSAPP_HOST`, `WHATSAPP_PORT`,
-`WHATSAPP_CONTROL_ORIGIN`, `WHATSAPP_CONTROL_PASSWORD`, `WHATSAPP_HEALTH_TOKEN`
-and `WHATSAPP_MONITOR_ENABLED` are not required by the combined background worker.
-Keep their existing private values for authorized local pairing; do not expose
-the standalone control server through Render. `SESSION_SECRET` is a legacy
-encryption fallback outside the production guard, not a replacement for the
-required explicit `WHATSAPP_STATE_SECRET`.
-
-Meta Cloud API tokens and `WHATSAPP_PHONE_NUMBER_ID` belong to a different
-provider. They are not required by this Baileys worker. Do not configure
-`WHATSAPP_BRIDGE_URL` to a removed public `/bot/api/send` endpoint.
-
-## Supabase, encryption and administration
-
-The worker has no direct Supabase/PostgreSQL client contract. It calls website
-POST `/api/wa/webhook` and GET/POST `/api/wa/outbox` with the private bridge bearer
-secret. The website owns OTP, account sessions, orders, payment approval and
-encrypted shared-state persistence. Leave its existing `muvlk-production`
-database, TLS settings, runtime credentials and encryption roots in Vercel.
-The worker needs none of its database administrator/migrator passwords.
-
-Pairing keys use the existing HKDF/AES-256-GCM format with
-`WHATSAPP_STATE_SECRET`. The same root is used to authenticate offline recovery;
-there is no separate `SUPABASE_RECOVERY_KEY` or invented recovery-key variable.
-Settings, inbox and ledger are access-controlled operational files, not all
-application-encrypted. Protect the entire durable volume and independent backup.
-No remote Supabase storage adapter for these bot files/leases is implemented.
-
-The runtime accepts only supported commands from resolved phone-number identities.
-Contextual `done` is rejected before the website dispatch unless the sender is
-allowlisted. Website code independently checks that administrator and the exact
-recorded payment review. Duplicate events, uncertain sends and outbox ACKs retain
-their existing fail-closed behavior. `login` and `otp` remain available for the
-existing Developer Portal flow; **this is administrator-only payment control,
-not administrator-only reception of every WhatsApp message**. Changing that
-authentication policy requires choosing the replacement developer login flow.
-
-## Exact combined build/start configuration
-
-Prepare the service with the repository root as its root directory (blank in
-Render), so both service folders are available. The current live root/build/start
-settings have not been inspected and must not be inferred from the Blueprint.
-
-Build command:
+Use repository root (blank Render Root Directory), not the signaling subfolder.
+Both service folders must be available. Existing provider settings still need
+read-only comparison before any separately approved change.
 
 ```sh
 npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
 ```
 
-Start command:
-
 ```sh
 node --max-old-space-size=192 services/signaling-server/combined.mjs
 ```
 
-One public listener uses the existing `PORT`, `/healthz` and WebSocket `/v1`.
-Combined `/health` is generic. Public `/bot`, `/bot/*`, `/botwa`, `/v1/bot` and
-`/api/send` are 404. The child has no HTTP server and a 128 MiB V8 heap cap; it
-does not forward raw output or QR images. Bot absence/startup refusal/crash leaves
-signaling available; invalid top-level configuration can still refuse startup.
-Heap caps are not total RSS limits, and a shared service OOM can affect both
-processes. Paired Free-plan memory/CPU, external connectivity and spin-down
-behavior are not verified by synthetic tests. Keep Auto-Deploy OFF.
+The child worker has a 128 MiB heap cap and no HTTP listener or public QR.
+Bot absence/refused startup/crash leaves signaling running. `/healthz` and
+WebSocket `/v1` remain unchanged; health responses do not reveal bot credentials.
+`/bot`, `/botwa`, `/v1/bot` and public pairing/control endpoints remain absent.
+Heap limits are not total RSS limits; paired CPU/memory and Free sleep/restart
+behavior still need real measurement after approved activation. Shared host OOM
+can affect signaling too. No second service or paid resource is needed by code.
 
-## Private pairing and recovery procedure (not executed)
+## Private administration and configuration provenance
 
-1. Resolve durable storage and authoritative state first. Recover the existing
-   account's real inbox/ledger and exact encryption root; historical evidence
-   reports a missing legacy inbox. A missing history file is not an empty history.
-   For a fresh identity, obtain explicit approval for that distinct account and
-   its legitimately empty initial stores. Do not touch old state or production
-   records to bootstrap it.
-2. After separate pairing/connection approval, use a protected local owner
-   directory with all five standalone paths explicitly configured. Supply the
-   approved account, allowlist, bridge, state key and existing control password
-   privately. Keep `autoConnect: false` before the operator's deliberate connect.
-   Use a separate local process environment, `WHATSAPP_HOST=127.0.0.1`, an unused
-   local `WHATSAPP_PORT`, and a matching loopback `WHATSAPP_CONTROL_ORIGIN`.
-   No inherited Render `PORT`/`RENDER`/public origin or production guard-bypass
-   configuration should be used for local first-pairing development mode.
-3. In that private local environment, the existing entry is
-   `node services/whatsapp-bot/server.mjs`. The owner opens the authenticated
-   loopback panel and scans the QR using the intended account's Linked devices.
-   Do not tunnel, reverse proxy or publish this panel, share the QR/password,
-   attach it to signaling, or run it on Render. This step connects to WhatsApp
-   and is not authorized by configuration preparation alone.
-4. Verify the linked number. Approve future automatic reconnection explicitly,
-   then stop the local process normally and drain auth/inbox/ledger writes.
-   Prove every previous writer is stopped; never steal a crash lease. Reconcile
-   uncertain sends and preserve a private consistent offline backup.
-5. On the authorized persistent Linux destination, use the existing bounded
-   recovery command with the original key supplied privately in the environment:
+This worker accepts only allowlisted contextual `done` approvals. Developer
+`login`/`otp` commands and customer notifications are disabled, including for
+admins. The website outbox filter in this feature release prevents customer
+records from blocking admin reviews; existing excluded records stay untouched.
+The website's existing OTP routes are not a replacement authentication channel.
+The private bot cannot deliver their developer login messages.
 
-   ```text
-   node services/whatsapp-bot/recover-state.mjs restore --source <offline-state-backup> --destination <new-empty-private-state-directory-on-persistent-mount> --profile large-session-v1 --quiesced
-   ```
+`D:\MuvlkSecrets\render-private-bot-20261104\render.disabled.env` is the preserved
+historical persistent-volume draft. Do not upload it as a completed remote
+configuration. The separate owner-only candidate credential/root package is
+`D:\MuvlkSecrets\private-bot-activation-20261104`; no values are installed.
+A final private import cannot be completed until the actual custom-role host,
+certificate trust and passwords work, and website bridge/account/allowlist
+settings are privately confirmed. No Render settings were changed here.
 
-   The source must be a reviewed complete state tree, including settings and
-   actual inbox/ledger. This command does not pair/send; it verifies authenticated
-   records and a matching copy, preserves the source and creates restore markers.
-   The 16384-entry profile supports the historical large session. Failed copies
-   stay uncertified; no forced retry into a partial destination. Keep the backup
-   independent of the only live volume.
-6. Only after storage, website durability, secret/number equality, source release
-   and single-writer checks pass, request activation approval. Then complete the
-   two omitted import variables, set billing confirmation and bot enablement to
-   `1`, and apply the reviewed combined configuration. Render Free currently
-   cannot pass the mount requirement, so stop before this step. No environment
-   flag, fake receipt, public pairing endpoint or development mode fixes that.
-
-## Evidence and remaining operator inputs
-
-Sanitized current test/import evidence is in
-`artifacts/render-bot-config-20261104/FINAL_REPORT.md`. The private draft has not
-been uploaded. Current missing inputs are compatible durable storage; the exact
-existing pairing root and complete authoritative offline state; privately
-confirmed deployed bridge/account/allowlist equality and website durability;
-and separate pairing/activation authorization. If every WhatsApp contact must
-be admin-only, the developer OTP replacement is also a product decision.
-
-Source contracts: `services/signaling-server/{server.js,combined.mjs,botWorker.mjs}`,
-`services/whatsapp-bot/{worker.mjs,stateGuard.mjs,stateRecovery.mjs,settings.mjs,
-runtime.mjs,security.mjs,bridge.mjs}` and `src/lib/server/whatsappAuth.js`.
+See [fresh pairing](PRIVATE_BOT_FRESH_PAIRING.md) and
+[Supabase state](SUPABASE_PRIVATE_BOT_STATE.md). Evidence is in
+`artifacts/private-admin-bot-activation-20261104/FINAL_REPORT.md`.
