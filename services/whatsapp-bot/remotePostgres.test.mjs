@@ -6,6 +6,7 @@ import pg from 'pg';
 import {postgresBackend,openRemoteStore,botDatabaseOptions} from './remoteStore.mjs';
 import {acquireRemoteBotState} from './remoteState.mjs';
 import {fixture} from './remoteFixtures.mjs';
+import {productionInitializationSql} from '../../scripts/lib/bot-production-initialization.mjs';
 
 test('Isolated PostgreSQL: private schema, least privileges, transactional import, leases and filesystem-free recovery',
   {skip:!process.env.MUVLK_BOT_TEST_ADMIN_URL},async t=>{
@@ -23,7 +24,22 @@ test('Isolated PostgreSQL: private schema, least privileges, transactional impor
     const preflightSql=await fs.readFile(new URL('./sql/000-production-preflight.sql',import.meta.url),'utf8');
     const inspect=async()=>{const result=await admin.query(preflightSql);return result.find(r=>r.rows?.[0]?.sanitized_preflight)?.rows[0].sanitized_preflight;};
     const before=await inspect();assert.equal(before.read_only,'on');assert.equal(before.new_resource_conflicts.schema_exists,false);assert.deepEqual(before.new_resource_conflicts.existing_role_names,[]);
-    await admin.query(await fs.readFile(new URL('./sql/001-private-state.sql',import.meta.url),'utf8'));
+    const migrationSql=await fs.readFile(new URL('./sql/001-private-state.sql',import.meta.url),'utf8');
+    await t.test('Nonsuperuser provisioning requires owner-role authority and a failed transaction creates nothing',async()=>{
+      await admin.query("CREATE ROLE provision_probe LOGIN CREATEROLE INHERIT NOSUPERUSER; ALTER ROLE provision_probe PASSWORD '"+password+"'");
+      await admin.query('GRANT CREATE ON DATABASE '+url.pathname.slice(1)+' TO provision_probe');
+      const provisioner=new pg.Client(options('provision_probe'));await provisioner.connect();
+      try{
+        await provisioner.query("SET createrole_self_grant = ''");
+        await assert.rejects(provisioner.query(migrationSql),{code:'42501'});
+        await provisioner.query('ROLLBACK');
+        assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_roles WHERE rolname LIKE 'muvlk_bot_%'")).rows[0].n,0);
+        // PostgreSQL 16+ grants only the provisioning session's login access to
+        // roles it creates; no bot role inherits the provisioning authority.
+        await provisioner.query(productionInitializationSql(migrationSql));
+        assert.equal((await provisioner.query('SHOW createrole_self_grant')).rows[0].createrole_self_grant,'');
+      }finally{await provisioner.end();}
+    });
     await t.test('Read-only preflight lists the exact manifest and muvlk_state remains unchanged',async()=>{
       const after=await inspect();assert.equal(after.read_only,'on');assert.equal(after.application_schema.catalog_fingerprint_md5,before.application_schema.catalog_fingerprint_md5);
       assert.deepEqual(after.bot_tables.map(t=>t.name).sort(),['namespace','records']);assert.equal(after.bot_functions.length,8);
@@ -32,6 +48,32 @@ test('Isolated PostgreSQL: private schema, least privileges, transactional impor
       for(const name of deniedRoles.filter(r=>r!=='public_only_probe')){const role=after.role_access.find(r=>r.role===name);assert(!role.bot_schema_usage&&!role.bot_schema_create);assert.deepEqual(role.bot_table_privileges,[]);assert.deepEqual(role.bot_executable_functions,[]);assert.deepEqual(role.bot_role_memberships,[]);}
       assert.equal(after.role_access.find(r=>r.role==='muvlk_bot_runtime').application_table_access,false);
       assert.deepEqual((await admin.query('SELECT * FROM muvlk_state.records')).rows,[{id:1,envelope:'preserved-encrypted-canary'}]);
+    });
+    const verificationSql=await fs.readFile(new URL('./sql/002-production-initialization-verify.sql',import.meta.url),'utf8');
+    const verifyInitialization=async()=>{
+      const results=await admin.query(verificationSql);
+      return results.find(r=>r.rows?.[0]?.sanitized_initialization_verification)?.rows[0].sanitized_initialization_verification;
+    };
+    await t.test('Initialization verifier accepts only the empty restricted namespace and leaves application data unchanged',async()=>{
+      const result=await verifyInitialization();
+      assert.equal(result.stage,'EMPTY_SCHEMA_ONLY_BEFORE_IMPORT');assert.equal(result.all_checks_pass,true);
+      assert(Object.values(result.checks).every(v=>v===true));assert.equal(result.passwords_pairing_envelopes_read,false);
+      assert.equal((await inspect()).application_schema.catalog_fingerprint_md5,before.application_schema.catalog_fingerprint_md5);
+      assert.deepEqual((await admin.query('SELECT * FROM muvlk_state.records')).rows,[{id:1,envelope:'preserved-encrypted-canary'}]);
+    });
+    await t.test('Initialization verifier catches exposed grants, role escalation, missing grants and already initialized state',async()=>{
+      const mutations=[
+        ['GRANT USAGE ON SCHEMA muvlk_bot_state TO PUBLIC','REVOKE USAGE ON SCHEMA muvlk_bot_state FROM PUBLIC','schema_grants'],
+        ['GRANT muvlk_bot_owner TO muvlk_bot_runtime','REVOKE muvlk_bot_owner FROM muvlk_bot_runtime','bot_roles_have_no_memberships'],
+        ['REVOKE EXECUTE ON FUNCTION muvlk_bot_state.claim(uuid) FROM muvlk_bot_runtime','GRANT EXECUTE ON FUNCTION muvlk_bot_state.claim(uuid) TO muvlk_bot_runtime','function_grants'],
+        ['UPDATE muvlk_bot_state.namespace SET initialized=true','UPDATE muvlk_bot_state.namespace SET initialized=false','empty_uninitialized_namespace'],
+      ];
+      for(const [change,restore,check] of mutations){
+        await admin.query(change);
+        try{const result=await verifyInitialization();assert.equal(result.all_checks_pass,false);assert.equal(result.checks[check],false);}
+        finally{await admin.query(restore);}
+      }
+      assert.equal((await verifyInitialization()).all_checks_pass,true);
     });
     for(const role of ['muvlk_bot_runtime','muvlk_bot_import'])await admin.query("ALTER ROLE "+role+" PASSWORD '"+password+"'");
     await t.test('PUBLIC-only, anon, authenticated, website roles, authenticator and service_role cannot access any bot object or role',async()=>{

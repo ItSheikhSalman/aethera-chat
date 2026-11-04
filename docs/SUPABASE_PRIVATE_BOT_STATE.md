@@ -5,6 +5,11 @@ Current production gate and reviewed SQL manifest:
 read-only legacy check authenticated one credential record with its existing
 key, but that record is not registered and its inbox is absent. Production
 import/activation remains blocked; no guard or historical data was changed.
+The owner has since reported the production read-only preflight passed: existing
+application schema present, bot schema/roles absent, database 11,015,859 bytes,
+16 observed connections of 60 configured. Read the
+[initialization procedure](PRIVATE_BOT_INITIALIZATION_PROCEDURE.md) for the
+separately pinned empty-schema application and post-check. No DDL has run.
 
 Status: **IMPLEMENTED and locally tested; NOT provisioned or activated.**
 Target after approval: existing `muvlk-production` project,
@@ -53,7 +58,10 @@ guarantee that the shared signaling/bot service fits every Free workload.
 
 ## Encryption and recovery contract
 
-`WHATSAPP_STATE_SECRET` stays the exact existing effective pairing root. No
+For recovery of an existing session, `WHATSAPP_STATE_SECRET` stays its exact
+existing effective pairing root. A separately approved fresh identity/session
+uses its own pinned root without changing any legacy root or backup; see
+[fresh pairing](PRIVATE_BOT_FRESH_PAIRING.md). No
 website `SESSION_SECRET`, database credential or application encryption root is
 rotated or repurposed. Existing `muvlk-wa-auth-v1` HKDF/AES-256-GCM authentication
 records are preserved. A separate HKDF purpose, `whatsapp-remote-state-v1`, derives
@@ -239,7 +247,9 @@ transactions, unchanged unrelated canary data, encrypted local-source import,
 complete filesystem-independent recovery, 12,302 auth records, wrong roots,
 tampering, CAS conflicts, duplicate leases, uncertain commits/sends and ACK retry.
 
-Live Supabase quotas/privileges/pooler TLS, Render connectivity, real-history
+The owner-reported absent-resource catalog and size/connection results are now
+accepted production evidence; post-creation grants still require verification.
+Current Free quotas/pooler TLS, Render connectivity, real-history
 authority, real pairing validity and paired resource use remain unverified.
 No production SQL, credentials, bot connection, setting, deployment, Git push
 or production data change was performed. Existing developer WhatsApp OTP is

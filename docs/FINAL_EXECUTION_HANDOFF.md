@@ -3,8 +3,13 @@
 Latest local continuation: `feature/private-bot-production-preflight` implements
 the opt-in encrypted Supabase bot-state backend and the reviewed read-only
 production preflight. Read `PRIVATE_BOT_PRODUCTION_PREFLIGHT.md` and its SQL
-manifest before older storage-blocker notes below. Production access is blocked
-by runner networking. The legacy candidate key authenticates one encrypted
+manifest before older storage-blocker notes below. The owner has completed the
+read-only production catalog preflight successfully (11,015,859 database bytes,
+16/60 connections, no new-resource conflicts). Empty-schema initialization and
+fresh private pairing procedures are prepared in
+`PRIVATE_BOT_INITIALIZATION_PROCEDURE.md` and `PRIVATE_BOT_FRESH_PAIRING.md`;
+production application approval remains PENDING. The agent has not connected to
+the production database or executed DDL. The legacy candidate key authenticates one encrypted
 credential record, but that record is unregistered and its inbox is missing;
 import/activation remains blocked. No production schema, live bot, deployment or
 main update is approved. Exact current commit and sanitized results are recorded

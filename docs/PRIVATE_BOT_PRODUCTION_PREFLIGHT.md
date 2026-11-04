@@ -1,9 +1,11 @@
 # Private bot production preflight: eurbslkwzxlluwgmwtjs
 
-Status on 2026-11-04: **source reviewed and locally tested; production gate
-BLOCKED; schema/import/connection/deployment approval NOT granted.** This
-document supersedes earlier unverified key-continuity assumptions. It does not
-authorize running the migration.
+Status on 2026-11-04: **owner-reported production read-only preflight PASSED;
+empty-schema initialization prepared; approval PENDING.** Import, pairing,
+connection and deployment remain unapproved. The owner's latest sanitized
+results supersede the earlier runner-network block for those reported fields.
+No production DDL has run. See the exact next-step procedure in
+[PRIVATE_BOT_INITIALIZATION_PROCEDURE.md](PRIVATE_BOT_INITIALIZATION_PROCEDURE.md).
 
 ## Exact SQL manifest
 
@@ -11,12 +13,27 @@ The machine-readable review manifest is
 `docs/manifests/private-bot-production-sql.json`. SHA-256 covers UTF-8 text with
 LF line endings and no BOM so Windows checkout conversion cannot silently change
 the reviewed SQL's meaning. Run `node scripts/verify-bot-production-manifest.mjs`
-to verify both files and the exact resource list before any operator action.
+to verify all pinned SQL and the exact resource list before any operator action.
+
+The original migration hash remains
+`793e7ead8b941ec5ca9daf136c8b7def34872b1e932f436d14e6392cf18f723d`.
+The prepared production initialization hash is
+`b31ec1febd649f04d7721c6bd440d8a6107a35afe47c3c21ea598e97639e750e`.
+It is the unchanged migration plus transaction-local
+`SET LOCAL createrole_self_grant = 'inherit,set'` immediately after `BEGIN`.
+This PostgreSQL 16+ provisioning requirement was verified on local PostgreSQL
+17.6 with a nonsuperuser CREATEROLE operator. With the default empty setting,
+the original migration fails with SQLSTATE 42501 and creates no roles.
+The setting gives only the creating operator membership in the new roles;
+bot roles never inherit the operator's authority. It resets at COMMIT/ROLLBACK.
+It does not alter global settings or existing role memberships.
 
 | File | Scope |
 | --- | --- |
 | `services/whatsapp-bot/sql/000-production-preflight.sql` | Read-only catalog/size/connection inspection; one sanitized JSON result, ends with ROLLBACK. No records, keys, role passwords or function bodies are read. |
 | `services/whatsapp-bot/sql/001-private-state.sql` | Proposed one-time transaction creating exactly the resources below. Application requires separate explicit approval after the production gates pass. |
+| `services/whatsapp-bot/sql/002-production-initialization-verify.sql` | Read-only post-initialization assertions; empty state, exact grants/resources, isolation. Ends with ROLLBACK. |
+| `artifacts/bot-production-initialization/INITIALIZE_REVIEWED.sql` | Offline-generated production application file; pinned original migration plus the transaction-local operator setting. Review and approve this exact hash before execution. |
 
 Schema: `muvlk_bot_state`, owned by new NOLOGIN role `muvlk_bot_owner`.
 Tables: `muvlk_bot_state.namespace`, `muvlk_bot_state.records`.
@@ -68,22 +85,29 @@ private runtime wiring and unchanged `/healthz`/WebSocket behavior. Exact curren
 run evidence and commit are recorded under
 `artifacts/bot-production-preflight-20261104/`.
 
-## Production catalog, capacity and connections: blocked remotely
+## Production catalog: owner-reported preflight passed
 
-The database hostname resolves, but connecting to
-`db.eurbslkwzxlluwgmwtjs.supabase.co:5432` is denied with `EACCES`. No database
-authentication was attempted. Fetching https://supabase.com/pricing also fails
-with curl exit 7. Current production size, role grants, schema conflicts,
-Supavisor configuration, plan and account headroom are therefore **NOT VERIFIED**.
+The owner reports successful read-only execution on `eurbslkwzxlluwgmwtjs`:
 
-Minimum independent next action: in the authenticated Supabase dashboard,
-confirm project `eurbslkwzxlluwgmwtjs`, then run only
-`000-production-preflight.sql` in its SQL editor and retain its sanitized JSON.
-The constant project label in SQL is not evidence of the connected project;
-the owner must confirm the dashboard's actual project identity. This is read-only
-and does not initialize bot state. Do not run `001-private-state.sql` yet.
+| Check | Owner-reported result |
+| --- | --- |
+| Read-only | ON |
+| Existing `muvlk_state` | Present |
+| New `muvlk_bot_state` | Absent |
+| Bot role-name conflicts | None |
+| Bot tables/functions, PUBLIC grants, publication memberships | None |
+| Database bytes | 11,015,859 (about 10.51 MiB) |
+| Observed connections / configured maximum | 16 / 60 |
 
-Review these results before requesting schema approval:
+These results match the pinned migration's required absent-resource baseline.
+They are owner-provided production evidence, not a new connection by this agent.
+The complete JSON, application catalog fingerprint, server version, reserved
+connections and operator role privileges were not included in the summary.
+Retain the complete JSON privately and compare it after initialization. An absent
+schema's empty grants/publications do not prove the eventual created schema's
+isolation. The new post-initialization verifier checks that separately.
+
+Remaining execution/activation checks:
 
 - New schema and all three bot role names must be absent. Unexpected existing
   resources require review; do not drop/reuse them or rerun provisioning blindly.
@@ -91,7 +115,9 @@ Review these results before requesting schema approval:
   fingerprint for comparison; the query does not read ciphertext or root values.
 - Confirm actual Free quota and Usage metrics in the dashboard. Historical
   planning values are 500 MB database, 1 GB file Storage and 5 GB uncached egress;
-  they are not current verified account capacity. Storage bucket allowance does
+  they are not current verified account capacity. The reported 11,015,859 bytes
+  is approximately 2.20% of a nominal 500,000,000-byte quota, if that quota still
+  applies. Storage bucket allowance does
   not increase PostgreSQL capacity. The bot cap is 16 MiB encrypted rows plus
   indexes, TOAST/WAL/bloat and backup overhead. Historical synthetic data is about
   3.59 MB, not the size of the authoritative production source.
@@ -99,12 +125,16 @@ Review these results before requesting schema approval:
   observed connection counts. These are PostgreSQL metrics, not Supavisor's
   client limit/pool size or a permanent capacity guarantee. Record those limits
   separately from the dashboard and verify sufficient headroom alongside current
-  website load. Worker uses one pooled connection; import is one offline client.
+  website load. The observed difference of 44 slots is gross headroom at one
+  instant, not an allocation guarantee. Worker uses one pooled connection; import
+  is one offline client. These hosted connection/egress checks gate import and
+  activation; an empty schema does not start either client.
 - Confirm the Data API exposed schemas omit `muvlk_bot_state`, and it has no
   Realtime publication. Keep bot roles out of `authenticator` memberships and
   application roles. Review inherited/PUBLIC access to existing schemas without
   modifying production permissions automatically.
-- After a separately approved schema application, rerun the same read-only query.
+- After a separately approved schema application, rerun the same read-only query
+  and the new `002-production-initialization-verify.sql`.
   Expect two exact tables/eight exact functions and no access or memberships for
   `anon`, `authenticated`, PUBLIC or normal Muvlk roles. Normal provider
   administrators remain privileged; this does not claim to hide state from a
@@ -131,6 +161,11 @@ invent an empty historical inbox or rotate the key to bypass these findings.
 Do not stop an old writer, reconnect the bot or perform that fresh pairing under
 this preflight task. Actual deployed key equality remains unverified.
 
+The owner now requests preparation for fresh pairing. The staged workflow in
+[PRIVATE_BOT_FRESH_PAIRING.md](PRIVATE_BOT_FRESH_PAIRING.md) preserves the legacy
+tree/root and requires a separately approved fresh identity/session, private
+state location and explicit pairing authorization. It has not been executed.
+
 ## Independent encrypted backup and rollback
 
 The owner receipt for 54 protected files verifies byte-preserving owner/SYSTEM
@@ -152,7 +187,8 @@ plaintext archives, root keys, pairing data or password-bearing dumps in Git.
 No backup tool is claimed installed/executed by this document.
 
 For future remote-state disaster recovery, retain a consistent encrypted
-schema-only bot-data snapshot and the separate original pairing root; the schema
+snapshot restricted to the bot schema, including BOTH schema and data, and the
+separate original pairing root; a DDL-only dump and the schema
 name alone is not enough to recover the latest key/ledger changes. Existing
 offline pre-import files become stale once the remote worker writes new state.
 Designate backup frequency and acceptable loss window before activation. Supabase
@@ -161,7 +197,8 @@ Free pause/managed-backup limitations do not constitute a backup strategy.
 Rollback boundaries:
 
 1. Before provisioning, stop at this preflight. There is nothing to roll back.
-2. A failed `001` transaction rolls itself back. An ambiguous connection result
+2. A failed initialization transaction aborts; issue ROLLBACK/close the session
+   if the SQL client leaves it open. An ambiguous connection result
    requires read-only catalog inspection; do not retry/drop resources blindly.
 3. After schema creation but before import, leave the new empty namespace intact
    with the bot disabled. Any role disablement/removal is a separate operator
@@ -184,9 +221,10 @@ writing against newer state. No source rollback changes database records.
 
 ## Minimum next operator action
 
-Run **only the reviewed read-only preflight SQL** in the confirmed project's SQL
-editor and provide its sanitized JSON plus dashboard Free usage/pooler limits.
-In parallel, identify the authoritative registered backup and independent
-encrypted-backup receipt. These are the remaining facts needed before a narrowly
-scoped schema-application approval request. Import, live pairing, deployment and
-main updates remain separately unapproved.
+Review the generated initialization file and the linked procedure. The next
+approval is only for its pinned empty-schema transaction and read-only
+verification on `eurbslkwzxlluwgmwtjs`, subject to the read-only operator/version,
+capacity and API-exposure guards. No passwords, pairing state, import, live
+connection, Render changes, deployment or main update are included. Missing
+registered fresh state and independent recovery evidence block later import/
+activation, not preparation of this empty namespace.

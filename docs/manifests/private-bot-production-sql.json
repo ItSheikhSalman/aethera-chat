@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "targetProjectRef": "eurbslkwzxlluwgmwtjs",
   "productionApplicationApproval": "PENDING",
   "schema": "muvlk_bot_state",
@@ -106,5 +106,20 @@
     "authoritative registered encrypted state with complete inbox and ledger",
     "independent encrypted backup and restoration receipt",
     "explicit schema approval"
-  ]
+  ],
+  "readOnlyInitializationVerification": {
+    "path": "services/whatsapp-bot/sql/002-production-initialization-verify.sql",
+    "sha256_lf_utf8": "abb1ad1d0fcc04df41c7a747332c1256c49c0c36d5c30c10135cd2369df98ce0",
+    "readOnly": true,
+    "stage": "EMPTY_SCHEMA_ONLY_BEFORE_IMPORT"
+  },
+  "productionInitialization": {
+    "reviewFile": "artifacts/bot-production-initialization/INITIALIZE_REVIEWED.sql",
+    "sha256_lf_utf8": "b31ec1febd649f04d7721c6bd440d8a6107a35afe47c3c21ea598e97639e750e",
+    "sourceMigrationUnchanged": true,
+    "transactionLocalSetting": "createrole_self_grant = 'inherit,set'",
+    "minimumPostgresVersion": 160000,
+    "approval": "PENDING",
+    "scope": "Empty schema, three roles, two tables, eight functions, one uninitialized namespace row. No passwords, auth import or activation."
+  }
 }
