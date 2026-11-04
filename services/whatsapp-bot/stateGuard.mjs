@@ -14,7 +14,12 @@ async function regular(file, maxBytes) {
   return readBoundedFile(file, maxBytes);
 }
 
-export async function acquireBotState(env = process.env, { background = false } = {}) {
+export async function acquireBotState(env = process.env, { background = false, onFailure } = {}) {
+  if (env.MUVLK_BOT_STORAGE_POLICY === 'supabase-postgres-v1') {
+    if (!background) throw new Error('Remote state is restricted to the private background worker.');
+    const { acquireRemoteBotState } = await import('./remoteState.mjs');
+    return acquireRemoteBotState(env,{onFailure});
+  }
   const testOnly = env.NODE_ENV === 'test' && !env.RENDER;
   if (!env.MUVLK_BOT_STATE_DIR || !path.isAbsolute(env.MUVLK_BOT_STATE_DIR)) throw new Error('Combined bot requires an absolute protected state directory.');
   if (!testOnly && env.MUVLK_BOT_STORAGE_POLICY !== 'persistent-volume') throw new Error('A verified persistent volume is required; ephemeral hosting is rejected.');

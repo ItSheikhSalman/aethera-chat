@@ -13,29 +13,33 @@ import { createEventInbox } from './inbox.mjs';
 import { writeDurableJSONSync } from './durableFiles.mjs';
 
 let activeRuntime = false;
-export function createBotRuntime({ basePath = '', controlEnabled = true, probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection } = {}) {
+export function createBotRuntime({ basePath = '', controlEnabled = true, probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection, remoteState } = {}) {
+if (remoteState && controlEnabled) throw new Error('Remote state is restricted to the private worker.');
+const readSettings = remoteState ? remoteState.settings : loadSettings;
 const config = () => {
-  const saved = loadSettings();
+  const saved = readSettings();
   return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret };
 };
 if (activeRuntime) throw new Error('Only one bot runtime is allowed per process.');
-loadSettings(); if (controlEnabled) controlPassword();
+readSettings(); if (controlEnabled) controlPassword();
 let stopping = false, started = false, deliveryTimer, pendingEvents = 0, eventQueue = Promise.resolve();
 let monitor;
 const delivered = new Map();
-const inbox = createEventInbox(process.env.MUVLK_BOT_INBOX_FILE || path.join(path.dirname(settingsFile), 'event-inbox.json'));
+const inbox = createEventInbox(process.env.MUVLK_BOT_INBOX_FILE || path.join(path.dirname(settingsFile), 'event-inbox.json'), remoteState?.inbox);
 const logger = pino({ level: 'silent' });
 const connection = connectionFactory({
-  loadAuth: useEncryptedAuthState,
+  loadAuth: remoteState?.loadAuth || useEncryptedAuthState,
+  ...(remoteState ? { archiveAuth: async()=>{ throw new Error('Remote identity requires offline operator recovery.'); }, renderQR: async()=>{ throw new Error('Remote pairing is disabled.'); } } : {}),
   authDir: process.env.WHATSAPP_AUTH_DIR || path.join(root, 'auth_session'), logger,
   onConnected: async client => {
     const connectedPhone = phoneNumber(client.user?.id?.split(':')[0]);
-    const expected = process.env.WHATSAPP_BOT_NUMBER || loadSettings().botNumber;
+    const expected = process.env.WHATSAPP_BOT_NUMBER || readSettings().botNumber;
     if (expected && phoneNumber(expected) !== connectedPhone) {
       throw new Error('The linked WhatsApp number does not match the configured bot number. Update settings or generate a fresh QR for the correct account.');
     }
     if (!expected) {
-      const saved = loadSettings(); saved.botNumber = connectedPhone;
+      if (remoteState) throw new Error('Remote identity must be pinned.');
+      const saved = readSettings(); saved.botNumber = connectedPhone;
       writeDurableJSONSync(settingsFile, saved);
     }
     monitor?.connected(); void monitor?.check();
@@ -56,7 +60,7 @@ const connection = connectionFactory({
       if (message.key.fromMe) {
         const ownText = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
         const ownPhone = connection.status().phone;
-        if (ownText.toLowerCase() !== 'done' || !(process.env.WHATSAPP_ADMIN_NUMBERS || loadSettings().adminNumbers).split(',').map(phoneNumber).includes(ownPhone)) continue;
+        if (ownText.toLowerCase() !== 'done' || !(process.env.WHATSAPP_ADMIN_NUMBERS || readSettings().adminNumbers).split(',').map(phoneNumber).includes(ownPhone)) continue;
       }
       const deliveryId = jid + ':' + message.key.id;
       if (delivered.has(deliveryId)) continue;
@@ -69,15 +73,15 @@ const connection = connectionFactory({
         if (!event) continue;
         // Reject administration locally before writing an inbox event or
         // contacting the website; the website independently checks it again.
-        if (event.text.toLowerCase() === 'done' && !(process.env.WHATSAPP_ADMIN_NUMBERS || loadSettings().adminNumbers).split(',').map(phoneNumber).includes(event.from)) continue;
+        if (event.text.toLowerCase() === 'done' && !(process.env.WHATSAPP_ADMIN_NUMBERS || readSettings().adminNumbers).split(',').map(phoneNumber).includes(event.from)) continue;
         const processed = await inbox.processEvent(deliveryId, async () => {
         if (event.text.toLowerCase() === 'done') await delivery.acknowledgeReply(event.from, event.replyTo);
         const result = await sendEvent(event, config());
         if (event.text.toLowerCase() === 'done') void flushNotifications();
-        for (const text of result.replies || []) await client.sendMessage(jid, { text }, { quoted: message });
+        for (const text of result.replies || []) { if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(jid, { text }, { quoted: message }); }
         for (const notification of result.notifications || []) {
           const to = phoneNumber(notification.to);
-          if (to) await client.sendMessage(to + '@s.whatsapp.net', { text: notification.text });
+          if (to) { if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(to + '@s.whatsapp.net', { text: notification.text }); }
         }
         });
         monitor?.eventFinished(processed);
@@ -88,7 +92,7 @@ const connection = connectionFactory({
         monitor?.eventFinished(false);
         connection.setError('A message could not be processed. Check the authenticated bridge and storage.');
         console.error('[Muvlk bot] Message dispatch failed. Check the control panel.');
-        await client.sendMessage(jid, { text: 'Your request could not be completed. Please try again shortly.' }).catch(() => {});
+        if (await probeStorage()) await client.sendMessage(jid, { text: 'Your request could not be completed. Please try again shortly.' }).catch(() => {});
       } finally { monitor?.eventFinished(false); }
     }
     });
@@ -96,7 +100,7 @@ const connection = connectionFactory({
     try { await operation; } finally { pendingEvents--; }
   },
 });
-const delivery = createNotificationDelivery({ config, connected: () => connection.status().connected, send: connection.sendContent, ledgerFile: process.env.MUVLK_BOT_DELIVERY_FILE || path.join(path.dirname(settingsFile), 'notification-delivery.json') });
+const delivery = createNotificationDelivery({ config, connected: () => connection.status().connected, send: async(...args)=>{ if (!await probeStorage()) throw new Error('Storage unavailable.'); return connection.sendContent(...args); }, ledgerFile: process.env.MUVLK_BOT_DELIVERY_FILE || path.join(path.dirname(settingsFile), 'notification-delivery.json'), storage: remoteState?.delivery });
 let deliveryError = '';
 async function flushNotifications() {
   if (stopping || !(await probeStorage())) return;
@@ -116,8 +120,8 @@ return { server, health: monitor.health,
     await inbox.load();
     if (!await probeStorage()) throw new Error('Bot storage is unavailable.');
     if (monitorEnabled) monitor.start();
-    deliveryTimer = setInterval(() => { void flushNotifications().catch(() => connection.setError('Billing worker unavailable.')); }, 1000);
-    if (loadSettings().autoConnect) await controlled.connect();
+    deliveryTimer = setInterval(() => { void flushNotifications().catch(() => connection.setError('Billing worker unavailable.')); }, remoteState ? 15000 : 1000);
+    if (readSettings().autoConnect) await controlled.connect();
   },
   async stop() {
     if (stopping) return; stopping = true;

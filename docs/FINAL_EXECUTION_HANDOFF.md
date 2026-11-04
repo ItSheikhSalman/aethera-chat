@@ -1,5 +1,15 @@
 # Muvlk execution handoff
 
+Latest local continuation: `feature/private-bot-production-preflight` implements
+the opt-in encrypted Supabase bot-state backend and the reviewed read-only
+production preflight. Read `PRIVATE_BOT_PRODUCTION_PREFLIGHT.md` and its SQL
+manifest before older storage-blocker notes below. Production access is blocked
+by runner networking. The legacy candidate key authenticates one encrypted
+credential record, but that record is unregistered and its inbox is missing;
+import/activation remains blocked. No production schema, live bot, deployment or
+main update is approved. Exact current commit and sanitized results are recorded
+in `artifacts/bot-production-preflight-20261104/FINAL_REPORT.md`.
+
 Updated 2026-11-04. Canonical source is
 `D:\MuvlkSecrets\muvlk-call-ui`; release work is on
 `release/final-readiness`, descended from consolidation `b6fb495`.

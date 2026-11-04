@@ -1,15 +1,17 @@
-﻿{
-    "name":  "muvlk-whatsapp-bot",
-    "version":  "1.0.0",
-    "private":  true,
-    "type":  "module",
-    "scripts":  {
-                    "start":  "node server.mjs",
-                    "test":  "node --test test.mjs control.test.mjs runtimeConfig.test.mjs reliability.test.mjs runtime.test.mjs"
-                },
-    "dependencies":  {
-                         "qrcode":  "1.5.4",
-                         "pino":  "^10.4.0",
-                         "@whiskeysockets/baileys":  "^7.0.0-rc14"
-                     }
+{
+  "name": "muvlk-whatsapp-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test.mjs control.test.mjs runtimeConfig.test.mjs reliability.test.mjs runtime.test.mjs remoteState.test.mjs remoteImport.test.mjs remoteRuntime.test.mjs",
+    "test:remote:postgres": "node --test remotePostgres.test.mjs"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "pino": "^10.4.0",
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "pg": "8.16.3"
+  }
 }

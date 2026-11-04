@@ -18,12 +18,12 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { void st
 let failed = false;
 try {
   const { acquireBotState } = await import('./stateGuard.mjs');
-  state = await acquireBotState(process.env, { background: true });
+  state = await acquireBotState(process.env, { background: true, onFailure:()=>{ void stop(1); } });
   if (!stopRequested && process.connected) {
     Object.assign(process.env, state.overrides);
     const { createBotRuntime } = await import('./runtime.mjs');
     if (!stopRequested && process.connected) {
-      runtime = createBotRuntime({ controlEnabled: false, probeStorage: state.probe, monitorEnabled: true });
+      runtime = createBotRuntime({ controlEnabled: false, probeStorage: state.probe, monitorEnabled: true, remoteState:state.remoteState });
       await runtime.start();
       if (!stopRequested && process.connected) process.send({ type: 'ready' }, () => {});
     }

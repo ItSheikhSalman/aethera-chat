@@ -2,14 +2,14 @@ import fs from 'node:fs/promises';
 import { privateEndpoint } from './security.mjs';
 import { writeDurableJSON } from './durableFiles.mjs';
 
-export function createNotificationDelivery({ config, connected, send, ledgerFile, fetcher = fetch }) {
+export function createNotificationDelivery({ config, connected, send, ledgerFile, fetcher = fetch, storage }) {
   let running = false, ledger, startedAt = null, lastSuccessAt = null, lastError = false, pending = 0;
   let writes = Promise.resolve(), inFlight = Promise.resolve();
   async function loadLedger() {
     if (ledger) return;
     try {
-      if ((await fs.stat(ledgerFile)).size > 2 * 1024 * 1024) throw new Error('Delivery ledger exceeds its bound.');
-      const parsed = JSON.parse(await fs.readFile(ledgerFile, 'utf8'));
+      if (!storage && (await fs.stat(ledgerFile)).size > 2 * 1024 * 1024) throw new Error('Delivery ledger exceeds its bound.');
+      const parsed = storage ? await storage.read() : JSON.parse(await fs.readFile(ledgerFile, 'utf8'));
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length > 5000 ||
         Object.entries(parsed).some(([id, item]) => !/^[a-zA-Z0-9_.:-]{1,200}$/.test(id) || !item || typeof item !== 'object' ||
           (item.messageId ? !/^[a-zA-Z0-9_.:-]{1,200}$/.test(item.messageId) : !['sending', 'uncertain'].includes(item.state)))) throw new Error('Invalid delivery ledger.');
@@ -19,7 +19,7 @@ export function createNotificationDelivery({ config, connected, send, ledgerFile
   }
   async function saveLedger() {
     const snapshot = structuredClone(ledger);
-    writes = writes.catch(() => {}).then(() => writeDurableJSON(ledgerFile, snapshot));
+    writes = writes.catch(() => {}).then(() => storage ? storage.write(snapshot) : writeDurableJSON(ledgerFile, snapshot));
     await writes;
   }
   async function acknowledge(settings, id, messageId) {
