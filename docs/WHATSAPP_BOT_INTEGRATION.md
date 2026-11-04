@@ -16,27 +16,28 @@ An administrator must independently check the payment in the receiving account.
 A message or delivery ACK is never payment proof. Billing approval still needs
 an authorized sender replying to the recorded review message for that order.
 
-## Verified local routes
+## Combined service public boundary
 
 | Method and route | Authentication | Meaning |
 | --- | --- | --- |
 | GET /healthz | Public | Existing signaling liveness, uptime and aggregate counts |
-| GET /health | Public, combined entry only | Process/signaling liveness; bot enabled/disabled only |
-| GET /bot/health | Separate WHATSAPP_HEALTH_TOKEN Bearer token | Cached sanitized bot readiness; 200 ready, 503 degraded, 401 unauthenticated |
+| GET /health | Public, combined entry only | Generic `{ "status": "ok" }`; no bot details |
 | WS /v1 | Existing origin/room/grant/device-proof rules | Unchanged standard/integration rendezvous |
-| GET /bot/ | Public shell | Existing admin sign-in page; no account or QR state |
-| POST /bot/api/login | Administrator password | Eight-hour in-memory admin session |
-| GET /bot/api/control | Admin cookie | Existing private panel state including pairing QR |
-| PUT /bot/api/config | Admin cookie and origin checks | Existing settings validation |
-| POST /bot/api/connect, disconnect, relink, logout | Admin cookie and origin checks | Existing operator actions |
-| POST /bot/api/send | WHATSAPP_BRIDGE_SECRET Bearer token | Existing bounded outbound bridge |
-| /bot/webhook | None | 404; no invented Cloud API receiver |
+| /bot, /bot/*, /botwa, /v1/bot, /api/send | None | 404, including authenticated requests; no public pairing or management API |
 
 The bot makes server-authenticated requests to the website's POST
-`/api/wa/webhook` and GET/POST `/api/wa/outbox`. For standalone hosting, the
-existing `/api/*` and `/healthz` paths remain. The detailed health route is
-provided by the combined entry. Health credentials do not grant send/control
-access and must never be placed in a query string or client bundle.
+`/api/wa/webhook` and GET/POST `/api/wa/outbox`. Those existing server-only
+website contracts are unchanged. The combined worker has no HTTP server. Its
+connection, inbox and delivery monitor runs inside the private worker; no public
+endpoint reveals pairing or account status. The preserved standalone panel is
+for separately authorized local pairing, on loopback only, and must not be
+mounted onto the public signaling listener.
+
+The existing developer sign-in still obtains OTPs through WhatsApp and verifies
+them on the website. Restricting all WhatsApp contact to administrators would
+require a separately selected replacement login method. Payment administration
+already requires the verified allowlisted sender and recorded review-message
+context. This release does not silently remove developer authentication.
 
 ## Monitoring and recovery
 
@@ -47,12 +48,21 @@ state, durable storage lease/write availability, queue counts, delivery errors,
 event processing older than 120 seconds and a worker running over 60 seconds.
 No ordinary inactivity is treated as a processing stall.
 
-The response contains initialization/authentication state, connection readiness,
+The private in-process monitor contains initialization/authentication state, connection readiness,
 last connection and successful bridge-event timestamps, last check time,
 billing readiness, pending/uncertain counts and fixed diagnostic codes. Pending
 count is the last fetched batch (at most 20), not the complete website queue.
 Health is a periodic snapshot and may be stale until the next check. It includes
 no message bodies, numbers, customer names, QR codes, keys or raw exceptions.
+
+The combined supervisor runs the existing runtime in one child process, with
+a 128 MiB V8 heap cap and no public port. Worker stdout/stderr is not forwarded,
+so raw account or pairing output cannot leak into public service responses.
+Failure reports a fixed diagnostic in operator logs and leaves signaling active.
+The supervisor does not automatically respawn a crashed sender or clear its
+lease. Shutdown requests the existing drain, then stops only its owned worker
+after ten seconds if draining fails; an unreleased lease remains for review.
+The cap is not a total RSS guarantee or a paired Render Free load measurement.
 
 The connection makes up to five retries per connection sequence, starting at
 five seconds and doubling to a five-minute cap. Only after these are exhausted
@@ -93,12 +103,11 @@ Capacity exhaustion stops new processing. Automated archival/reconciliation is
 NOT IMPLEMENTED; an operator must reconcile both stores and retain dedup records
 for any retained/replayable backend events before pruning.
 
-The website already stores order, subscription, audit and notification changes
-in one encrypted file under an in-process lock. Writes now flush before atomic
-replacement and reject an existing empty/truncated store. This remains a
-single-writer filesystem adapter, not a distributed transaction system. Vercel
-ephemeral functions do not make this store durable. Durable website hosting or
-a separately reviewed durable adapter is a release prerequisite.
+The website supports its existing encrypted PostgreSQL shared-state adapter and
+the local single-writer file adapter. Production uses the existing approved
+Supabase database and encryption roots; do not recreate it or copy local state
+over it. Bot pairing, inbox, ledger and lease still require their own protected
+durable storage. Supabase website readiness does not satisfy the bot mount guard.
 
 ## Migration and restoration
 

@@ -10,8 +10,34 @@ async function refused(script, environment) {
   const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', resolve); });
   clearTimeout(timeout); assert.equal(code, 1); assert.match(output, /Startup refused/); assert(!output.includes('Listening'));
 }
-test('Production combined and standalone bot refuse ephemeral/unverified state before listening', async () => {
+test('Production standalone bot refuses ephemeral/unverified state before listening', async () => {
   const environment = { NODE_ENV: 'production', RENDER: 'true', MUVLK_BOT_ENABLED: '1', MUVLK_BOT_STATE_DIR: '', MUVLK_BOT_STORAGE_POLICY: '', WHATSAPP_STATE_SECRET: 'DO-NOT-PRINT-THIS' };
-  await refused('services/signaling-server/combined.mjs', environment);
   await refused('services/whatsapp-bot/server.mjs', environment);
+});
+
+for (const enabled of ['0', '1']) test('Actual combined command serves signaling with bot enabled=' + enabled + ' and no usable bot state', async () => {
+  const child = spawn(process.execPath, ['--max-old-space-size=192', fileURLToPath(new URL('./combined.mjs', import.meta.url))], {
+    env: { ...process.env, NODE_ENV:'production', RENDER:'true', PORT:'0', SIGNALING_HOST:'127.0.0.1', MUVLK_BOT_ENABLED:enabled,
+      MUVLK_BOT_STATE_DIR:'', MUVLK_BOT_STORAGE_POLICY:'', ALLOWED_ORIGINS:'https://muvlk.vercel.app', MUVLK_INTEGRATION_ENABLED:'0',
+      WHATSAPP_STATE_SECRET:'SYNTHETIC_NEVER_PRINT_THIS' }, windowsHide:true, stdio:['ignore','pipe','pipe'],
+  });
+  let output='', timer;
+  const exited = new Promise(resolve => child.once('exit',resolve));
+  try {
+    const base = await new Promise((resolve,reject) => {
+      timer=setTimeout(() => reject(new Error('Combined listener timeout')),10000);
+      child.once('error',reject);
+      child.stdout.on('data',data => { output+=data; const match=output.match(/Listening on 127\.0\.0\.1:(\d+)/); if(match)resolve('http://127.0.0.1:'+match[1]); });
+      child.stderr.on('data',data => { output+=data; });
+    });
+    clearTimeout(timer);
+    assert.equal((await fetch(base+'/healthz')).status,200);
+    assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok'});
+    if(enabled==='1') {
+      const until=Date.now()+5000;
+      while(!output.includes('Private bot unavailable')) { if(Date.now()>until)assert.fail('Worker refusal not observed'); await new Promise(resolve=>setTimeout(resolve,20)); }
+      assert.equal((await fetch(base+'/healthz')).status,200);
+    }
+    assert(!output.includes('SYNTHETIC_NEVER_PRINT_THIS'));
+  } finally { clearTimeout(timer); child.kill(); await exited; }
 });

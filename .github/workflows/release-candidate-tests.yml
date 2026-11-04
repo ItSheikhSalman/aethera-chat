@@ -4,6 +4,7 @@ on:
     branches:
       - integration/signaling-bot-monorepo
       - release/production-urls-call-ui
+      - release/final-readiness
   workflow_dispatch:
   pull_request:
 permissions:
@@ -34,6 +35,7 @@ jobs:
       - run: npm run test:admission
       - run: node test_peer_ratchet_flows.mjs
       - run: node scripts/test-monorepo.mjs billing
+      - run: node --test services/signaling-server/combined.test.mjs services/signaling-server/startup.test.mjs services/signaling-server/botWorker.test.mjs services/whatsapp-bot/runtime.test.mjs
       - run: node scripts/test-source-checkpoint.mjs
       - run: node --test services/whatsapp-bot/stateRecovery.test.mjs scripts/test-backup-job.mjs
       - run: node scripts/test-state-inventory.mjs

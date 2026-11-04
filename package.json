@@ -11,7 +11,7 @@
     "signaling": "node services/signaling-server/server.js",
     "services:combined": "node services/signaling-server/combined.mjs",
     "test:bot": "npm --prefix services/whatsapp-bot test",
-    "test:monorepo": "node --test services/signaling-server/combined.test.mjs services/whatsapp-bot/reliability.test.mjs services/whatsapp-bot/runtime.test.mjs",
+    "test:monorepo": "node --test services/signaling-server/combined.test.mjs services/signaling-server/startup.test.mjs services/signaling-server/botWorker.test.mjs services/whatsapp-bot/reliability.test.mjs services/whatsapp-bot/runtime.test.mjs",
     "bot": "node services/whatsapp-bot/server.mjs",
     "build": "next build",
     "start": "next start",

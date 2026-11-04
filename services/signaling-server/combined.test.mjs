@@ -6,7 +6,7 @@ import { createSignalingServer } from './server.js';
 import { createBotRoutes } from './botRoutes.mjs';
 const require = createRequire(import.meta.url), WebSocket = require('ws');
 
-test('Single HTTP listener isolates bot routes, health and authenticated WebSocket upgrades', async () => {
+test('Single HTTP listener has no public bot routes and preserves authenticated WebSocket upgrades', async () => {
   let stops = 0;
   const healthToken = 'test-only-'.repeat(8);
   const runtime = { server: http.createServer((req, res) => { res.writeHead(req.headers.authorization === 'Bearer bridge-test' ? 200 : 401); res.end(req.url); }),
@@ -18,13 +18,14 @@ test('Single HTTP listener isolates bot routes, health and authenticated WebSock
   const clients = [];
   try {
     for (const route of ['/health', '/healthz']) assert.equal((await fetch(base + route)).status, 200);
-    assert.equal((await fetch(base + '/bot/health')).status, 401);
-    const health = await fetch(base + '/bot/health', { headers: { Authorization: 'Bearer ' + healthToken } });
-    assert.equal(health.status, 200); const raw = await health.text(); assert(!/PRIVATE|SECRET|qrImage|phone/.test(raw));
-    for (const route of ['/bot/webhook', '/botx/health', '/bot/health?token=secret', '/api/send']) assert.equal((await fetch(base + route)).status, 404);
-    assert.equal((await fetch(base + '/bot/api/send', { method: 'POST' })).status, 401);
-    const forwarded = await fetch(base + '/bot/api/send', { method: 'POST', headers: { Authorization: 'Bearer bridge-test' } });
-    assert.equal(await forwarded.text(), '/api/send');
+    assert.deepEqual(await (await fetch(base + '/health')).json(), { status: 'ok' });
+    for (const route of ['/bot', '/bot/', '/bot/health', '/bot/control.js', '/bot/control.css', '/bot/api/login', '/bot/api/control', '/bot/api/send', '/bot/webhook', '/botx/health', '/bot/health?token=secret', '/api/send', '/botwa', '/v1/bot']) {
+      for (const method of ['GET', 'POST']) {
+        const response = await fetch(base + route, { method, headers: { Authorization: 'Bearer ' + healthToken } });
+        assert.equal(response.status, 404, method + ' ' + route);
+        assert(!/PRIVATE|SECRET|qrImage|phone/.test(await response.text()));
+      }
+    }
     const ws = new WebSocket(base.replace('http:', 'ws:') + '/v1', { origin: 'http://localhost:3000' }); clients.push(ws);
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
     const reply = new Promise(resolve => ws.once('message', data => resolve(JSON.parse(data))));
@@ -36,10 +37,10 @@ test('Single HTTP listener isolates bot routes, health and authenticated WebSock
     await signal.close(); assert.equal(stops, 1);
   } finally { clients.forEach(ws => ws.terminate()); await signal.close(); }
 });
-test('Disabled bot exposes no control routes and reports disabled without loading Baileys', async () => {
+test('Disabled bot exposes the same generic health and no control routes', async () => {
   const signal = createSignalingServer({ listen: false, signals: false, handleHttp: createBotRoutes() });
   await new Promise(resolve => signal.httpServer.listen(0, '127.0.0.1', resolve));
   const base = 'http://127.0.0.1:' + signal.httpServer.address().port;
-  try { assert.equal((await fetch(base + '/bot/health')).status, 503); assert.equal((await fetch(base + '/bot/api/control')).status, 404); }
+  try { assert.equal((await fetch(base + '/bot/health')).status, 404); assert.equal((await fetch(base + '/bot/api/control')).status, 404); assert.deepEqual(await (await fetch(base + '/health')).json(), { status: 'ok' }); }
   finally { await signal.close(); }
 });

@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - integration/signaling-bot-monorepo
+      - release/final-readiness
   workflow_dispatch:
   pull_request:
     paths:

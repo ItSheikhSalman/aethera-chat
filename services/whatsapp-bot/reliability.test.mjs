@@ -107,5 +107,12 @@ test('Encrypted restoration verifies matching copies, rejects wrong keys and loc
   const lease = await acquireBotState(env); assert.equal(await lease.probe(), true);
   await assert.rejects(acquireBotState(env), /locked/); await lease.release();
   const restart = await acquireBotState(env); assert.equal(await restart.probe(), true); await restart.release();
+  const backgroundEnv = { ...env, WHATSAPP_CONTROL_PASSWORD: undefined, WHATSAPP_HEALTH_TOKEN: undefined };
+  await assert.rejects(acquireBotState(backgroundEnv), /WHATSAPP_CONTROL_PASSWORD/);
+  const background = await acquireBotState(backgroundEnv, { background: true });
+  assert.equal(await background.probe(), true);
+  await assert.rejects(acquireBotState(backgroundEnv, { background: true }), /locked/);
+  await background.release();
+  await assert.rejects(acquireBotState({ ...backgroundEnv, WHATSAPP_BRIDGE_SECRET: '' }, { background: true }), /WHATSAPP_BRIDGE_SECRET/);
   await assert.rejects(acquireBotState({ ...env, NODE_ENV: 'production', RENDER: 'true' }), /persistent volume/);
 });

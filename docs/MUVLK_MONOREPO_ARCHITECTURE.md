@@ -20,10 +20,12 @@ No credentials, pairing state, databases, logs or dependencies were imported.
 src/                           Next.js rooms, developer portal and billing authority
 services/signaling-server/     Existing room/grant authority, WebSocket /v1
   server.js                    Standalone entry and reusable server factory
-  combined.mjs                 Optional guarded shared HTTP entry
-  botRoutes.mjs                Explicit /bot namespace and sanitized health
+  combined.mjs                 Optional single public listener and private worker
+  botRoutes.mjs                Generic /health alias; no bot forwarding
+  botWorker.mjs                Bounded child supervisor and graceful drain
 services/whatsapp-bot/          Existing Baileys bot, panel and authenticated bridge
   runtime.mjs                  One connection/worker/monitor per runtime
+  worker.mjs                   Private background entry; no HTTP server
   stateGuard.mjs               Restore verification and exclusive volume lease
   delivery.mjs                 Durable notification intent and acknowledgement ledger
   inbox.mjs                    Durable hashed command event IDs
@@ -36,12 +38,11 @@ packages/isolated-interface/   Independent-origin encrypted text, preserved
 flowchart LR
   Browser[Standard rooms / SDK] -->|WSS /v1| HTTP[One Node HTTP listener]
   HTTP --> Signal[Existing signaling / integration authority]
-  Admin[Authorized operator] -->|HTTPS /bot/api/*| HTTP
-  Monitor[Authorized monitor] -->|Bearer token /bot/health| HTTP
-  HTTP --> Bot[Baileys runtime]
+  Supervisor[Combined supervisor] --> HTTP
+  Supervisor -->|Private child / no public port| Bot[Baileys runtime]
   Bot -->|Outbound WhatsApp WebSocket| WA[WhatsApp]
   Bot -->|Authenticated /api/wa/webhook and /api/wa/outbox| Web[Next.js billing authority]
-  Web --> DB[Protected single-writer encrypted billing files]
+  Web --> DB[Existing encrypted Supabase shared state]
   Bot --> Disk[Protected persistent bot volume]
 ```
 
@@ -55,14 +56,16 @@ SDK API change or developer entitlement change is introduced.
 service. `node services/signaling-server/combined.mjs` uses the same server
 factory, room authority, origin validation, WebSocket upgrade path and limits.
 Its default is bot disabled. It binds `PORT` and `0.0.0.0` in hosted environments.
-The bot's HTTP request handler is attached without calling its `listen` method:
-there is one listening socket, one process and no background shell processes.
+The bot runs in one child process within the same service, with a 128 MiB V8
+heap cap, private IPC and no HTTP server. There is one public listener. A worker
+failure leaves signaling running; no automatic process respawn steals a lease
+or repeats an uncertain send. This does not change the original standalone bot.
 
-Combined HTTP routes do not bypass integration authorization. Root `/api/send`
-and `/bot/webhook` are absent; the bot panel and send bridge are under `/bot/`.
-Admin cookies are scoped to `/bot/`, HttpOnly, SameSite Strict and Secure for
-HTTPS public origins. QR/account data remains available only to an authenticated
-administrator, never to public health probes.
+Combined HTTP routes do not bypass integration authorization. `/api/send`,
+`/bot`, `/bot/*`, `/botwa` and `/v1/bot` are absent even with a bearer token.
+`/health` is generic and `/healthz` keeps its signaling contract. Pairing remains
+a separately approved offline/local operator workflow; no QR or account state
+is available from the public listener.
 
 ## Capability classification
 

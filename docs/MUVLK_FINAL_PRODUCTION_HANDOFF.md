@@ -1,5 +1,20 @@
 # Muvlk final production handoff
 
+## Current continuation: 2026-11-04
+
+Use [the current execution handoff](FINAL_EXECUTION_HANDOFF.md) for the canonical
+checkout, private worker/public-route changes and remaining release gates.
+The owner has selected the existing `muvlk-production` Supabase project
+(`eurbslkwzxlluwgmwtjs`). Preserve its records, roles and encryption roots.
+Earlier instructions below proposing a second empty database or fresh university
+initialization are historical and must not be executed for this continuation.
+The old public `/bot` route proposal is also superseded: the combined service
+now runs a private child without an HTTP control server. No main update,
+production deployment, pairing, live message or provider setting change has
+been performed by this continuation.
+
+## Historical handoffs
+
 > Archived provider observations: preview URLs, Nitro endpoints and recorded deployment hashes below are historical evidence, not current production configuration. Use [canonical production origins](PRODUCTION_ORIGINS.md). This record does not authorize enabling Nitro or changing services.
 
 Date: 2026-11-02. **Release status: BLOCKED on external production evidence and approvals.**

@@ -21,8 +21,9 @@ Signaling: `wss://muvlk.onrender.com/v1`.
 Health: `https://muvlk.onrender.com/healthz`.
 The public health probe returned `status: ok` during this continuation. A
 previous saved WebSocket probe opened `/v1` without joining a room. The proposed
-combined `/health` and `/bot/*` routes are local implementation, not a claim that
-they are deployed. Consult the reliability report for the latest probe result.
+combined `/health` alias is local implementation, not a claim that it is deployed.
+The combined public listener does not expose `/bot`, `/botwa`, `/v1/bot`, pairing
+or management routes. Consult the release report for actual live evidence.
 
 The authenticated Render/Vercel dashboards could not be verified. A checked-in
 Blueprint does not prove the live service's repository, root, branch, plan,
@@ -51,15 +52,17 @@ already has a reviewed registry. Standard rooms need no mandatory message DB.
 
 ## Optional combined configuration
 
-`render-combined.example.yaml` is REVIEW ONLY. It declares a paid persistent
-disk example, disables auto-deploy and keeps the bot disabled until verification.
-Do not apply it or select a paid plan without explicit approval. Build from the
-repository root so both service folders are available:
+Keep the existing single Free service and Auto-Deploy OFF. The historical
+`render-combined.example.yaml` describes a paid persistent-disk configuration;
+it is not the university project's deployment plan and must not be applied.
+For the prepared combined command, build from the repository root so both
+service folders are available. Changing the live root/build/start command still
+requires separate approval:
 
 ```sh
 npm --prefix services/signaling-server ci
 npm --prefix services/whatsapp-bot ci --omit=dev
-node services/signaling-server/combined.mjs
+node --max-old-space-size=192 services/signaling-server/combined.mjs
 ```
 
 Required server environment names (no secret values in source):
@@ -73,20 +76,19 @@ Required server environment names (no secret values in source):
 | MUVLK_BOT_STORAGE_POLICY | persistent-volume |
 | MUVLK_BILLING_DURABILITY_CONFIRMED | Operator assertion 1 only after website storage is verified |
 | MUVLK_API_URL | HTTPS website origin; credentials and query parameters rejected |
-| WHATSAPP_CONTROL_ORIGIN | Public HTTPS origin, without /bot path |
 | WHATSAPP_STATE_SECRET | Existing stable auth-encryption secret, at least 32 characters |
-| WHATSAPP_CONTROL_PASSWORD | Stable private operator password, at least 32 characters |
 | WHATSAPP_BRIDGE_SECRET | Same stable private bridge secret as website, at least 32 characters |
-| WHATSAPP_HEALTH_TOKEN | Separate monitor-only token, at least 32 characters |
 | WHATSAPP_MONITOR_INTERVAL_MS | 300000 default |
 | WHATSAPP_BOT_NUMBER, WHATSAPP_ADMIN_NUMBERS | Existing bot account and authorized payment reviewers |
 
 Keep existing TURN_* and MUVLK_INTEGRATION_* settings when applicable. The guard
-forces all bot state paths onto the approved volume. Website deployment also
-needs persistent `MUVLK_DATA_DIR`, its unchanged `SESSION_SECRET`, existing
-payment configuration, and `WHATSAPP_BRIDGE_URL` pointing to the correct
-`https://HOST/bot/api/send` route (standalone uses `/api/send`). Updating these
-live settings requires separate explicit approval.
+forces all bot state paths onto the approved volume. The worker opens no public
+HTTP server and polls the existing authenticated website outbox. Do not configure
+`WHATSAPP_BRIDGE_URL` to a removed `/bot/api/send` route. Existing standalone
+control/health secrets remain preserved but are not required by the background
+worker. Website deployment retains its existing Supabase configuration,
+`SESSION_SECRET`, storage root, payment configuration and server-only credentials.
+No database initialization or live setting changes are part of this preparation.
 
 ## Free-plan decision
 
@@ -103,10 +105,19 @@ has been performed. Baileys avoids Chromium but sync bursts, key caches and
 crypto still need staging profiling. A small Node process is not evidence that
 a Free instance can safely host both workloads.
 
-**Do not deploy the billing bot on Render Free.** Keep signaling Free if its
-availability tradeoffs are acceptable, and use an existing approved durable
-always-on host for the original bot, or request approval for a suitable paid
-persistent service. No new paid resource is created by this work.
+**Keep the bot disabled on the existing Render Free service.** The exact missing
+resource is durable bot state compatible with the existing protected-mount and
+exclusive-lease contract. A Free service has no persistent disk. A website
+Supabase database, source backup or storage-policy flag alone does not satisfy
+that contract. No second Render service, paid host or replacement storage
+architecture is introduced. Signaling remains usable while this resource and
+separate pairing/activation approval are unavailable.
+
+The combined source now isolates the bot in a child process (128 MiB V8 heap),
+leaves signaling alive on bot startup failure/crash, and retains bounded retry,
+inbox/outbox and lease behavior. Heap limits exclude native memory and do not
+prove a paired account fits Free memory/CPU limits. Actual loaded resource use
+and provider deployment remain unverified.
 
 References: https://render.com/docs/free , https://render.com/docs/disks ,
 https://render.com/docs/websocket , https://render.com/docs/deploy-hooks .

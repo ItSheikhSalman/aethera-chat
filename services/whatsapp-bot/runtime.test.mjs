@@ -28,3 +28,34 @@ test('Runtime fails closed on missing durable storage and releases singleton aft
   const runtime = createBotRuntime({ connectionFactory, probeStorage: async () => false });
   await assert.rejects(runtime.start(), /storage/); await runtime.stop();
 });
+test('Private background runtime has no HTTP control server or account traffic', async () => {
+  const runtime = createBotRuntime({ controlEnabled: false, connectionFactory, probeStorage: async () => true });
+  assert.equal(runtime.server, null);
+  await runtime.start(); await runtime.stop();
+});
+test('Unknown senders cannot dispatch administrator commands; allowlisted review still reaches the authenticated bridge', async () => {
+  let callbacks, requests = 0;
+  const previousFetch = globalThis.fetch, previousAdmins = process.env.WHATSAPP_ADMIN_NUMBERS, previousApi = process.env.MUVLK_API_URL;
+  process.env.WHATSAPP_ADMIN_NUMBERS = '12025550101';
+  process.env.MUVLK_API_URL = 'https://example.test';
+  globalThis.fetch = async (url, options) => {
+    requests++;
+    assert.equal(url, 'https://example.test/api/wa/webhook');
+    assert.equal(JSON.parse(options.body).from, '12025550101');
+    return new Response(JSON.stringify({ ok:true, replies:[], notifications:[] }), { status:200 });
+  };
+  const runtime = createBotRuntime({ controlEnabled:false, probeStorage:async()=>true, connectionFactory: options => { callbacks=options; return connectionFactory(); } });
+  const client = { sendMessage: () => assert.fail('No real or synthetic message send needed') };
+  const message = phone => ({ key:{remoteJid:phone+'@s.whatsapp.net',id:'review-'+phone}, message:{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'SYNTHETIC_REVIEW'}}} });
+  try {
+    await runtime.start();
+    await callbacks.onMessages(client,{type:'notify',messages:[message('12025550102')]});
+    assert.equal(requests,0);
+    await callbacks.onMessages(client,{type:'notify',messages:[message('12025550101')]});
+    assert.equal(requests,1);
+  } finally {
+    await runtime.stop(); globalThis.fetch=previousFetch;
+    if(previousAdmins===undefined)delete process.env.WHATSAPP_ADMIN_NUMBERS;else process.env.WHATSAPP_ADMIN_NUMBERS=previousAdmins;
+    if(previousApi===undefined)delete process.env.MUVLK_API_URL;else process.env.MUVLK_API_URL=previousApi;
+  }
+});

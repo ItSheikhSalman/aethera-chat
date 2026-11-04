@@ -6,7 +6,7 @@ const group = process.argv[2] || 'unit';
 const groups = {
   unit: [
     ['bot', ['--test', 'services/whatsapp-bot/test.mjs', 'services/whatsapp-bot/control.test.mjs', 'services/whatsapp-bot/runtimeConfig.test.mjs', 'services/whatsapp-bot/reliability.test.mjs', 'services/whatsapp-bot/runtime.test.mjs']],
-    ['combined', ['--test', 'services/signaling-server/combined.test.mjs', 'services/signaling-server/startup.test.mjs']],
+    ['combined', ['--test', 'services/signaling-server/combined.test.mjs', 'services/signaling-server/startup.test.mjs', 'services/signaling-server/botWorker.test.mjs']],
     ['docs', ['scripts/test-developer-docs.mjs']],
   ],
   billing: [['billing', ['scripts/test-wa-purchase-flow.mjs']], ['authentication', ['scripts/test-wa-auth-flow.mjs']]],

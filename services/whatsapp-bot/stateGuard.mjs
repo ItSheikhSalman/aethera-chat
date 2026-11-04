@@ -14,12 +14,12 @@ async function regular(file, maxBytes) {
   return readBoundedFile(file, maxBytes);
 }
 
-export async function acquireBotState(env = process.env) {
+export async function acquireBotState(env = process.env, { background = false } = {}) {
   const testOnly = env.NODE_ENV === 'test' && !env.RENDER;
   if (!env.MUVLK_BOT_STATE_DIR || !path.isAbsolute(env.MUVLK_BOT_STATE_DIR)) throw new Error('Combined bot requires an absolute protected state directory.');
   if (!testOnly && env.MUVLK_BOT_STORAGE_POLICY !== 'persistent-volume') throw new Error('A verified persistent volume is required; ephemeral hosting is rejected.');
   if (!testOnly && env.MUVLK_BILLING_DURABILITY_CONFIRMED !== '1') throw new Error('Confirm durable single-writer website billing storage before enabling the bot.');
-  for (const name of ['WHATSAPP_STATE_SECRET', 'WHATSAPP_CONTROL_PASSWORD', 'WHATSAPP_BRIDGE_SECRET', 'WHATSAPP_HEALTH_TOKEN']) {
+  for (const name of ['WHATSAPP_STATE_SECRET', 'WHATSAPP_BRIDGE_SECRET', ...(!background ? ['WHATSAPP_CONTROL_PASSWORD', 'WHATSAPP_HEALTH_TOKEN'] : [])]) {
     if (typeof env[name] !== 'string' || env[name].length < 32) throw new Error('A stable server-managed ' + name + ' is required.');
   }
   const api = new URL(env.MUVLK_API_URL);

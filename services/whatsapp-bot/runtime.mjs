@@ -13,13 +13,13 @@ import { createEventInbox } from './inbox.mjs';
 import { writeDurableJSONSync } from './durableFiles.mjs';
 
 let activeRuntime = false;
-export function createBotRuntime({ basePath = '', probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection } = {}) {
+export function createBotRuntime({ basePath = '', controlEnabled = true, probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection } = {}) {
 const config = () => {
   const saved = loadSettings();
   return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret };
 };
 if (activeRuntime) throw new Error('Only one bot runtime is allowed per process.');
-loadSettings(); controlPassword();
+loadSettings(); if (controlEnabled) controlPassword();
 let stopping = false, started = false, deliveryTimer, pendingEvents = 0, eventQueue = Promise.resolve();
 let monitor;
 const delivered = new Map();
@@ -67,6 +67,9 @@ const connection = connectionFactory({
         if (!sender?.endsWith('@s.whatsapp.net')) continue;
         const event = eventFromMessage(message, sender.split('@')[0].split(':')[0], content);
         if (!event) continue;
+        // Reject administration locally before writing an inbox event or
+        // contacting the website; the website independently checks it again.
+        if (event.text.toLowerCase() === 'done' && !(process.env.WHATSAPP_ADMIN_NUMBERS || loadSettings().adminNumbers).split(',').map(phoneNumber).includes(event.from)) continue;
         const processed = await inbox.processEvent(deliveryId, async () => {
         if (event.text.toLowerCase() === 'done') await delivery.acknowledgeReply(event.from, event.replyTo);
         const result = await sendEvent(event, config());
@@ -105,7 +108,7 @@ monitor = createBotMonitor({ inspect: connection.status, probeStorage, worker: (
   recover: () => connection.connect(), intervalMs: monitorIntervalMs });
 const controlled = { ...connection, connect: async () => { if (stopping || !(await probeStorage())) throw new Error('Bot storage is unavailable.'); connection.connect(); },
   relink: async () => { if (stopping || !(await probeStorage())) throw new Error('Bot storage is unavailable.'); connection.relink(); } };
-const server = createControlServer(controlled, { basePath });
+const server = controlEnabled ? createControlServer(controlled, { basePath }) : null;
 activeRuntime = true;
 return { server, health: monitor.health,
   async start() {
