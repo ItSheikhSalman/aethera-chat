@@ -42,6 +42,9 @@ Declarations are in `dist/types`. Output and test artifacts are ignored by Git.
 Use the generated module through a local package dependency, or serve the
 browser bundle from the integrating application's own origin.
 
+If signaling joins but the data channel never opens, use the
+[private ICE diagnostic procedure](../../docs/GHARWORK_ICE_DIAGNOSTIC.md).
+
 ## Minimal browser integration (Vite)
 
 Set VITE_MUVLK_APP_ID to your operator-registered app ID and VITE_MUVLK_SIGNALING_URL to wss://muvlk.onrender.com/v1 in your frontend build environment. These two values are public; never prefix the application secret with VITE_ or NEXT_PUBLIC_. Other bundlers should pass the same values through their public configuration mechanism. The booking callback routes below are implemented by your backend and require authenticated membership.

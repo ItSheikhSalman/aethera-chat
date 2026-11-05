@@ -8,7 +8,9 @@ import { startExample } from '../examples/gharwork/server.mjs';
 const sdkRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'); process.chdir(sdkRoot);
 const output = await fs.mkdtemp(path.resolve('../../artifacts/sdk-phase4-media-'));
 const example = await startExample({ ttlSeconds: 600, grantTtlSeconds: 300, mediaEnabled: true });
-const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+// Match the standard media harness: hardware acceleration can lose the fake
+// camera between contexts on Windows. This changes only synthetic rendering.
+const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--disable-gpu', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
 const contexts = [], checks = [];
 const check = async (name, task) => { await task(); checks.push(name); console.log('PASS: ' + name); };
 async function participant(role) {

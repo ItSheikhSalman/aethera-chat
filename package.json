@@ -26,6 +26,7 @@
     "sdk:example": "npm --prefix packages/sdk run example",
     "test:sdk": "npm --prefix packages/sdk test",
     "test:sdk:browser": "npm --prefix packages/sdk run test:browser",
+    "test:sdk:ice": "node packages/sdk/tests/ice-diagnostic.mjs",
     "test:transport": "node src/lib/transport/tests/run_all_transport_tests.mjs",
     "test:sdk:storage": "npm --prefix packages/sdk run test:storage:browser",
     "test:phase4": "node scripts/test-integration-phase4.mjs core",
