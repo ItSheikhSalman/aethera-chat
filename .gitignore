@@ -86,5 +86,10 @@ next-env.d.ts
 /services/whatsapp-bot/auth_session.backup-*/
 *.session
 *.muvlk-bot-backup
+*.muvlk-owner-backup
+owner-activation-token.txt
+website-bootstrap.json
+state-records.json
+recovery-receipt.json
 
 

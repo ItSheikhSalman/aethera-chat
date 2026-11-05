@@ -14,7 +14,7 @@ export function createBotWorker({ env = process.env, spawn = fork, shutdownMs = 
       finished = new Promise(resolve => { resolveFinished = resolve; });
       setStatus('starting');
       try {
-        child = spawn(fileURLToPath(new URL('../whatsapp-bot/worker.mjs', import.meta.url)), [], {
+        child = spawn(fileURLToPath(new URL(env.MUVLK_BOT_OWNER_CONTROL_ENABLED === '1' ? '../whatsapp-bot/ownerWorker.mjs' : '../whatsapp-bot/worker.mjs', import.meta.url)), [], {
           env, windowsHide: true, execArgv: ['--max-old-space-size=128'],
           // Never forward account details, QR codes or raw worker exceptions.
           stdio: ['ignore', 'ignore', 'ignore', 'ipc'],

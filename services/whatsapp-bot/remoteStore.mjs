@@ -117,6 +117,7 @@ export async function openRemoteStore({backend, secret, onFailure = ()=>{}, toke
       };
     },
     authNames:()=>[...records].filter(([name,r])=>name.startsWith('auth_session/') && r.value !== null).map(([name])=>name.slice(13)),
+    snapshot:()=>queue(async()=>[...records.values()].map(({id,revision,envelope})=>({id,revision,envelope})).sort((a,b)=>a.id.localeCompare(b.id))),
     async probe() { try { await queue(()=>backend.probe(token)); return true; } catch { return false; } },
     drain:()=>tail,
     async release() {

@@ -31,7 +31,7 @@ git(['add', '-f', 'services/whatsapp-bot/settings.json']);
 result = scan();
 assert.equal(result.code, 1);
 assert.ok(result.evidence.findings.some(f => f.kind === 'private-runtime-path'));
-assert.equal(result.evidence.ignoreProbes, 32);
+assert.equal(result.evidence.ignoreProbes, 37);
 fs.writeFileSync(path.join(folder, 'offline.muvlk-state-backup'), 'synthetic');
 git(['add', '-f', 'offline.muvlk-state-backup']);
 assert.ok(scan().evidence.findings.some(f => f.file === 'offline.muvlk-state-backup' && f.kind === 'private-runtime-path'));
@@ -39,5 +39,9 @@ fs.mkdirSync(path.join(folder, 'infra/coturn'), {recursive:true});
 fs.writeFileSync(path.join(folder, 'infra/coturn/turnserver.conf'), 'static-auth-secret=synthetic-only\n');
 git(['add', '-f', 'infra/coturn/turnserver.conf']);
 assert.ok(scan().evidence.findings.some(f => f.file === 'infra/coturn/turnserver.conf' && f.kind === 'private-runtime-path'));
-fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify({ passed: true, checks: 6, folder }, null, 2));
-console.log('PASS: source path, credential detection, output redaction and tracked-runtime/backup/TURN refusal; 32 ignore probes. ' + folder);
+for (const file of ['owner-activation-token.txt','website-bootstrap.json','state-records.json','recovery-receipt.json','offline.muvlk-owner-backup']) {
+  fs.writeFileSync(path.join(folder,file),'synthetic');git(['add','-f',file]);
+  assert.ok(scan().evidence.findings.some(f=>f.file===file&&f.kind==='private-runtime-path'));
+}
+fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify({ passed: true, checks: 11, folder }, null, 2));
+console.log('PASS: source path, credential detection, output redaction and runtime/backup/TURN/owner-package refusal; 37 ignore probes. ' + folder);

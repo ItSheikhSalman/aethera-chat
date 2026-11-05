@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createOwnerBotController } from './ownerController.mjs';
+import { recoveryBinding, verifyRecoveryReceipt } from './ownerRecovery.mjs';
+
+function fixture({recovery=true, registered=false, acquireFailure=false, persistedRegistered=true}={}) {
+  const config={botNumber:'12025550101',adminNumber:'12025550102',hostname:'synthetic.pooler.supabase.com'};
+  const databaseURL=new URL('postgresql://muvlk_bot_runtime.eurbslkwzxlluwgmwtjs@synthetic.pooler.supabase.com:6543/postgres');databaseURL.password=crypto.randomBytes(32).toString('hex');
+  const env={MUVLK_BOT_DATABASE_URL:databaseURL.href,MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',WHATSAPP_BOT_NUMBER:config.botNumber,WHATSAPP_ADMIN_NUMBERS:config.adminNumber,WHATSAPP_STATE_SECRET:'synthetic-state-root'.repeat(4),MUVLK_BOT_STORAGE_POLICY:'supabase-postgres-v1',MUVLK_BILLING_DURABILITY_CONFIRMED:'1',MUVLK_BOT_WEB_PAIRING_APPROVED:'1',MUVLK_BOT_ENABLED:'0'};
+  let clock=1800000000000, reads=0, claims=0, releases=0, connects=0, drains=0, callbacks, runtimeStarts=0, abandoned=0;
+  const timers=[];
+  const controller=createOwnerBotController({env,now:()=>clock,database:async()=>{reads++;},acquire:async()=>{claims++;if(acquireFailure)throw new Error('SYNTHETIC_SECRET');return {registered,snapshot:async()=>[],probe:async()=>true,release:async()=>{releases++;},abandon:async()=>{abandoned++;},remoteState:{settings:()=>({autoConnect:false}),loadAuth:async()=>({state:{creds:{registered:persistedRegistered,me:{id:config.botNumber+'@s.whatsapp.net'}}},drain:async()=>{}})}};},verifyRecovery:()=>recovery,
+    connectionFactory:options=>{callbacks=options;return {connect:()=>{connects++;},disconnect:()=>{},drain:async()=>{drains++;},status:()=>({state:'pairing',qrImage:'data:image/png;base64,AAAA'})};},
+    runtimeFactory:()=>({start:async()=>{runtimeStarts++;},stop:async()=>{},health:()=>({connected:true})}),schedule:(fn,ms)=>{const timer={fn,ms};timers.push(timer);return timer;},cancel:()=>{}});
+  const command=action=>({id:crypto.randomUUID(),action,config,expiresAt:clock+90000});
+  return {controller,env,config,command,timers,advance:ms=>{clock+=ms;},counts:()=>({reads,claims,releases,connects,drains,runtimeStarts}),abandoned:()=>abandoned,callbacks:()=>callbacks};
+}
+test('No startup database or WhatsApp traffic; pairing requires fresh verification, recovery and explicit release flags',async()=>{
+  const f=fixture();assert.deepEqual(f.counts(),{reads:0,claims:0,releases:0,connects:0,drains:0,runtimeStarts:0});
+  assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);
+  assert.equal(await f.controller.execute(f.command('verify'),true),true);assert.equal(f.controller.status().status.canPair,true);
+  f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);
+  await f.controller.stop();
+});
+test('Unknown recovery, stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
+  for(const options of [{recovery:false},{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
+  const f=fixture();await f.controller.execute(f.command('verify'),true);f.advance(300001);assert.equal(await f.controller.execute(f.command('pair'),true),false);
+  f.config.adminNumber=f.config.botNumber;assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
+});
+test('Private auth-only pairing ignores messages, refuses archive, expires and drains its state',async()=>{
+  const f=fixture();await f.controller.execute(f.command('verify'),true);
+  assert.equal(await f.controller.execute(f.command('pair'),false),false);
+  await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),true);
+  await f.callbacks().onMessages({},{});await assert.rejects(f.callbacks().archiveAuth());
+  await assert.rejects(f.callbacks().onConnected({user:{id:'12025550109@s.whatsapp.net'}}));
+  assert.equal(f.controller.status().status.error,'IDENTITY_MISMATCH');
+  f.timers.find(t=>t.ms===90000).fn();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.counts().drains,1);assert.equal(f.counts().releases,f.counts().claims);await f.controller.stop();
+});
+test('Registered recovery uses the existing private runtime only after its activation flag and fresh receipt pass',async()=>{
+  const f=fixture({registered:true});await f.controller.execute(f.command('verify'),true);assert.equal(f.controller.status().status.canPair,false);
+  assert.equal(await f.controller.execute(f.command('recover'),true),false);assert.equal(f.counts().runtimeStarts,0);
+  f.env.MUVLK_BOT_ENABLED='1';await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('recover'),true),true);
+  assert.equal(f.counts().runtimeStarts,1);await f.controller.stop();assert.equal(f.counts().releases,f.counts().claims);
+});
+test('Pairing success is not reported until encrypted registered credentials can be reopened; failure retains the lease',async()=>{
+  for(const persistedRegistered of [true,false]) {
+    const f=fixture({persistedRegistered});await f.controller.execute(f.command('verify'),true);await f.controller.execute(f.command('pair'),true);
+    await f.callbacks().onConnected({user:{id:f.config.botNumber+'@s.whatsapp.net'}});f.timers.find(t=>t.ms===0).fn();await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.controller.status().status.registered,persistedRegistered);
+    assert.equal(f.controller.status().status.recovery,persistedRegistered?'required':'verified');
+    assert.equal(f.abandoned(),persistedRegistered?0:1);assert.equal(f.counts().drains,1);
+    await f.controller.stop();
+  }
+});
+test('Shutdown during prerequisite acquisition cannot race into a live connection',async()=>{
+  const f=fixture();let continueDatabase,releases=0;
+  const controller=createOwnerBotController({env:f.env,now:()=>1800000000000,database:()=>new Promise(resolve=>{continueDatabase=resolve;}),
+    acquire:async()=>({snapshot:async()=>[],release:async()=>{releases++;}}),connectionFactory:()=>assert.fail('No connection during shutdown')});
+  const operation=controller.execute(f.command('verify'),true),stop=controller.stop();continueDatabase();
+  assert.equal(await operation,false);await stop;assert.equal(releases,1);
+});
+test('Independent recovery receipts reject tampering, expired evidence and mismatched state, identity or root',()=>{
+  const f=fixture(), records=[{id:'a'.repeat(64),revision:1,envelope:'synthetic'}], now=1800000000000;
+  const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519');
+  const proof={version:1,...recoveryBinding(f.env,f.config,records),verifiedAt:now,expiresAt:now+60000,offMachineReadBack:true,isolatedRestore:true};
+  f.env.MUVLK_BOT_RECOVERY_PUBLIC_KEY=publicKey.export({type:'spki',format:'pem'});
+  f.env.MUVLK_BOT_RECOVERY_RECEIPT=JSON.stringify({proof,signature:crypto.sign(null,Buffer.from(JSON.stringify(proof)),privateKey).toString('base64url')});
+  assert.equal(verifyRecoveryReceipt(f.env,f.config,records,now),true);
+  assert.equal(verifyRecoveryReceipt(f.env,f.config,records,now+60000),false);
+  assert.equal(verifyRecoveryReceipt(f.env,f.config,[{...records[0],revision:2}],now),false);
+  assert.equal(verifyRecoveryReceipt(f.env,{...f.config,botNumber:'12025550109'},records,now),false);
+  assert.equal(verifyRecoveryReceipt({...f.env,WHATSAPP_STATE_SECRET:'wrong'.repeat(10)},f.config,records,now),false);
+});

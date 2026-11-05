@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { createOwnerAuth, digest, totp } from '../src/lib/server/ownerAuth.mjs';
+import { poolerHostname, actionPayload } from '../src/lib/owner/protocol.mjs';
+import { signPacket, verifyPacket, sanitizedStatus, channelKey } from '../services/whatsapp-bot/ownerChannel.mjs';
+
+const password = 'synthetic-owner-test-password-only';
+const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+function fixture() {
+  let clock = 1800000000000, document = { sessions: { preserved: true } }, tail = Promise.resolve();
+  const token = crypto.randomBytes(32).toString('base64url');
+  const env = { MUVLK_OWNER_BOOTSTRAP_SHA256: digest(token), MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT: String(clock + 600000) };
+  const mutate = callback => { const result = tail.then(async () => { const draft = structuredClone(document), result = await callback(draft); document = draft; return result; }); tail = result.catch(()=>{}); return result; };
+  const manager = () => createOwnerAuth({ mutate, env, now:()=>clock });
+  return { manager, env, token, code:()=>totp(secret,Math.floor(clock/30000)), advance:(ms=30000)=>{clock+=ms;}, document:()=>document,
+    enroll:()=>manager().bootstrap({token,password,secret,code:totp(secret,Math.floor(clock/30000))}) };
+}
+test('Supavisor host parser normalizes case/whitespace but rejects URLs, ports, credentials and non-Supabase hosts', () => {
+  assert.equal(poolerHostname('  SYNTHETIC-1.pooler.supabase.com  '), 'synthetic-1.pooler.supabase.com');
+  for (const value of ['https://synthetic.pooler.supabase.com','user:pass@synthetic.pooler.supabase.com','synthetic.pooler.supabase.com:6543','synthetic.pooler.supabase.com/x','synthetic.pooler.supabase.com?x','synthetic.pooler.supabase.com.evil.test','-bad.pooler.supabase.com','bad-.pooler.supabase.com','a.b.pooler.supabase.com','https://example.test']) assert.throws(()=>poolerHostname(value));
+  assert.throws(()=>actionPayload('configure',{botNumber:'+1 (202) 555-0101',adminNumber:'12025550101',hostname:'synthetic.pooler.supabase.com'}));
+});
+test('TOTP matches RFC 6238 truncation and bootstrap is single-use with persistent owner identity', async () => {
+  assert.equal(totp(secret,1),'287082');
+  const f=fixture(), session=await f.enroll();
+  assert.equal((await f.manager().info(session.token)).authenticated,true);
+  await assert.rejects(f.enroll(),{code:'AUTHENTICATION_FAILED'});
+  assert.deepEqual(f.document().sessions,{preserved:true});
+  assert(!JSON.stringify(f.document()).includes(password));
+  assert(!JSON.stringify(f.document()).includes(f.token));
+});
+test('Developer cookie/random sessions, wrong CSRF and expired sessions never authorize owner operations', async () => {
+  const f=fixture(), session=await f.enroll(); let called=false;
+  await assert.rejects(f.manager().authorized('developer-session',undefined,()=>{called=true;}),{code:'OWNER_REQUIRED'});
+  await assert.rejects(f.manager().authorized(session.token,'wrong',()=>{called=true;}),{code:'CSRF_REJECTED'});
+  assert.equal(called,false);f.advance(1800000);
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,()=>{}),{code:'OWNER_REQUIRED'});
+});
+test('Fresh MFA approvals bind the exact action/payload, expire, and can be consumed only once', async () => {
+  const f=fixture(), session=await f.enroll();f.advance();
+  const input={action:'disconnect',payload:{},password,code:f.code()};
+  const grant=await f.manager().reauthenticate(session.token,session.csrf,input);
+  await assert.rejects(f.manager().reauthenticate(session.token,session.csrf,input),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,grant.ticket,'pair',{})),{code:'REAUTHENTICATION_REQUIRED'});
+  await f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,grant.ticket,'disconnect',{}));
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,grant.ticket,'disconnect',{})),{code:'REAUTHENTICATION_REQUIRED'});
+  f.advance();const next=await f.manager().reauthenticate(session.token,session.csrf,{...input,code:f.code()});f.advance(90000);
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,next.ticket,'disconnect',{})),{code:'REAUTHENTICATION_REQUIRED'});
+});
+test('Login and logout invalidate sessions; concurrent MFA replay yields at most one login', async () => {
+  const f=fixture(), first=await f.enroll();f.advance();
+  const attempts=await Promise.allSettled([f.manager().login({password,code:f.code()}),f.manager().login({password,code:f.code()})]);
+  assert.equal(attempts.filter(v=>v.status==='fulfilled').length,1);
+  assert.equal((await f.manager().info(first.token)).authenticated,false);
+  const session=attempts.find(v=>v.status==='fulfilled').value;
+  await f.manager().logout(session.token,session.csrf);
+  assert.equal((await f.manager().info(session.token)).authenticated,false);
+});
+test('Failed authentication budgets survive process recreation; audit records contain no submitted secrets', async () => {
+  const f=fixture();await f.enroll();
+  for(let i=0;i<8;i++) await assert.rejects(f.manager().login({password:'synthetic-private-canary',code:'000000'}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.manager().login({password,code:f.code()}),{code:'RATE_LIMITED'});
+  assert(!JSON.stringify(f.document().ownerControl.audit).includes('synthetic-private-canary'));
+  assert(!JSON.stringify(f.document().ownerControl.audit).includes(secret));
+});
+test('Control signatures bind direction, request nonce, body and expiry; status drops arbitrary private fields', () => {
+  const key=crypto.randomBytes(32).toString('base64url'), nonce=crypto.randomBytes(24).toString('base64url'), clock=1800000000000;
+  const packet=signPacket(key,'worker',{status:{connection:'disabled'}},nonce,clock);
+  assert.deepEqual(verifyPacket(key,'worker',packet,clock),{status:{connection:'disabled'}});
+  for(const changed of [{...packet,body:'{}'},{...packet,nonce:crypto.randomBytes(24).toString('base64url')},{...packet,time:String(clock+31000)}]) assert.throws(()=>verifyPacket(key,'worker',changed,clock));
+  assert.throws(()=>verifyPacket(key,'website',packet,clock));assert.throws(()=>verifyPacket(key,'worker',packet,clock+31000));
+  assert.throws(()=>channelKey({MUVLK_OWNER_CONTROL_SECRET:key,WHATSAPP_BRIDGE_SECRET:key}));
+  const clean=sanitizedStatus({password:'private',phone:'private',error:'private',qr:'https://evil.test/qr',connection:'connected'});
+  assert.equal(clean.connection,'connected');assert(!JSON.stringify(clean).includes('private'));assert(!clean.qr);
+});

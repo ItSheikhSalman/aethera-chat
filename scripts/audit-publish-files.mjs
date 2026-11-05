@@ -14,6 +14,7 @@ const patterns = [
 ];
 const findings = [];
 for (const file of files) {
+  if (/(?:^|\/)(?:owner-activation-token\.txt|website-bootstrap\.json|state-records\.json|recovery-receipt\.json)$|\.muvlk-owner-backup$/.test(file)) findings.push({ file, kind: 'private-runtime-path' });
   if (forbidden.test(file) && !file.endsWith('/.env.example') && file !== '.env.example') findings.push({ file, kind: 'private-runtime-path' });
   if (!/\.(?:[cm]?js|jsx|tsx?|json|md|ya?ml|html|css|txt|svg)$|(?:^|\/)(Dockerfile|\.env\.example|\.gitignore|\.dockerignore)$/.test(file)) continue;
   const content = git(['show', ':' + file]);

@@ -5,7 +5,8 @@ import { createBotWorker } from './botWorker.mjs';
 let worker, signaling;
 try {
   if (!['0', '1', undefined].includes(process.env.MUVLK_BOT_ENABLED)) throw new Error('Invalid bot setting.');
-  if (process.env.MUVLK_BOT_ENABLED === '1') {
+  if (!['0', '1', undefined].includes(process.env.MUVLK_BOT_OWNER_CONTROL_ENABLED)) throw new Error('Invalid owner control setting.');
+  if (process.env.MUVLK_BOT_ENABLED === '1' || process.env.MUVLK_BOT_OWNER_CONTROL_ENABLED === '1') {
     worker = createBotWorker({ report: status => {
       if (status === 'blocked') console.error('[Muvlk] Private bot unavailable; signaling remains active. Review protected state and operator logs.');
     } });

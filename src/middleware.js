@@ -69,7 +69,7 @@ export function middleware(request) {
   const pathname = request.nextUrl.pathname;
   const isIntegration = /^\/api\/v1\/integration(\/|$)/.test(pathname);
   const protocol = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || request.nextUrl.protocol.replace(':', '') : request.nextUrl.protocol.replace(':', '');
-  if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|checkout)(\/|$)/.test(pathname)) {
+  if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|checkout|owner)(\/|$)/.test(pathname)) {
     const message = 'HTTPS is required for private sessions and API credentials.';
     return NextResponse.json(isIntegration ? { success: false, error: { code: 'secure_transport_required', message } } : { error: message }, { status: 426, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
@@ -163,9 +163,10 @@ export function middleware(request) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', cspDirectives);
-  if (/^\/(chat|j|api|developer|console|checkout)(\/|$)/.test(pathname)) {
+  if (/^\/(chat|j|api|developer|console|checkout|owner)(\/|$)/.test(pathname)) {
     response.headers.set('Cache-Control', 'no-store, max-age=0');
     response.headers.set('Pragma', 'no-cache');
+    if (/^\/(owner|api\/owner)(\/|$)/.test(pathname)) response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
   }
 
   // Additional security headers (P1 browser hardening)

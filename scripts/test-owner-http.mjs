@@ -1,0 +1,72 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { digest, totp } from '../src/lib/server/ownerAuth.mjs';
+import { signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
+
+// No listener, production files, remote database, provider API or WhatsApp.
+fs.mkdirSync('artifacts',{recursive:true});
+const directory=fs.mkdtempSync(path.resolve('artifacts/owner-http-synthetic-'));
+const clockOriginal=Date.now;let clock=1800000000000;Date.now=()=>clock;
+const advance=()=>{clock+=30000;};
+const origin='http://127.0.0.1:43219', bootstrap=crypto.randomBytes(32).toString('base64url'), controlKey=crypto.randomBytes(32).toString('base64url');
+const password='synthetic-owner-http-password', secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+Object.assign(process.env,{NODE_ENV:'test',VERCEL:'',RENDER:'',MUVLK_OWNER_WEB_ENABLED:'1',MUVLK_OWNER_CONTROL_ENABLED:'1',MUVLK_OWNER_ORIGIN:origin,MUVLK_DATA_DIR:directory,MUVLK_STATE_BACKEND:'file',MUVLK_STORAGE_SECRET:crypto.randomBytes(32).toString('hex'),SESSION_SECRET:crypto.randomBytes(32).toString('hex'),
+  MUVLK_OWNER_BOOTSTRAP_SHA256:digest(bootstrap),MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT:String(clock+600000),MUVLK_OWNER_CONTROL_SECRET:controlKey,WHATSAPP_BRIDGE_SECRET:crypto.randomBytes(32).toString('base64url'),WHATSAPP_ADMIN_NUMBERS:'12025550102',WHATSAPP_BOT_NUMBER:'12025550101'});
+const {ownerRequest}=await import('../src/lib/server/ownerControl.js');
+const {updateStore}=await import('../src/lib/server/sharedStore.js');
+function request(operation,{method='GET',cookie='',csrf,body,originHeader=origin,headers={}}={}) {
+  return ownerRequest(new Request(origin+'/api/owner/'+operation,{method,headers:{...(cookie?{cookie}:{}),...(method==='POST'?{'Content-Type':'application/json',Origin:originHeader}:{}),...(csrf?{'X-Muvlk-Owner-CSRF':csrf}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{})}),operation);
+}
+test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe worker dispatch, private QR and billing reuse',async()=>{
+  const unauth=await request('status',{cookie:'muvlk_dev_session=synthetic-developer'});assert.equal(unauth.status,401);assert.match(unauth.headers.get('cache-control'),/no-store/);
+  const originalFetch=globalThis.fetch;let wakes=0;
+  globalThis.fetch=async(url,options)=>{assert.equal(url,'https://muvlk.onrender.com/healthz');assert.equal(options.redirect,'error');wakes++;return new Response('{}',{status:200});};
+  assert.equal((await request('wake',{method:'POST',body:{}})).status,401);assert.equal(wakes,0);
+  const first=await request('session'), info=await first.json(), preauth=first.headers.get('set-cookie').split(';')[0];
+  assert.equal(info.bootstrapAvailable,true);
+  assert.equal((await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,originHeader:'https://evil.test',body:{}})).status,403);
+  const enrolled=await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,body:{token:bootstrap,password,secret,code:totp(secret,Math.floor(clock/30000))}});
+  assert.equal(enrolled.status,200);const session=await enrolled.json(), cookie=enrolled.headers.get('set-cookie').split(';')[0];
+  assert.match(enrolled.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
+  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,202);
+  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,429);assert.equal(wakes,1);globalThis.fetch=originalFetch;
+  const config={botNumber:'12025550101',adminNumber:'12025550102',hostname:'synthetic.pooler.supabase.com'};
+  async function action(name,payload={}) {advance();const result=await request('reauthenticate',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,password,code:totp(secret,Math.floor(clock/30000))}});assert.equal(result.status,200);const {ticket}=await result.json();await worker();return request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,ticket}});}
+  assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'configure',payload:config}})).status,403);
+  assert.equal((await action('configure',config)).status,200);
+  const stored=fs.readFileSync(path.join(directory,'bot_sessions.json'),'utf8');
+  for(const value of [config.botNumber,config.adminNumber,password,secret,bootstrap])assert(!stored.includes(value));
+  let command;
+  async function worker(extra={}) {
+    const nonce=crypto.randomBytes(24).toString('base64url');
+    const packet=signPacket(controlKey,'worker',{status:{database:'verified',storage:'verified',recovery:'verified',connection:'disconnected',canPair:true},bridgeProof:bridgeProof(process.env.WHATSAPP_BRIDGE_SECRET,nonce),...extra},nonce,clock);
+    const make=()=>ownerRequest(new Request(origin+'/api/owner/worker',{method:'POST',headers:packetHeaders(packet),body:packet.body}),'worker');
+    const result=await make();assert.equal(result.status,200);const data=verifyPacket(controlKey,'website',packetFrom(result.headers,await result.text()),clock);
+    assert.equal((await make()).status,409);return data;
+  }
+  assert.equal((await request('worker',{method:'POST',body:{}})).status,401);
+  await worker();assert.equal((await action('verify')).status,200);
+  command=(await worker()).command;assert.equal(command.action,'verify');assert.equal((await worker()).command,null,'Delivered work is never redelivered');
+  await worker({completed:command.id,ok:true});
+  assert.equal((await action('pair')).status,200);command=(await worker()).command;
+  await worker({completed:command.id,ok:true,pairingId:command.id,status:{connection:'pairing',qr:'data:image/png;base64,AAAA'}});
+  const ownerView=await (await request('status',{cookie})).json();assert.equal(ownerView.status.qr,'data:image/png;base64,AAAA');
+  assert(!JSON.stringify(ownerView).includes(config.botNumber));assert(!JSON.stringify(ownerView).includes(secret));
+  assert.equal((await request('status',{cookie:'muvlk_dev_session=synthetic-developer'})).status,401);
+  process.env.MUVLK_OWNER_CONTROL_ENABLED='0';
+  assert.equal((await (await request('status',{cookie})).json()).status.qr,undefined);
+  assert.equal((await request('worker',{method:'POST',body:{}})).status,503);
+  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,503);
+  process.env.MUVLK_OWNER_CONTROL_ENABLED='1';
+  clock+=90001;assert.equal((await (await request('status',{cookie})).json()).status.qr,undefined);
+  await updateStore('billing',{orders:[],subscriptions:{},audit:[],whatsappNotifications:[]},data=>{data.orders.push({orderId:'MV0123456789ABCDEF',provider:'whatsapp',status:'SUBMITTED',planId:'synthetic',amount:1,currency:'USD',transactionId:'SYNTHETIC',phone:'12025550109'});});
+  const reviews=await (await request('billing',{cookie})).json();assert.equal(reviews.orders.length,1);assert(!JSON.stringify(reviews).includes('12025550109'));
+  assert.equal((await action('billing',{orderId:'MV0123456789ABCDEF',approve:false,reason:'Synthetic review'})).status,200);
+  assert.equal((await (await request('billing',{cookie})).json()).orders.length,0);
+  assert.equal((await request('logout',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,200);
+  assert.equal((await request('status',{cookie})).status,401);
+  Date.now=clockOriginal;
+});

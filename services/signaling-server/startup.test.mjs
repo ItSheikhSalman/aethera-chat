@@ -15,9 +15,10 @@ test('Production standalone bot refuses ephemeral/unverified state before listen
   await refused('services/whatsapp-bot/server.mjs', environment);
 });
 
-for (const [enabled,policy] of [['0',''], ['1',''], ['1','supabase-postgres-v1']]) test('Actual combined command serves signaling with bot enabled=' + enabled + ' and unavailable ' + (policy || 'local') + ' state', async () => {
+for (const [enabled,policy,owner='0'] of [['0',''], ['1',''], ['1','supabase-postgres-v1'], ['0','supabase-postgres-v1','1']]) test('Actual combined command serves signaling with bot enabled=' + enabled + ', owner control=' + owner + ' and unavailable ' + (policy || 'local') + ' state', async () => {
   const child = spawn(process.execPath, ['--max-old-space-size=192', fileURLToPath(new URL('./combined.mjs', import.meta.url))], {
     env: { ...process.env, NODE_ENV:'production', RENDER:'true', PORT:'0', SIGNALING_HOST:'127.0.0.1', MUVLK_BOT_ENABLED:enabled,
+      MUVLK_BOT_OWNER_CONTROL_ENABLED:owner, MUVLK_OWNER_CONTROL_SECRET:'',
       MUVLK_BOT_STATE_DIR:'', MUVLK_BOT_STORAGE_POLICY:policy, ALLOWED_ORIGINS:'https://muvlk.vercel.app', MUVLK_INTEGRATION_ENABLED:'0',
       WHATSAPP_STATE_SECRET:'SYNTHETIC_NEVER_PRINT_THIS' }, windowsHide:true, stdio:['ignore','pipe','pipe'],
   });
@@ -33,11 +34,12 @@ for (const [enabled,policy] of [['0',''], ['1',''], ['1','supabase-postgres-v1']
     clearTimeout(timer);
     assert.equal((await fetch(base+'/healthz')).status,200);
     assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok'});
-    if(enabled==='1') {
+    if(enabled==='1'||owner==='1') {
       const until=Date.now()+5000;
       while(!output.includes('Private bot unavailable')) { if(Date.now()>until)assert.fail('Worker refusal not observed'); await new Promise(resolve=>setTimeout(resolve,20)); }
       assert.equal((await fetch(base+'/healthz')).status,200);
     }
+    for(const route of ['/bot','/owner','/api/owner/status','/api/owner/worker'])assert.equal((await fetch(base+route)).status,404);
     assert(!output.includes('SYNTHETIC_NEVER_PRINT_THIS'));
   } finally { clearTimeout(timer); child.kill(); await exited; }
 });
