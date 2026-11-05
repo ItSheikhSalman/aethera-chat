@@ -27,8 +27,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm --prefix packages/sdk ci
       - run: npm --prefix services/signaling-server ci
       - run: npm --prefix services/whatsapp-bot ci
+      - run: npm run sdk:build
+      - run: npm run test:sdk
       - run: npm run test:owner
       - run: node scripts/test-source-checkpoint.mjs
       - run: node scripts/audit-source-checkpoint.mjs
