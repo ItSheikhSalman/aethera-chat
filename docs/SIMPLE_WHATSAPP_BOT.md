@@ -61,10 +61,14 @@ switches. For one-number operation, `WHATSAPP_BOT_NUMBER` and
 and encrypted bot settings. Saving the web form does not rewrite existing
 provider credentials or migrate a previously initialized bot identity.
 
-The worker channel derives its own key from the existing bridge secret when
-`MUVLK_OWNER_CONTROL_SECRET` is absent. An existing explicit control-secret
-override is still respected and must match on both deployments. There is no
-new secret to create just to make the worker appear online.
+The worker channel always derives its own key from the existing
+`WHATSAPP_BRIDGE_SECRET`. The legacy `MUVLK_OWNER_CONTROL_SECRET` override is
+ignored, so stale or one-sided overrides cannot block a matching bridge.
+There is no new secret to create just to make the worker appear online.
+Both deployments must run this revision. If authentication still fails, copy
+the existing bridge value from the authoritative website configuration into
+the Render service, confirm Vercel's Production environment uses that same
+value, and redeploy both. Source edits cannot synchronize provider secrets.
 
 **Wake connection service** now wakes the Render host and sends an authenticated
 request to start an exited owner worker. It never replaces a live worker or

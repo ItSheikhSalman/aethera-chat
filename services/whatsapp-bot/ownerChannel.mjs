@@ -21,12 +21,11 @@ export function sanitizedStatus(input = {}) {
   return result;
 }
 export function channelKey(env) {
-  const key = env.MUVLK_OWNER_CONTROL_SECRET;
-  if (!key && typeof env.WHATSAPP_BRIDGE_SECRET === 'string' && env.WHATSAPP_BRIDGE_SECRET.length >= 32) {
-    return Buffer.from(crypto.hkdfSync('sha256', env.WHATSAPP_BRIDGE_SECRET, 'muvlk-owner-control-v1', 'worker-channel', 32)).toString('base64url');
-  }
-  if (!/^[A-Za-z0-9_-]{43,128}$/.test(key || '') || [env.WHATSAPP_BRIDGE_SECRET, env.WHATSAPP_STATE_SECRET, env.SESSION_SECRET, env.MUVLK_STORAGE_SECRET].includes(key)) throw new Error('Private channel unavailable.');
-  return key;
+  const bridge = env.WHATSAPP_BRIDGE_SECRET;
+  if (typeof bridge !== 'string' || bridge.length < 32) throw new Error('Private channel unavailable.');
+  // One shared credential avoids stale per-deployment control overrides.
+  // The derived channel key remains separate from webhook authentication.
+  return Buffer.from(crypto.hkdfSync('sha256', bridge, 'muvlk-owner-control-v1', 'worker-channel', 32)).toString('base64url');
 }
 export function signPacket(key, direction, payload, nonce, now = Date.now()) {
   const body = JSON.stringify(payload), time = String(now);

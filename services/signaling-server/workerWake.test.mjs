@@ -41,3 +41,19 @@ test('Wake distinguishes cold starts, old deployments and missing credentials fr
   const missing=await wakeOwnerWorker({},async(url)=>{assert.equal(url,'https://muvlk.onrender.com/healthz');return Response.json({status:'ok'});});
   assert.equal(missing.workerState,'configuration_required');assert.equal(missing.available,true);
 });
+
+test('Matching bridge credentials wake the worker even when old control overrides differ',async()=>{
+  const bridge=crypto.randomBytes(32).toString('base64url');
+  const renderEnv={WHATSAPP_BRIDGE_SECRET:bridge,MUVLK_OWNER_CONTROL_SECRET:crypto.randomBytes(32).toString('base64url')};
+  const websiteEnv={WHATSAPP_BRIDGE_SECRET:bridge,MUVLK_OWNER_CONTROL_SECRET:crypto.randomBytes(32).toString('base64url')};
+  let wakes=0;
+  const server=createSignalingServer({listen:false,signals:false,handleHttp:createBotRoutes({env:renderEnv,worker:{wake:()=>{wakes++;return {state:'starting',reason:''};}}})});
+  await new Promise(resolve=>server.httpServer.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.httpServer.address().port+WORKER_WAKE_PATH;
+  try {
+    const call=(_url,options)=>fetch(url,options);
+    assert.equal((await wakeOwnerWorker(websiteEnv,call)).workerState,'starting');assert.equal(wakes,1);
+    const wrongBridge={...renderEnv,WHATSAPP_BRIDGE_SECRET:crypto.randomBytes(32).toString('base64url')};
+    assert.equal((await wakeOwnerWorker(wrongBridge,call)).workerState,'authentication_failed');assert.equal(wakes,1);
+  } finally {await server.close();}
+});

@@ -4,17 +4,18 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { digest, totp } from '../src/lib/server/ownerAuth.mjs';
-import { WORKER_WAKE_PATH, signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
+import { WORKER_WAKE_PATH, channelKey, signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
 
 // No listener, production files, remote database, provider API or WhatsApp.
 fs.mkdirSync('artifacts',{recursive:true});
 const directory=fs.mkdtempSync(path.resolve('artifacts/owner-http-synthetic-'));
 const clockOriginal=Date.now;let clock=1800000000000;Date.now=()=>clock;
 const advance=()=>{clock+=30000;};
-const origin='http://127.0.0.1:43219', bootstrap=crypto.randomBytes(32).toString('base64url'), controlKey=crypto.randomBytes(32).toString('base64url');
+const origin='http://127.0.0.1:43219', bootstrap=crypto.randomBytes(32).toString('base64url'), bridgeKey=crypto.randomBytes(32).toString('base64url');
+const controlKey=channelKey({WHATSAPP_BRIDGE_SECRET:bridgeKey});
 const password='synthetic-owner-http-password', secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 Object.assign(process.env,{NODE_ENV:'test',VERCEL:'',RENDER:'',MUVLK_OWNER_WEB_ENABLED:'1',MUVLK_OWNER_CONTROL_ENABLED:'1',MUVLK_OWNER_ORIGIN:origin,MUVLK_DATA_DIR:directory,MUVLK_STATE_BACKEND:'file',MUVLK_STORAGE_SECRET:crypto.randomBytes(32).toString('hex'),SESSION_SECRET:crypto.randomBytes(32).toString('hex'),
-  MUVLK_OWNER_BOOTSTRAP_SHA256:digest(bootstrap),MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT:String(clock+600000),MUVLK_OWNER_CONTROL_SECRET:controlKey,WHATSAPP_BRIDGE_SECRET:crypto.randomBytes(32).toString('base64url'),WHATSAPP_ADMIN_NUMBERS:'12025550101',WHATSAPP_BOT_NUMBER:'12025550101'});
+  MUVLK_OWNER_BOOTSTRAP_SHA256:digest(bootstrap),MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT:String(clock+600000),MUVLK_OWNER_CONTROL_SECRET:'ignored-legacy-override',WHATSAPP_BRIDGE_SECRET:bridgeKey,WHATSAPP_ADMIN_NUMBERS:'12025550101',WHATSAPP_BOT_NUMBER:'12025550101'});
 const {ownerRequest}=await import('../src/lib/server/ownerControl.js');
 const {updateStore}=await import('../src/lib/server/sharedStore.js');
 function request(operation,{method='GET',cookie='',csrf,body,originHeader=origin,headers={}}={}) {

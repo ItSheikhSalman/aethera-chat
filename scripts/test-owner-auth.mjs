@@ -170,14 +170,15 @@ test('Control signatures bind direction, request nonce, body and expiry; status 
   assert.deepEqual(verifyPacket(key,'worker',packet,clock),{status:{connection:'disabled'}});
   for(const changed of [{...packet,body:'{}'},{...packet,nonce:crypto.randomBytes(24).toString('base64url')},{...packet,time:String(clock+31000)}]) assert.throws(()=>verifyPacket(key,'worker',changed,clock));
   assert.throws(()=>verifyPacket(key,'website',packet,clock));assert.throws(()=>verifyPacket(key,'worker',packet,clock+31000));
-  assert.throws(()=>channelKey({MUVLK_OWNER_CONTROL_SECRET:key,WHATSAPP_BRIDGE_SECRET:key}));
   const derived=channelKey({WHATSAPP_BRIDGE_SECRET:key});
   assert.match(derived,/^[A-Za-z0-9_-]{43}$/);assert.notEqual(derived,key);
   assert.equal(channelKey({WHATSAPP_BRIDGE_SECRET:key}),derived);
   assert.notEqual(channelKey({WHATSAPP_BRIDGE_SECRET:key+'different'}),derived);
-  assert.equal(channelKey({MUVLK_OWNER_CONTROL_SECRET:key}),key);
+  assert.throws(()=>channelKey({MUVLK_OWNER_CONTROL_SECRET:key}));
   assert.throws(()=>channelKey({WHATSAPP_BRIDGE_SECRET:'short'}));
-  assert.throws(()=>channelKey({MUVLK_OWNER_CONTROL_SECRET:'invalid',WHATSAPP_BRIDGE_SECRET:key}));
+  for(const override of [undefined,'',key,'invalid',crypto.randomBytes(32).toString('base64url')]) {
+    assert.equal(channelKey({MUVLK_OWNER_CONTROL_SECRET:override,WHATSAPP_BRIDGE_SECRET:key}),derived);
+  }
   const clean=sanitizedStatus({password:'private',phone:'private',error:'private',qr:'https://evil.test/qr',connection:'connected'});
   assert.equal(clean.connection,'connected');assert(!JSON.stringify(clean).includes('private'));assert(!clean.qr);
 });
