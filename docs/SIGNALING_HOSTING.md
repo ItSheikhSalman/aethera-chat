@@ -8,7 +8,8 @@ no application database. It does not store chat, files or video.
 ## Render free configuration
 
 The root `render.yaml` selects `plan: free`, Node.js 24, the repository root,
-and `/healthz`. It installs dependencies in both service folders, then runs
+and `/healthz`. `npm --prefix services/signaling-server ci` installs dependencies
+in both service folders through the signaling package's install hook, then runs
 `npm --prefix services/signaling-server start`. That default command starts
 signaling and the owner worker without enable/disable flags. See
 [SIMPLE_WHATSAPP_BOT.md](SIMPLE_WHATSAPP_BOT.md) for matching live root/build/start

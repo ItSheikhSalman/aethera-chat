@@ -42,13 +42,19 @@ The root `render.yaml` starts the combined service on the existing Free plan:
 
 ```text
 Root directory: repository root (leave the Render field empty)
-Build: npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
+Build: npm --prefix services/signaling-server ci
 Start: npm --prefix services/signaling-server start
 Health check: /healthz
 ```
 
 `npm start` in `services/signaling-server` now starts both signaling and the
 owner worker. `npm run start:signaling` explicitly runs signaling alone.
+The signaling package's install hook installs the bot's locked dependencies
+in its own folder and imports the controller, QR connection and OTP/plan runtime
+before the build succeeds. Its start hook repairs missing packages and runs
+the same check. This also covers older Render settings that still run only
+`npm ci` inside `services/signaling-server`; no second manual install command
+is needed. The bot carries the shared owner protocol inside its own package.
 If the live service still uses `node server.js`, update its start command and
 build/root settings; changing a checked-in Blueprint does not update a manually
 configured Render service automatically.

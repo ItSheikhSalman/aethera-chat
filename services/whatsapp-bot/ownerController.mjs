@@ -1,4 +1,4 @@
-import { actionPayload } from '../../src/lib/owner/protocol.mjs';
+import { actionPayload } from './ownerProtocol.mjs';
 import { botDatabaseOptions } from './remoteStore.mjs';
 import { acquireRemoteBotState } from './remoteState.mjs';
 import { verifyBotDatabaseConnection } from './verify-database-connection.mjs';

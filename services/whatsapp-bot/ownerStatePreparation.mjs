@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { actionPayload } from '../../src/lib/owner/protocol.mjs';
+import { actionPayload } from './ownerProtocol.mjs';
 import { useEncryptedAuthState } from './authState.mjs';
 import { remoteCodec, REMOTE_LIMITS } from './remoteCodec.mjs';
 import { recoveryBinding, snapshotDigest } from './ownerRecovery.mjs';

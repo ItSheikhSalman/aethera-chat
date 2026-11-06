@@ -4,7 +4,7 @@ services:
     runtime: node
     plan: free
     rootDir: .
-    buildCommand: npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
+    buildCommand: npm --prefix services/signaling-server ci
     startCommand: npm --prefix services/signaling-server start
     healthCheckPath: /healthz
     envVars:

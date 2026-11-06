@@ -5,10 +5,13 @@
   "description": "MUVLK self-hosted WebSocket signaling server for WebRTC peer rendezvous",
   "main": "server.js",
   "scripts": {
+    "postinstall": "node prepareBot.mjs",
+    "prestart": "node prepareBot.mjs",
     "start": "node combined.mjs",
     "start:signaling": "node server.js",
+    "prestart:combined": "node prepareBot.mjs",
     "start:combined": "node combined.mjs",
-    "test": "node --test integration.test.mjs combined.test.mjs startup.test.mjs botWorker.test.mjs selfPing.test.mjs workerWake.test.mjs",
+    "test": "node --test integration.test.mjs combined.test.mjs startup.test.mjs botWorker.test.mjs selfPing.test.mjs workerWake.test.mjs prepareBot.test.mjs",
     "dev": "node server.js"
   },
   "dependencies": {

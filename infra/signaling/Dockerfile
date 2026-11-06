@@ -4,7 +4,7 @@
 # See MUVLK_SUPPLY_CHAIN_SECURITY.md §5.2.
 FROM node:24.16.0-alpine AS build
 WORKDIR /app
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json* prepareBot.mjs ./
 RUN npm ci --production
 COPY . .
 
