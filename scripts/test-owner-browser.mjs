@@ -23,13 +23,45 @@ try {
   browser=await chromium.launch({...(process.env.MUVLK_OWNER_TEST_BROWSER==='bundled'?{}:{channel:'chrome'}),headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:1050}}), page=await context.newPage();
   const errors=[];page.on('pageerror',()=>errors.push('pageerror'));
-  await page.goto(origin+'/owner/whatsapp');await page.getByRole('button',{name:'Sign in'}).waitFor();
+  // An expired bootstrap must show recovery guidance, never a usable login form.
+  await page.route('**/api/owner/session',async route=>{
+    const response=await route.fetch(), info=await response.json();
+    await route.fulfill({response,json:{...info,bootstrapAvailable:false,bootstrapExpiresInSeconds:0}});
+  });
+  await page.goto(origin+'/owner/whatsapp');await page.getByText('The activation window has ended or is unavailable.',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Sign in',exact:true}).count(),0);
+  assert.equal(await page.locator('.ow-login').getByLabel('Authenticator code',{exact:true}).count(),0);
+  await page.unroute('**/api/owner/session');await page.getByRole('button',{name:'Check setup status'}).click();
+  await page.getByRole('button',{name:'First visit? Activate owner access'}).waitFor();
   await page.screenshot({path:path.join(folder,'owner-sign-in-light.png'),fullPage:true});
   await page.getByRole('button',{name:'Switch to dark theme'}).click();await page.screenshot({path:path.join(folder,'owner-sign-in-dark.png'),fullPage:true});
   await page.getByRole('button',{name:'First visit? Activate owner access'}).click();
   await page.getByText('Enter authenticator key manually').click();
   const secret=await page.locator('.ow-enrollment code').textContent();
   await page.getByLabel('Private activation token').fill(token);assert.equal(await page.getByLabel('Create your owner password').count(),0);
+  const codes=[-1,0,1].map(offset=>totp(secret,Math.floor(Date.now()/30000)+offset));
+  let invalid='000000';while(codes.includes(invalid))invalid=String(Number(invalid)+1).padStart(6,'0');
+  await page.getByLabel('Authenticator code',{exact:true}).first().fill(invalid);
+  await page.getByRole('button',{name:'Create owner access',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'code does not match the QR on this page'}).waitFor();
+  assert.equal(await page.locator('.ow-enrollment code').textContent(),secret);
+  await page.route('**/api/owner/bootstrap',async route=>route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:'CSRF_REJECTED'})}));
+  await page.getByRole('button',{name:'Create owner access',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'security check was refreshed'}).waitFor();
+  assert.equal(await page.locator('.ow-enrollment code').textContent(),secret);
+  await page.unroute('**/api/owner/bootstrap');
+  // A retry deadline locks the button without retrying or changing the QR.
+  let blockedRequests=0;
+  await page.route('**/api/owner/bootstrap',async route=>{blockedRequests++;await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':'2'},body:JSON.stringify({error:'RATE_LIMITED',retryAfterSeconds:2})});});
+  await page.getByRole('button',{name:'Create owner access',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'Retry in'}).waitFor();
+  assert(await page.getByRole('button',{name:'Create owner access',exact:true}).isDisabled());
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent.includes('Create owner access')&&!button.disabled));
+  assert.equal(blockedRequests,1);assert.equal(await page.locator('.ow-enrollment code').textContent(),secret);
+  await page.unroute('**/api/owner/bootstrap');
+  await page.getByRole('button',{name:'Check setup status'}).click();
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent.includes('Create owner access')&&!button.disabled));
+  assert.equal(await page.locator('.ow-enrollment code').textContent(),secret);
   await page.getByLabel('Authenticator code',{exact:true}).first().fill(totp(secret,Math.floor(Date.now()/30000)));
   await page.getByRole('button',{name:'Create owner access',exact:true}).click();
   await page.getByText('Waiting for private worker',{exact:true}).waitFor();
@@ -57,7 +89,7 @@ try {
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('button',{name:'Sign in'}).waitFor();
   assert.equal((await context.request.get(origin+'/api/owner/status')).status(),401);assert.equal(errors.length,0);
   const violations=[...dark.violations,...light.violations].map(v=>({id:v.id,impact:v.impact,targets:v.nodes.flatMap(n=>n.target)}));
-  fs.writeFileSync(path.join(folder,'ui-result.json'),JSON.stringify({passed:violations.length===0,violations,screenshots:5},null,2));
+  fs.writeFileSync(path.join(folder,'ui-result.json'),JSON.stringify({passed:violations.length===0,violations,screenshots:5,expiredSetup:true,enrollmentGuidance:true,cooldown:true,csrfRefresh:true,qrPreserved:true},null,2));
   console.log(JSON.stringify({functionalPassed:true,accessibilityViolations:violations,artifactDirectory:path.relative(process.cwd(),folder)}));
   assert.equal(violations.length,0,'Accessibility violations require correction');
 } finally {await browser?.close();server.kill();}

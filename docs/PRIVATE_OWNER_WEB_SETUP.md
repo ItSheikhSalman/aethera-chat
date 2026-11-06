@@ -86,6 +86,23 @@ public Render `/healthz`, at most once a minute, to wake the Free service. It do
 not authenticate to the database or start a WhatsApp connection. Free-service
 sleep/cold-start behavior is still a hosting limitation, not continuous uptime.
 
+## Enrollment troubleshooting
+
+Owner setup now distinguishes an unregistered owner from a sign-in. An expired
+or missing bootstrap shows setup guidance instead of accepting futile login
+attempts. Check setup status refreshes the private CSRF cookie and reports the
+remaining activation window and rate-limit cooldown without using an attempt.
+Cooldowns persist in encrypted state; waiting, reloads and deployments do not
+reset them. The page keeps its current QR during errors and status refreshes.
+After a full page reload, a newly generated QR needs its matching Authenticator
+entry. A scanned QR is not enrolled until Create owner access succeeds.
+
+Enrollment distinguishes an invalid authenticator code only after the private
+activation token has been verified. It accepts surrounding copy/paste whitespace
+without changing token entropy or TOTP replay protection. An expired 15-minute
+package must be replaced through the existing protected preparation procedure;
+never extend its timestamp or remove an existing owner credential to retry.
+
 ## Host validation and private configuration
 
 The earlier operator validator accepted only a lowercase, untrimmed

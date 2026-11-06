@@ -80,6 +80,52 @@ test('Authenticator-only attempts are persistently limited across fresh manager 
   const audit=JSON.stringify(f.document().ownerControl.audit);
   assert(!audit.includes(secret));assert(!audit.includes('invalid'));
 });
+
+test('Expired first-time setup never becomes a login form or consumes login attempts', async () => {
+  const f=fixture();f.advance(600001);
+  const info=await f.manager().info('');
+  assert.equal(info.setupRequired,true);assert.equal(info.bootstrapAvailable,false);
+  assert.equal(info.bootstrapExpiresInSeconds,0);
+  for(let i=0;i<10;i++)await assert.rejects(f.manager().login({code:f.code()}),{code:'OWNER_SETUP_REQUIRED'});
+  await assert.rejects(f.enroll({method:'authenticator'}),{code:'BOOTSTRAP_UNAVAILABLE'});
+  assert.deepEqual(f.document().ownerControl.buckets,{});
+  assert.equal(f.document().ownerControl.credential,undefined);
+});
+
+test('Enrollment diagnoses a mismatched authenticator only after verifying the private token', async () => {
+  const f=fixture(), wrongCode=String((Number(f.code())+1)%1000000).padStart(6,'0');
+  await assert.rejects(f.enroll({token:'untrusted',code:wrongCode}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.enroll({code:wrongCode}),{code:'ENROLLMENT_CODE_INVALID'});
+  const session=await f.enroll({method:'authenticator',token:' '+f.token+'\r\n',code:' '+f.code()+' '});
+  assert.equal((await f.manager().info(session.token)).authenticated,true);
+  await assert.rejects(f.enroll(),{code:'AUTHENTICATION_FAILED'});
+});
+
+test('Bootstrap cooldown survives recreation and status reads without extending its deadline', async () => {
+  const f=fixture();
+  for(let i=0;i<5;i++)await assert.rejects(f.enroll({token:'untrusted'}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.enroll(),{code:'RATE_LIMITED',retryAfterSeconds:300});
+  const bucket=structuredClone(f.document().ownerControl.buckets.bootstrap);
+  assert.equal((await f.manager().info('')).retryAfterSeconds,300);
+  assert.deepEqual(f.document().ownerControl.buckets.bootstrap,bucket);
+  f.advance(120000);
+  await assert.rejects(f.enroll(),{code:'RATE_LIMITED',retryAfterSeconds:180});
+  f.advance(180000);assert.equal((await f.manager().info('')).retryAfterSeconds,0);
+  assert.equal((await f.enroll({method:'authenticator'})).loginMethod,'authenticator');
+});
+
+test('Cooldown reflects the longest exhausted login window and existing TOTP replay stays rejected', async () => {
+  const f=fixture();await f.enroll({method:'authenticator'});
+  for(let i=0;i<20;i++) {
+    if(i>0&&i%7===0)f.advance(300000);
+    await assert.rejects(f.manager().login({code:'invalid'}),{code:'AUTHENTICATION_FAILED'});
+  }
+  const info=await f.manager().info('');assert.equal(info.setupRequired,false);assert.equal(info.retryAfterSeconds,3000);
+  await assert.rejects(f.manager().login({code:f.code()}),{code:'RATE_LIMITED',retryAfterSeconds:3000});
+  f.advance(3000000);assert.equal((await f.manager().info('')).retryAfterSeconds,0);
+  await f.manager().login({code:f.code()});
+  await assert.rejects(f.manager().login({code:f.code()}),{code:'AUTHENTICATION_FAILED'});
+});
 test('Developer cookie/random sessions, wrong CSRF and expired sessions never authorize owner operations', async () => {
   const f=fixture(), session=await f.enroll(); let called=false;
   await assert.rejects(f.manager().authorized('developer-session',undefined,()=>{called=true;}),{code:'OWNER_REQUIRED'});

@@ -23,6 +23,7 @@ async function passwordHash(password, salt) {
   return (await scrypt(password, salt, 32, { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })).toString('hex');
 }
 function codeCounter(secret, code, last, now) {
+  if (typeof code === 'string') code = code.trim();
   if (!/^[0-9]{6}$/.test(code || '')) return -1;
   const current = Math.floor(now / 30000);
   for (const counter of [current, current - 1, current + 1]) if (counter > last && equal(totp(secret, counter), code)) return counter;
@@ -41,7 +42,7 @@ export function audit(state, action, outcome, now) {
 export function rate(state, key, max, window, now) {
   for (const [name, bucket] of Object.entries(state.buckets)) if (bucket.until <= now) delete state.buckets[name];
   const bucket = state.buckets[key] ||= { count: 0, until: now + window };
-  if (++bucket.count > max) throw new OwnerError('RATE_LIMITED', 429);
+  if (++bucket.count > max) throw new OwnerError('RATE_LIMITED', 429, Math.max(1, Math.ceil((bucket.until - now) / 1000)));
 }
 
 // All security decisions and replay counters use the existing encrypted,
@@ -56,13 +57,20 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
     const expiry = Number(env.MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT);
     return !state.credential && /^[a-f0-9]{64}$/.test(env.MUVLK_OWNER_BOOTSTRAP_SHA256 || '') && expiry > now() && expiry <= now() + 15 * 60000;
   }
+  function retryAfter(state, bootstrap = !state.credential) {
+    const limits = bootstrap ? [['bootstrap', 5]] : [['authentication', 8], ...(loginMethod(state.credential) === 'authenticator' ? [['authenticator-hour', 20], ['authenticator-day', 100]] : [])];
+    return Math.max(0, ...limits.map(([key, max]) => {
+      const bucket = state.buckets[key];
+      return bucket?.count >= max ? Math.ceil((bucket.until - now()) / 1000) : 0;
+    }));
+  }
   async function transaction(callback) {
     const result = await mutate(async document => {
       const state = ownerState(document);
       try { return { value: await callback(state) }; }
-      catch (error) { if (!(error instanceof OwnerError)) throw error; return { error: error.code, status: error.status }; }
+      catch (error) { if (!(error instanceof OwnerError)) throw error; return { error: error.code, status: error.status, retryAfterSeconds: error.retryAfterSeconds }; }
     });
-    if (result.error) throw new OwnerError(result.error, result.status);
+    if (result.error) throw new OwnerError(result.error, result.status, result.retryAfterSeconds);
     return result.value;
   }
   function session(state, token, csrf) {
@@ -81,13 +89,19 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
     return { token, csrf, expiresAt };
   }
   async function authenticate(state, password, code) {
-    rate(state, 'authentication', 8, 5 * 60000, now());
     const credential = state.credential;
+    if (!credential) throw new OwnerError('OWNER_SETUP_REQUIRED', 409);
     const method = loginMethod(credential);
-    // A six-digit code is the sole factor in this explicitly enrolled mode.
-    if (method === 'authenticator') {
-      rate(state, 'authenticator-hour', 20, 60 * 60000, now());
-      rate(state, 'authenticator-day', 100, 24 * 60 * 60000, now());
+    try {
+      rate(state, 'authentication', 8, 5 * 60000, now());
+      // A six-digit code is the sole factor in this explicitly enrolled mode.
+      if (method === 'authenticator') {
+        rate(state, 'authenticator-hour', 20, 60 * 60000, now());
+        rate(state, 'authenticator-day', 100, 24 * 60 * 60000, now());
+      }
+    } catch (error) {
+      if (error.code === 'RATE_LIMITED') error.retryAfterSeconds = Math.max(error.retryAfterSeconds, retryAfter(state, false));
+      throw error;
     }
     let valid = false, counter = -1;
     try {
@@ -104,15 +118,25 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
     transaction, session,
     info: token => transaction(state => {
       try { const record = session(state, token); return { authenticated: true, csrf: record.csrf, expiresAt: record.expiresAt, loginMethod: loginMethod(state.credential) }; }
-      catch (error) { if (error.code !== 'OWNER_REQUIRED') throw error; return { authenticated: false, bootstrapAvailable: bootstrapAvailable(state), loginMethod: loginMethod(state.credential) }; }
+      catch (error) {
+        if (error.code !== 'OWNER_REQUIRED') throw error;
+        const available = bootstrapAvailable(state);
+        return { authenticated: false, setupRequired: !state.credential, bootstrapAvailable: available,
+          bootstrapExpiresInSeconds: available ? Math.max(0, Math.ceil((Number(env.MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT) - now()) / 1000)) : 0,
+          retryAfterSeconds: retryAfter(state), loginMethod: loginMethod(state.credential) };
+      }
     }),
     bootstrap: input => transaction(async state => {
+      if (!state.credential && !bootstrapAvailable(state)) throw new OwnerError('BOOTSTRAP_UNAVAILABLE', 409);
       rate(state, 'bootstrap', 5, 5 * 60000, now());
-      if (!bootstrapAvailable(state) || !/^[A-Za-z0-9_-]{43}$/.test(input.token || '') || !equal(digest(input.token), env.MUVLK_OWNER_BOOTSTRAP_SHA256)) {
+      const token = typeof input.token === 'string' ? input.token.trim() : '';
+      if (!bootstrapAvailable(state) || !/^[A-Za-z0-9_-]{43}$/.test(token) || !equal(digest(token), env.MUVLK_OWNER_BOOTSTRAP_SHA256)) {
         audit(state, 'bootstrap', 'denied', now()); throw new OwnerError('AUTHENTICATION_FAILED', 401);
       }
-      const counter = codeCounter(input.secret, input.code, -1, now());
-      if (counter < 0) throw new OwnerError('AUTHENTICATION_FAILED', 401);
+      let counter = -1;
+      try { counter = codeCounter(input.secret, input.code, -1, now()); }
+      catch (error) { if (!(error instanceof OwnerError)) throw error; }
+      if (counter < 0) { audit(state, 'bootstrap', 'denied', now()); throw new OwnerError('ENROLLMENT_CODE_INVALID', 401); }
       const method = input.method ?? 'password-totp';
       if (!['authenticator', 'password-totp'].includes(method)) throw new OwnerError('AUTHENTICATION_FAILED', 401);
       let passwordFields = {};

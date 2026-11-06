@@ -1,5 +1,29 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: owner enrollment expiry and retry recovery
+
+The owner reports rejected authenticator codes, too many attempts and a missing
+setup screen after preparing private bootstrap package 02. No private token,
+TOTP seed, protected file, live database or provider setting was read or changed.
+The exact first production rejection remains unknown: this session cannot reach
+the website or GitHub on TCP 443. Do not claim the live owner was enrolled.
+
+Source reproduction confirmed that expired/unavailable bootstrap hid activation
+while still accepting login attempts without any owner credential. Added explicit
+setup-required/expired UI, no futile pre-enrollment login budget, persistent
+Retry-After and countdown, matching-QR guidance only after private token proof,
+copy/paste normalization and CSRF refresh without changing the current QR. Limits,
+single-use bootstrap, replay protection, old password identities and bot gates stay.
+
+Owner/security/runtime 47, docs 175, production build and browser accessibility,
+expiry/cooldown/CSRF/QR preservation and login/logout pass. Final browser evidence:
+`artifacts/owner-browser-Q9DAhz/ui-result.json`. Build:
+`artifacts/owner-enrollment-recovery-build`. No cloud deployment occurred. The next
+step is publishing the reviewed feature fix and verifying CI/release guards. Only
+then prepare a fresh normal-owner bootstrap if live setup is still incomplete;
+never extend an expired package or delete an existing authenticator/owner record.
+Preserve the pre-existing PRIVATE_BOT_ACTIVATION.md change and two untracked reports.
+
 ## Latest checkpoint: direct owner URL and authenticator-only enrollment
 
 The owner explicitly requested direct URL access and a rotating authenticator

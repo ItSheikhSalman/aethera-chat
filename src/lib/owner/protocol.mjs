@@ -1,7 +1,10 @@
 // Shared wire types contain no environment access or private key material.
 export const OWNER_ACTIONS = Object.freeze(['configure', 'verify', 'pair', 'cancel', 'disconnect', 'recover', 'recovery-proof', 'billing']);
 export class OwnerError extends Error {
-  constructor(code = 'UNAVAILABLE', status = 503) { super(code); this.code = code; this.status = status; }
+  constructor(code = 'UNAVAILABLE', status = 503, retryAfterSeconds) {
+    super(code); this.code = code; this.status = status;
+    if (Number.isInteger(retryAfterSeconds) && retryAfterSeconds > 0) this.retryAfterSeconds = retryAfterSeconds;
+  }
 }
 export function poolerHostname(value) {
   if (typeof value !== 'string' || value.length > 253) throw new OwnerError('INVALID_SUPAVISOR_HOST', 400);

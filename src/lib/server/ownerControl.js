@@ -16,7 +16,7 @@ const cookieName = () => production() ? '__Host-muvlk_owner' : 'muvlk_owner_loca
 const preauthName = () => production() ? '__Host-muvlk_owner_csrf' : 'muvlk_owner_csrf_local';
 const auth = () => createOwnerAuth({ mutate: callback => updateStore('bot_sessions', EMPTY, callback) });
 function cookie(request, name) { return request.headers.get('cookie')?.split(';').map(v => v.trim()).find(v => v.startsWith(name + '='))?.slice(name.length + 1) || ''; }
-function response(body, status = 200, setCookie) { return Response.json(body, { status, headers: { ...headers, ...(setCookie ? { 'Set-Cookie': setCookie } : {}) } }); }
+function response(body, status = 200, setCookie) { return Response.json(body, { status, headers: { ...headers, ...(setCookie ? { 'Set-Cookie': setCookie } : {}), ...(status === 429 && body.retryAfterSeconds ? { 'Retry-After': String(body.retryAfterSeconds) } : {}) } }); }
 function setCookie(name, value, age) { return `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${production() ? '; Secure' : ''}`; }
 function enabled(request) {
   if (!ownerWebEnabled()) throw new OwnerError('SETUP_NOT_ENABLED', 503);
@@ -151,6 +151,6 @@ export async function ownerRequest(request, operation) {
     return response(result);
   } catch (error) {
     const known = error instanceof OwnerError;
-    return response({ error: known ? error.code : 'UNAVAILABLE' }, known ? error.status : 503);
+    return response({ error: known ? error.code : 'UNAVAILABLE', ...(known && error.code === 'RATE_LIMITED' && error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}) }, known ? error.status : 503);
   }
 }

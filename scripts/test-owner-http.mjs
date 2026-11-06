@@ -27,7 +27,16 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   assert.equal((await request('wake',{method:'POST',body:{}})).status,401);assert.equal(wakes,0);
   const first=await request('session'), info=await first.json(), preauth=first.headers.get('set-cookie').split(';')[0];
   assert.equal(info.bootstrapAvailable,true);
+  assert.equal(info.setupRequired,true);
+  const premature=await request('login',{method:'POST',cookie:preauth,csrf:info.csrf,body:{code:'123456'}});
+  assert.equal(premature.status,409);assert.equal((await premature.json()).error,'OWNER_SETUP_REQUIRED');
   assert.equal((await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,originHeader:'https://evil.test',body:{}})).status,403);
+  for(let i=0;i<5;i++)assert.equal((await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,body:{token:'untrusted'}})).status,401);
+  const limited=await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,body:{token:bootstrap,password,secret,code:totp(secret,Math.floor(clock/30000))}});
+  assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'300');assert.match(limited.headers.get('cache-control'),/no-store/);
+  assert.deepEqual(await limited.json(),{error:'RATE_LIMITED',retryAfterSeconds:300});
+  assert.equal((await (await request('session')).json()).retryAfterSeconds,300);
+  clock+=300000;
   const enrolled=await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,body:{token:bootstrap,password,secret,code:totp(secret,Math.floor(clock/30000))}});
   assert.equal(enrolled.status,200);const session=await enrolled.json(), cookie=enrolled.headers.get('set-cookie').split(';')[0];
   assert.match(enrolled.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);

@@ -9,6 +9,9 @@ const messages = {
   CONTROL_NOT_ENABLED: 'Worker controls are disabled on this deployment. Owner access can be configured independently.',
   UNAVAILABLE: 'Private setup is unavailable. No operation was confirmed. Contact the deployment owner.',
   AUTHENTICATION_FAILED: 'Verification failed. Use a new authenticator code and check any other required sign-in details.',
+  OWNER_SETUP_REQUIRED: 'Owner setup is not complete. Finish first-time activation before signing in.',
+  BOOTSTRAP_UNAVAILABLE: 'The one-time activation window has ended or is unavailable. A fresh private activation package must be installed before setup can continue.',
+  ENROLLMENT_CODE_INVALID: 'The activation token is valid, but this code does not match the QR on this page. Scan this QR into Google Authenticator, enable automatic time on your phone, then enter a new code from that entry.',
   OWNER_REQUIRED: 'Your private session has expired. Sign in again.',
   RATE_LIMITED: 'Too many attempts. Please try again later.',
   CSRF_REJECTED: 'The security check expired. Reload this page and try again.',
@@ -26,9 +29,14 @@ const messages = {
 };
 const actionLabels = { configure: 'Save private configuration', verify: 'Verify prerequisites', pair: 'Start private pairing', cancel: 'Cancel pairing', disconnect: 'Disconnect bot', recover: 'Recover saved connection', 'recovery-proof': 'Install restoration receipt', billing: 'Confirm payment decision' };
 function Shield() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 3 4.5 6v5c0 4.6 3.2 7.5 7.5 10 4.3-2.5 7.5-5.4 7.5-10V6L12 3Z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></svg>; }
+function pastePrivateValue(event, pattern, compact = false) {
+  const copied = event.clipboardData.getData('text').trim(), value = compact ? copied.replace(/\s/g, '') : copied;
+  if (pattern.test(value)) { event.preventDefault(); event.currentTarget.value = value; }
+}
+const duration = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 function Credentials({ prefix = '', passwordRequired = false }) { return <>
   {passwordRequired && <label htmlFor={prefix + 'password'}>Owner password<input id={prefix + 'password'} name="password" type="password" autoComplete="current-password" minLength={16} maxLength={128} required placeholder="Your private owner password" /></label>}
-  <label htmlFor={prefix + 'code'}>Authenticator code<input id={prefix + 'code'} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="6-digit code" /></label>
+  <label htmlFor={prefix + 'code'}>Authenticator code<input id={prefix + 'code'} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="6-digit code" onPaste={event => pastePrivateValue(event, /^[0-9]{6}$/, true)} /></label>
   <p className="ow-help">Codes can be used once. If you just signed in, wait for the next code.</p>
 </>; }
 function Badge({ value }) { return <span className={`ow-badge ${['verified','connected','completed'].includes(value) ? 'ow-good' : ''}`}><i />{value || 'unknown'}</span>; }
@@ -37,6 +45,13 @@ export default function OwnerSetup({ enabled = true }) {
   const [session, setSession] = useState(null), [view, setView] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), [pending, setPending] = useState(null), [enrollment, setEnrollment] = useState(null), [orders, setOrders] = useState(null);
   const [remaining, setRemaining] = useState(0), dialog = useRef(null), alive = useRef(true);
+  const [cooldownUntil, setCooldownUntil] = useState(0), [cooldown, setCooldown] = useState(0), [bootstrapRemaining, setBootstrapRemaining] = useState(0), enrolling = useRef(false);
+  function acceptSession(data) {
+    setSession({ ...data, bootstrapDeadline: Date.now() + (data.bootstrapExpiresInSeconds || 0) * 1000 });
+    setCooldownUntil(Date.now() + (data.retryAfterSeconds || 0) * 1000);
+    setCooldown(data.retryAfterSeconds || 0); setBootstrapRemaining(data.bootstrapExpiresInSeconds || 0);
+    if (!data.setupRequired) setEnrollment(null);
+  }
   async function api(operation, input, csrf = session?.csrf) {
     const response = await fetch('/api/owner/' + operation, { method: input === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
       headers: input === undefined ? {} : { 'Content-Type': 'application/json', 'X-Muvlk-Owner-CSRF': csrf || '' }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
@@ -45,18 +60,29 @@ export default function OwnerSetup({ enabled = true }) {
       if (data.error === 'OWNER_REQUIRED') {
         setSession(null); setView(null); setOrders(null); setPending(null);
         const fresh = await fetch('/api/owner/session', { credentials: 'same-origin', cache: 'no-store' });
-        if (fresh.ok) setSession(await fresh.json());
+        if (fresh.ok) acceptSession(await fresh.json());
       }
-      throw new Error(messages[data.error] || 'This operation could not be completed. Review the private configuration.');
+      if (data.error === 'RATE_LIMITED' && Number.isInteger(data.retryAfterSeconds) && data.retryAfterSeconds > 0) {
+        setCooldownUntil(Date.now() + data.retryAfterSeconds * 1000); setCooldown(data.retryAfterSeconds);
+      }
+      const failure = new Error(messages[data.error] || 'This operation could not be completed. Review the private configuration.');
+      failure.code = data.error; throw failure;
     }
     return data;
   }
   useEffect(() => {
     alive.current = true;
     if (!enabled) return () => { alive.current = false; };
-    api('session').then(data => { if (alive.current) setSession(data); }).catch(e => { if (alive.current) setError(e.message); });
+    api('session').then(data => { if (alive.current) acceptSession(data); }).catch(e => { if (alive.current) setError(e.message); });
     return () => { alive.current = false; };
   }, [enabled]); // Session credentials are deliberately kept in memory only.
+  useEffect(() => {
+    const update = () => {
+      setCooldown(Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000)));
+      setBootstrapRemaining(Math.max(0, Math.ceil(((session?.bootstrapDeadline || 0) - Date.now()) / 1000)));
+    };
+    update(); const timer = setInterval(update, 1000); return () => clearInterval(timer);
+  }, [cooldownUntil, session?.bootstrapDeadline]);
   useEffect(() => {
     if (!session?.authenticated) return;
     let cancelled = false, timer;
@@ -77,21 +103,33 @@ export default function OwnerSetup({ enabled = true }) {
     update(); const timer = setInterval(update, 1000); return () => clearInterval(timer);
   }, [view?.pairingExpiresAt]);
   async function enroll() {
-    setError('');
+    if (enrollment || enrolling.current || busy || !session?.bootstrapAvailable || bootstrapRemaining <= 0) return;
+    enrolling.current = true; setBusy(true); setError('');
     try {
       const secret = base32(crypto.getRandomValues(new Uint8Array(20)));
       const { default: QRCode } = await import('qrcode');
       const qr = await QRCode.toDataURL(`otpauth://totp/Muvlk:Owner?secret=${secret}&issuer=Muvlk&algorithm=SHA1&digits=6&period=30`, { width: 220, margin: 2 });
       setEnrollment({ secret, qr });
     } catch { setError('Authenticator enrollment could not be prepared.'); }
+    finally { enrolling.current = false; setBusy(false); }
   }
   async function signIn(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault();
+    if (busy || cooldown > 0 || (session?.setupRequired && (!enrollment || bootstrapRemaining <= 0))) return;
+    setBusy(true); setError('');
     const form = event.currentTarget, fields = new FormData(form);
     try {
       const result = await api(enrollment ? 'bootstrap' : 'login', { ...(fields.has('password') ? { password: fields.get('password') } : {}), code: fields.get('code'), ...(enrollment ? { token: fields.get('token'), secret: enrollment.secret, method: 'authenticator' } : {}) });
-      form.reset(); setEnrollment(null); setSession(result);
-    } catch (e) { setError(e.message); }
+      form.reset(); setEnrollment(null); acceptSession(result);
+    } catch (e) {
+      setError(enrollment && e.code === 'AUTHENTICATION_FAILED' ? 'The activation token was not accepted. Use the private token from the same fresh package installed for this deployment.' : e.message);
+      if (['BOOTSTRAP_UNAVAILABLE', 'OWNER_SETUP_REQUIRED', 'CSRF_REJECTED'].includes(e.code)) {
+        try {
+          acceptSession(await api('session'));
+          if (e.code === 'CSRF_REJECTED') setError('The security check was refreshed. Keep this QR and submit a new authenticator code once.');
+        } catch { /* Preserve the original safe error and current QR. */ }
+      }
+    }
     finally { setBusy(false); }
   }
   function propose(action, payload = {}) {
@@ -99,7 +137,7 @@ export default function OwnerSetup({ enabled = true }) {
     try { setPending({ action, payload: actionPayload(action, payload) }); } catch (e) { setError(messages[e.code] || 'Check the private configuration.'); }
   }
   async function confirm(event) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); if (busy || cooldown > 0) return; setBusy(true); setError('');
     const form = event.currentTarget, fields = new FormData(form);
     try {
       const grant = await api('reauthenticate', { ...pending, ...(fields.has('password') ? { password: fields.get('password') } : {}), code: fields.get('code') });
@@ -110,7 +148,8 @@ export default function OwnerSetup({ enabled = true }) {
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
-  async function logout() { setBusy(true); try { await api('logout', {}); setView(null); setOrders(null); setSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function refreshSetup() { setBusy(true); setError(''); try { acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function logout() { setBusy(true); try { await api('logout', {}); setView(null); setOrders(null); acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
   const status = view?.status || {};
   const passwordRequired = session?.loginMethod === 'password-totp';
   return <div className="ow-shell">
@@ -120,14 +159,18 @@ export default function OwnerSetup({ enabled = true }) {
       {error && !pending && <div className="ow-alert" role="alert">{error}</div>}
       {notice && <div className="ow-notice" role="status">{notice}</div>}
       {!enabled ? <section className="ow-card ow-login" aria-label="Owner setup status"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>Your bot workspace is here</h2><p className="ow-muted">Owner sign-in is not available on this deployment yet. Complete the one-time enrollment configuration, then return here to sign in with Google Authenticator.</p><p className="ow-help">No bot is connected or account access granted by opening this page.</p><a className="ow-link" href="/">Back to Muvlk</a></section> : !session?.authenticated ? <section className="ow-login-grid">
-        <div className="ow-card ow-login"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>{enrollment ? 'Connect Google Authenticator' : 'Sign in to your bot'}</h2><p className="ow-muted">{enrollment ? 'Scan this QR in Google Authenticator once. Enter your private activation token and the current six-digit code to finish.' : passwordRequired ? 'This account uses an owner password and authenticator code.' : 'Enter the current six-digit code from your enrolled Google Authenticator.'}</p>
-          {enrollment && <div className="ow-enrollment"><img src={enrollment.qr} width="220" height="220" alt="Owner authenticator enrollment QR"/><details><summary>Enter authenticator key manually</summary><code>{enrollment.secret}</code></details></div>}
-          <form onSubmit={signIn} className="ow-form">
-            {enrollment && <label htmlFor="bootstrap-token">Private activation token<input id="bootstrap-token" name="token" type="password" autoComplete="off" required minLength={43} maxLength={43}/></label>}
+        <div className="ow-card ow-login"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>{enrollment ? 'Connect Google Authenticator' : session?.setupRequired ? 'Finish owner setup' : 'Sign in to your bot'}</h2><p className="ow-muted">{enrollment ? 'Scan this QR in Google Authenticator once. Enter your private activation token and the current six-digit code to finish.' : session?.setupRequired ? 'Your owner account has not been created yet. Complete one-time activation to register Google Authenticator.' : passwordRequired ? 'This account uses an owner password and authenticator code.' : 'Enter the current six-digit code from your enrolled Google Authenticator.'}</p>
+          {!session && <p className="ow-help">Checking owner setup...</p>}
+          {session?.setupRequired && (bootstrapRemaining > 0 ? <p className="ow-help">Activation window remaining: <strong>{duration(bootstrapRemaining)}</strong></p> : <div className="ow-inline-note" role="status">The activation window has ended or is unavailable. Install a fresh private activation package, then select Check setup status. Scanning a QR alone does not create your owner account.</div>)}
+          {cooldown > 0 && <p className="ow-inline-note" role="status">Too many attempts. Retry in <strong>{duration(cooldown)}</strong>. Waiting or checking setup status does not extend this timer.</p>}
+          {enrollment && <div className="ow-enrollment"><img src={enrollment.qr} width="220" height="220" alt="Owner authenticator enrollment QR"/><details><summary>Enter authenticator key manually</summary><code>{enrollment.secret}</code></details><p className="ow-help">Keep this page open until setup succeeds. Reloading generates a different QR on the next setup attempt; its code must come from the matching Authenticator entry.</p></div>}
+          {(enrollment || (session && !session.setupRequired)) && <form onSubmit={signIn} className="ow-form">
+            {enrollment && <label htmlFor="bootstrap-token">Private activation token<input id="bootstrap-token" name="token" type="password" autoComplete="off" required minLength={43} maxLength={43} onPaste={event => pastePrivateValue(event, /^[A-Za-z0-9_-]{43}$/)}/></label>}
             <Credentials passwordRequired={!enrollment && passwordRequired}/>
-            <button className="ow-button ow-primary" disabled={busy || !session}>{busy ? 'Verifying...' : enrollment ? 'Create owner access' : 'Sign in'}<span aria-hidden="true">&rarr;</span></button>
-          </form>
-          {session?.bootstrapAvailable && !enrollment && <button className="ow-link ow-enroll-button" onClick={enroll}>First visit? Activate owner access</button>}
+            <button className="ow-button ow-primary" disabled={busy || !session || cooldown > 0 || (session.setupRequired && bootstrapRemaining <= 0)}>{busy ? 'Verifying...' : enrollment ? 'Create owner access' : 'Sign in'}<span aria-hidden="true">&rarr;</span></button>
+          </form>}
+          {session?.bootstrapAvailable && !enrollment && bootstrapRemaining > 0 && <button className="ow-button ow-primary ow-enroll-button" disabled={busy || cooldown > 0} onClick={enroll}>First visit? Activate owner access</button>}
+          <button className="ow-link" disabled={busy} onClick={refreshSetup}>Check setup status</button>
         </div>
         <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Every sensitive action<br/>starts with you.</h2><p>Pair a separate WhatsApp account and keep billing administration in your hands.</p><ul><li><span>01</span><div><strong>Separate identities</strong><p>Your personal account approves. The dedicated bot account connects.</p></div></li><li><span>02</span><div><strong>Recovery before pairing</strong><p>Encrypted storage and an independent restore check must pass first.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">The bot remains disabled until its safeguards pass.</div></aside>
       </section> : <>
@@ -154,6 +197,6 @@ export default function OwnerSetup({ enabled = true }) {
       </>}
       <footer className="ow-footer"><span><Shield/> Owner access only</span><span>Encrypted state &middot; Explicit approvals &middot; Private recovery</span></footer>
     </main>
-    <dialog ref={dialog} className="ow-dialog" onCancel={event => { if (busy) event.preventDefault(); else setPending(null); }}><div className="ow-dialog-inner"><span className="ow-card-kicker">FRESH OWNER VERIFICATION</span><h2>{actionLabels[pending?.action]}</h2><p className="ow-muted">This approval applies only to this action and expires in 90 seconds.</p>{pending?.action === 'pair' && <div className="ow-inline-note">Use only the dedicated bot phone. Pairing does not activate billing messages. A new recovery check is required afterward.</div>}{error && <div className="ow-alert" role="alert">{error}</div>}<form className="ow-form" onSubmit={confirm}><Credentials prefix="reauth-" passwordRequired={passwordRequired}/><div className="ow-button-row"><button type="button" className="ow-button ow-secondary" disabled={busy} onClick={() => { setPending(null); setError(''); }}>Cancel</button><button className="ow-button ow-primary" disabled={busy}>{busy ? 'Verifying...' : 'Verify and continue'}</button></div></form></div></dialog>
+    <dialog ref={dialog} className="ow-dialog" onCancel={event => { if (busy) event.preventDefault(); else setPending(null); }}><div className="ow-dialog-inner"><span className="ow-card-kicker">FRESH OWNER VERIFICATION</span><h2>{actionLabels[pending?.action]}</h2><p className="ow-muted">This approval applies only to this action and expires in 90 seconds.</p>{pending?.action === 'pair' && <div className="ow-inline-note">Use only the dedicated bot phone. Pairing does not activate billing messages. A new recovery check is required afterward.</div>}{error && <div className="ow-alert" role="alert">{error}</div>}<form className="ow-form" onSubmit={confirm}><Credentials prefix="reauth-" passwordRequired={passwordRequired}/><div className="ow-button-row"><button type="button" className="ow-button ow-secondary" disabled={busy} onClick={() => { setPending(null); setError(''); }}>Cancel</button><button className="ow-button ow-primary" disabled={busy || cooldown > 0}>{busy ? 'Verifying...' : cooldown > 0 ? 'Retry in ' + duration(cooldown) : 'Verify and continue'}</button></div></form></div></dialog>
   </div>;
 }
