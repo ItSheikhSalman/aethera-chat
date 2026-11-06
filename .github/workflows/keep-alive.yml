@@ -1,33 +1,46 @@
 name: signaling-health-check
 
 on:
-  # Manual diagnostics only. Do not generate artificial traffic to prevent sleep.
+  # Owner-requested external health ping; GitHub schedules are best-effort.
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: signaling-health-check
   cancel-in-progress: false
 
 jobs:
   health:
+    # Public standard runners avoid consuming paid/private Actions minutes.
+    # Missing visibility metadata must also fail closed.
+    if: ${{ github.repository == 'ItSheikhSalman/aethera-chat' && toJSON(github.event.repository.private) == 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 2
     steps:
       - name: Check signaling health
-        env:
-          TARGET: ${{ vars.KEEPALIVE_URL || 'https://muvlk.onrender.com/healthz' }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$TARGET" != https://* ]]; then
-            echo '::error::KEEPALIVE_URL must be an HTTPS /healthz URL.'
+          http_status="$(curl --fail --silent --show-error \
+            --proto '=https' --tlsv1.2 \
+            --connect-timeout 15 --max-time 90 --max-filesize 65536 \
+            --output "$RUNNER_TEMP/signaling-health.json" \
+            --write-out '%{http_code}' \
+            'https://muvlk.onrender.com/healthz')"
+          if [[ "$http_status" != 200 ]]; then
+            echo "::error::Signaling health returned HTTP $http_status."
             exit 1
           fi
-          # Operator-requested diagnostics; this is not an uptime guarantee.
-          curl --fail --silent --show-error \
-            --connect-timeout 15 --max-time 90 \
-            --retry 2 --retry-delay 5 --retry-max-time 180 \
-            --output "$RUNNER_TEMP/signaling-health.json" "$TARGET"
-          node -e 'const fs = require("fs"); const body = JSON.parse(fs.readFileSync(process.argv[1], "utf8")); if (body.status !== "ok") process.exit(1); console.log("Signaling health: ok");' "$RUNNER_TEMP/signaling-health.json"
+          node - "$RUNNER_TEMP/signaling-health.json" <<'NODE'
+          const fs = require('node:fs');
+          try {
+            const body = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+            if (body?.status !== 'ok') throw new Error();
+            console.log('Signaling health: ok');
+          } catch {
+            console.error('::error::Signaling health response was not valid.');
+            process.exit(1);
+          }
+          NODE

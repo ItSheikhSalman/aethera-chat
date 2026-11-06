@@ -26,12 +26,35 @@ service status, free-hour allocation and whether the configured host exists.
 Cold starts can initially fail, so retry after startup. Repeated health pings
 cannot repair a crashed build or an exhausted allocation.
 
-## Health diagnostics
+## Scheduled health checks
 
-`.github/workflows/keep-alive.yml` is now manual-only. It validates HTTP status
-and health JSON against the configured HTTPS `KEEPALIVE_URL`. The former
-five-minute Actions schedule and HTTP self-ping were removed. This change takes
-effect in GitHub only after an approved default-branch update.
+At the owner's request, the existing `.github/workflows/keep-alive.yml` runs an
+external health check every five minutes and also supports manual dispatch.
+It runs on GitHub, independently of the owner's PC and Render's process. Each
+run requests only `https://muvlk.onrender.com/healthz`, verifies TLS, requires
+HTTP 200 and JSON `status: ok`, and logs only a sanitized result. It uses no
+secrets, checkout, write token, bot endpoint or deployment command. The previous
+`KEEPALIVE_URL` override is no longer used. There is one request per run, bounded
+by 90 seconds and a 64 KiB response limit; redirects and unhealthy responses fail.
+
+The job runs only in the canonical public repository on a standard Ubuntu
+runner. Private repositories and missing visibility metadata skip the job to
+avoid paid/private Actions minute consumption. Do not enable spending or create
+another service for this check.
+
+Scheduled runs become active only after the workflow reaches the repository's
+default branch and GitHub Actions is enabled. The workflow-only publication is
+separate from owner-dashboard or bot activation; review any existing provider
+auto-deploy triggers before updating the default branch. Verify an actual
+scheduled run afterward. Until then, the schedule is prepared, not live.
+
+GitHub's minimum schedule interval is five minutes. Runs can be delayed or
+dropped, and scheduled workflows in public repositories can be disabled after
+60 days without repository activity. These pings can reduce idle cold starts;
+they cannot guarantee uninterrupted Render Free uptime, repair a crash, or
+override exhausted free-instance hours. No HTTP self-ping is added to Render.
+To stop the schedule, disable `signaling-health-check` in GitHub Actions; this
+requires no website deployment or Render setting change.
 
 Required client PING/server PONG handling remains. A 30-second sweep terminates
 sockets with no application PING for 60 seconds; it is connection liveness,
