@@ -31,6 +31,22 @@ test('Connect performs checks and private QR pairing under one expiring owner co
   await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
 });
 
+test('An authenticated owner configuration overrides stale deployment numbers before pairing',async()=>{
+  const f=fixture({sameNumber:true});
+  f.env.WHATSAPP_BOT_NUMBER='12025550108';f.env.WHATSAPP_ADMIN_NUMBERS='12025550109';
+  assert.equal(await f.controller.execute(f.command('connect'),true),true);
+  assert.equal(f.counts().connects,1);
+  assert.equal(f.controller.status().status.qr,'data:image/png;base64,AAAA');
+  await f.controller.stop();
+});
+
+test('A refused bridge cannot remain hidden as initial configuration-required status',async()=>{
+  const f=fixture();
+  assert.equal(await f.controller.execute(f.command('connect'),false),false);
+  assert.equal(f.controller.status().status.error,'BRIDGE_CONFIGURATION_MISMATCH');
+  assert.equal(f.counts().connects,0);await f.controller.stop();
+});
+
 test('Connect rejects unavailable storage, a mismatched bridge or identity, and expired requests',async()=>{
   for(const options of [{acquireFailure:true}]) {
     const f=fixture(options);assert.equal(await f.controller.execute(f.command('connect'),true),false);
@@ -39,7 +55,7 @@ test('Connect rejects unavailable storage, a mismatched bridge or identity, and 
   for(const failure of ['bridge','host','identity','expired']) {
     const f=fixture(),command=f.command('connect');
     if(failure==='host')f.config.hostname='other.pooler.supabase.com';
-    if(failure==='identity')f.config.adminNumber='12025550109';
+    if(failure==='identity')f.config.botNumber='invalid';
     if(failure==='expired')f.advance(90001);
     assert.equal(await f.controller.execute(command,failure!=='bridge'),false);assert.equal(f.counts().connects,0);await f.controller.stop();
   }
@@ -65,7 +81,7 @@ test('Connect refuses a failed database probe and expiry during verification bef
 test('Stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
   for(const options of [{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
   const f=fixture();await f.controller.execute(f.command('verify'),true);f.advance(300001);assert.equal(await f.controller.execute(f.command('pair'),true),false);
-  f.config.adminNumber='12025550109';assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
+  f.config.botNumber='invalid';assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
 });
 test('Private auth-only pairing ignores messages, refuses archive, expires and drains its state',async()=>{
   const f=fixture();await f.controller.execute(f.command('verify'),true);

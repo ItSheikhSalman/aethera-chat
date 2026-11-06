@@ -51,6 +51,22 @@ test('Remote guard rejects missing state, changed identity, mixed paths and unre
   const id=codec.id('auth_session/creds.json');db2.rows.set(id,codec.seal('auth_session/creds.json',{registered:false},1));codec.close();
   await assert.rejects(acquireRemoteBotState(f.env,{backend:db2.backend()}));assert(db2.lease);
 });
+
+test('Owner setup updates the administrator while retaining the registered WhatsApp identity and history',async()=>{
+  const f=fixture(),db=memoryDatabase(f.records);
+  const original=await acquireRemoteBotState(f.env,{backend:db.backend()});
+  const auth=await original.remoteState.loadAuth();auth.state.creds.me={id:f.env.WHATSAPP_BOT_NUMBER+'@s.whatsapp.net'};
+  await auth.saveCreds();await auth.drain();
+  await createEventInbox(null,original.remoteState.inbox).processEvent('saved-event',async()=>{});await original.release();
+  const codec=remoteCodec(f.secret),before=new Map(db.rows);
+  const configured=await acquireRemoteBotState({...f.env,WHATSAPP_ADMIN_NUMBERS:f.env.WHATSAPP_BOT_NUMBER},{backend:db.backend(),setup:true});
+  assert.equal(configured.remoteState.settings().adminNumbers,f.env.WHATSAPP_BOT_NUMBER);
+  assert.equal(configured.registered,true);await configured.release();
+  for(const [id,row] of before)if(id!==codec.id('settings.json'))assert.deepEqual(db.rows.get(id),row);
+  const snapshot=structuredClone([...db.rows]);
+  await assert.rejects(acquireRemoteBotState({...f.env,WHATSAPP_BOT_NUMBER:'12025550109'},{backend:db.backend(),setup:true}));
+  assert.deepEqual([...db.rows],snapshot,'Different registered account must never be overwritten');codec.close();
+});
 for(const position of ['before','after'])test('A '+position+'-commit failure prevents send, poisons the worker and retains its durable lease',async()=>{
   const f=fixture(),db=memoryDatabase(f.records);let failures=0,sends=0;
   const store=await openRemoteStore({backend:db.backend(),secret:f.secret,onFailure:()=>failures++});db.failPut=position;

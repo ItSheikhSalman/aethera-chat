@@ -9,7 +9,7 @@ export const STATUS_VALUES = Object.freeze({
   storage: ['unknown', 'verified', 'blocked'],
   recovery: ['unknown', 'verified', 'required'],
   bridge: ['unknown', 'verified', 'mismatch'],
-  error: ['', 'CONFIGURATION_REQUIRED', 'DATABASE_UNAVAILABLE', 'STATE_UNAVAILABLE', 'RECOVERY_REQUIRED', 'IDENTITY_MISMATCH', 'PAIRING_EXPIRED', 'CONTROL_UNAVAILABLE', 'ACTION_REFUSED'],
+  error: ['', 'CONFIGURATION_REQUIRED', 'DATABASE_UNAVAILABLE', 'STATE_UNAVAILABLE', 'RECOVERY_REQUIRED', 'IDENTITY_MISMATCH', 'PAIRING_EXPIRED', 'CONTROL_UNAVAILABLE', 'ACTION_REFUSED', 'BRIDGE_CONFIGURATION_MISMATCH', 'WHATSAPP_CONNECTION_FAILED'],
 });
 export function sanitizedStatus(input = {}) {
   const result = {};

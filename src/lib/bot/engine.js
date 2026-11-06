@@ -27,11 +27,11 @@ export async function handleMessage({ from, text = '', replyTo, name }) {
       + getPlanPrice(plan, 'month') + '/month or $' + getPlanPrice(plan, 'year') + '/year; ' + plan.apiKeyQuota + ' API keys').join('\n')
       + '\n\nSend methods, then buy <plan> <month|year> <method>. Payment requires administrator review.');
   } else if (command.kind === 'methods') {
-    const config = paymentConfiguration();
+    const config = await paymentConfiguration();
     result.replies.push(config.configured ? config.methods.slice(0, 20).map(method => method.id + ' - ' + method.name).join('\n')
       + '\n\nSend buy <plan> <month|year> <method>. Full instructions appear on your order.' : 'Payments are not configured yet. Please contact the operator.');
   } else if (command.kind === 'buy') {
-    const config = paymentConfiguration();
+    const config = await paymentConfiguration();
     const methodId = command.methodId || (config.methods.length === 1 ? config.methods[0].id : null);
     if (!methodId) result.replies.push('Send methods to choose a payment method, then buy <plan> <month|year> <method>.');
     else {
@@ -56,7 +56,7 @@ export async function handleMessage({ from, text = '', replyTo, name }) {
       + (subscription.expiresAt ? '\nExpires: ' + subscription.expiresAt : '') + '\nWorkspace: ' + url + '/console' : 'No active subscription. Send plans to choose a plan.');
   } else if (command.kind === 'keys') {
     result.replies.push('Create and manage API keys securely in your website workspace: ' + url + '/console\nSend otp to sign in. An active paid plan is required. API secrets are never sent in WhatsApp.');
-  } else if (command.kind === 'review' && adminNumbers().includes(phone)) {
+  } else if (command.kind === 'review' && (await adminNumbers()).includes(phone)) {
     const review = (await findPaymentReviewMessage(phone, replyTo));
     if (!review) return result;
     const order = await reviewPayment({ admin: phone, orderId: review.orderId, approve: command.approve, reason: command.reason });

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { botSetting } from './botSettings.js';
 import { privateEndpoint } from '../privateEndpoint.js';
-import { updateStore } from './sharedStore.js';
+import { readStore, updateStore } from './sharedStore.js';
 import { serverKey } from './serverKeys.js';
 const EMPTY = { codes: {}, issued: {}, attempts: {} };
 const TTL = 600000;
@@ -12,10 +12,20 @@ export function normalizePhone(value) {
 }
 export const accountEmail = phone => normalizePhone(phone) + '@whatsapp.muvlk.io';
 export const normalizeWhatsAppName = value => String(value || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
-export const getBotNumber = () => normalizePhone(botSetting('WHATSAPP_BOT_NUMBER', 'botNumber'));
-export const botConfigured = () => Boolean(getBotNumber() && botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret').length >= 32);
-export const botLink = (text = 'login') => getBotNumber() ? 'https://wa.me/' + getBotNumber() + '?text=' + encodeURIComponent(text) : null;
-export const adminNumbers = () => botSetting('WHATSAPP_ADMIN_NUMBERS', 'adminNumbers').split(',').map(normalizePhone).filter(Boolean);
+export async function whatsappConfiguration() {
+  // Owner settings are shared across website instances and signed worker commands.
+  const saved = (await readStore('bot_sessions', { sessions: {} })).ownerControl?.config;
+  const botNumber = normalizePhone(saved ? saved.botNumber : botSetting('WHATSAPP_BOT_NUMBER', 'botNumber'));
+  const admins = (saved ? saved.adminNumber : botSetting('WHATSAPP_ADMIN_NUMBERS', 'adminNumbers')).split(',').map(normalizePhone).filter(Boolean);
+  return { botNumber, admins, configured: Boolean(botNumber && botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret').length >= 32) };
+}
+export const getBotNumber = async () => (await whatsappConfiguration()).botNumber;
+export const botConfigured = async () => (await whatsappConfiguration()).configured;
+export async function botLink(text = 'login') {
+  const number = await getBotNumber();
+  return number ? 'https://wa.me/' + number + '?text=' + encodeURIComponent(text) : null;
+}
+export const adminNumbers = async () => (await whatsappConfiguration()).admins;
 export function isBotRequest(request) {
   const secret = botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret');
   const supplied = (request.headers.get('authorization') || '').replace(/^Bearer /, '');
@@ -69,7 +79,7 @@ export async function verifyWhatsAppOTP({ code, phone, rateKey = 'local' }) {
   return outcome;
 }
 export async function dispatchWhatsAppNotification(to, text) {
-  if (!botConfigured()) return false;
+  if (!await botConfigured()) return false;
   const response = await fetch(privateEndpoint(botSetting('WHATSAPP_BRIDGE_URL', 'bridgeUrl', 'http://127.0.0.1:3001/api/send')), {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret') },
     body: JSON.stringify({ to, text }), signal: AbortSignal.timeout(5000), redirect: 'error',

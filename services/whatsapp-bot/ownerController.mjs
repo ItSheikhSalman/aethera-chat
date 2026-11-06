@@ -8,7 +8,6 @@ export function checkedConfiguration(env, input) {
   const config = actionPayload('configure', input);
   const options = botDatabaseOptions(env), url = new URL(options.connectionString);
   if (env.MUVLK_BOT_SUPABASE_PROJECT_REF !== 'eurbslkwzxlluwgmwtjs' || url.hostname !== config.hostname ||
-      config.botNumber !== env.WHATSAPP_BOT_NUMBER || config.adminNumber !== env.WHATSAPP_ADMIN_NUMBERS ||
       (env.MUVLK_BOT_STORAGE_POLICY && env.MUVLK_BOT_STORAGE_POLICY !== 'supabase-postgres-v1')) throw new Error('Configuration mismatch.');
   return config;
 }
@@ -16,7 +15,7 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
   connectionFactory, runtimeFactory, schedule = setTimeout, cancel = clearTimeout } = {}) {
   let state, connection, runtime, pairTimer, pairId = null, stopped = false, busy = false, poisoned = false;
   let status = sanitizedStatus({ error: 'CONFIGURATION_REQUIRED' });
-  let verifiedConfig, verifiedAt = 0;
+  let verifiedConfig, verifiedAt = 0, accountEnv = env;
   let inFlight = Promise.resolve(), finishOperation, cleanup, finishing;
   async function stopActive() {
     if (cleanup) return cleanup;
@@ -34,7 +33,9 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
     try { await cleanup; } finally { cleanup = null; }
   }
   async function open() {
-    const acquired = await acquire(env, { setup: true, onFailure: () => { poisoned = true; void stopActive().catch(()=>{}); status = sanitizedStatus({ connection: 'blocked', storage: 'blocked', error: 'STATE_UNAVAILABLE' }); } });
+    let acquired;
+    try { acquired = await acquire(accountEnv, { setup: true, onFailure: () => { poisoned = true; void stopActive().catch(()=>{}); status = sanitizedStatus({ connection: 'blocked', storage: 'blocked', error: 'STATE_UNAVAILABLE' }); } }); }
+    catch { status.storage = 'blocked'; status.error = 'STATE_UNAVAILABLE'; throw new Error('State unavailable.'); }
     state = acquired;
     if (stopped) throw new Error('Controller stopped.');
     status.registered = acquired.registered; status.storage = 'verified';
@@ -71,7 +72,10 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
   async function inspect(config) {
     if (connection || runtime || state) throw new Error('Stop before verifying.');
     status = sanitizedStatus({ connection: 'disconnected' });
-    const checked = checkedConfiguration(env, config);
+    let checked;
+    try { checked = checkedConfiguration(env, config); }
+    catch { status.error = 'CONFIGURATION_REQUIRED'; throw new Error('Configuration unavailable.'); }
+    accountEnv = { ...env, WHATSAPP_BOT_NUMBER: checked.botNumber, WHATSAPP_ADMIN_NUMBERS: checked.adminNumber };
     try { await database(env, false); status.database = 'verified'; }
     catch { status.database = 'blocked'; status.error = 'DATABASE_UNAVAILABLE'; throw new Error('Database unavailable.'); }
     await open();
@@ -84,7 +88,11 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
   return {
     status() {
       const result = { ...status };
-      if (connection) { const live = connection.status(); result.connection = live.state; if (live.qrImage) result.qr = live.qrImage; else delete result.qr; }
+      if (connection) {
+        const live = connection.status(); result.connection = live.state;
+        if (live.qrImage) result.qr = live.qrImage; else delete result.qr;
+        if (live.lastError && !result.error) result.error = 'WHATSAPP_CONNECTION_FAILED';
+      }
       if (runtime) result.connection = runtime.connectionStatus?.().state || (runtime.health().connected ? 'connected' : 'connecting');
       if (now() - verifiedAt > 5 * 60000 || busy || poisoned) { result.canPair = false; result.canRecover = false; }
       return { status: sanitizedStatus(result), pairingId: pairId };
@@ -95,8 +103,11 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
       inFlight = new Promise(resolve => { finishOperation = resolve; });
       try {
         if (['cancel', 'disconnect'].includes(command.action)) { await stopActive(); status.canPair = false; status.canRecover = false; verifiedAt = 0; return true; }
+        if (!bridgeVerified) { status.error = 'BRIDGE_CONFIGURATION_MISMATCH'; throw new Error('Bridge unavailable.'); }
         if (command.action === 'verify') { await inspect(command.config); return true; }
-        if (!['connect', 'pair', 'recover'].includes(command.action) || !bridgeVerified || connection || runtime || state) throw new Error('Action refused.');
+        // A failed transport can leave an inactive connection object behind.
+        if (command.action === 'connect' && connection?.status().state === 'disconnected') await stopActive();
+        if (!['connect', 'pair', 'recover'].includes(command.action) || connection || runtime || state) { status.error = 'ACTION_REFUSED'; throw new Error('Action refused.'); }
         // Owner sign-in and the authenticated bridge authorize connect. Storage
         // and account checks run automatically, with no manual recovery receipt.
         if (command.action === 'connect') {

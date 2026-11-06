@@ -100,10 +100,10 @@ try {
   await page.getByRole('button',{name:'Sign in'}).click();await page.getByRole('heading',{name:'Connect your WhatsApp bot',exact:true}).waitFor();
   const {default:QRCode}=await import('qrcode');
   const syntheticQR=await QRCode.toDataURL('synthetic-browser-qr-not-a-whatsapp-session');
-  let connectionState='disconnected', controlsEnabled=true, workerOnline=false, connects=0;
+  let connectionState='disconnected', controlsEnabled=true, workerOnline=false, connects=0, commandState, statusError='';
   await page.route('**/api/owner/status',async route=>{
     const response=await route.fetch(), info=await response.json();
-    await route.fulfill({response,json:{...info,controlsEnabled,workerOnline,config:{hostname:'synthetic.pooler.supabase.com'},status:{connection:connectionState,...(connectionState==='pairing'?{qr:syntheticQR}:{})},pairingExpiresAt:Date.now()+60000}});
+    await route.fulfill({response,json:{...info,controlsEnabled,workerOnline,config:{hostname:'synthetic.pooler.supabase.com'},command:commandState?{action:'connect',state:commandState}:null,status:{connection:connectionState,error:statusError,...(connectionState==='pairing'?{qr:syntheticQR}:{})},pairingExpiresAt:Date.now()+60000}});
   });
   await page.route('**/api/owner/wake',async route=>{workerOnline=true;await route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({available:true,workerState:'starting'})});});
   await page.getByRole('button',{name:'Wake connection service',exact:true}).click();
@@ -123,6 +123,13 @@ try {
   await page.getByRole('heading',{name:'Scan to connect',exact:true}).waitFor();
   assert(await page.getByAltText('Private WhatsApp Linked Devices QR').isVisible());
   await page.screenshot({path:path.join(folder,'owner-synthetic-pairing-mobile.png'),fullPage:true});
+  connectionState='disconnected';commandState='blocked';statusError='CONFIGURATION_REQUIRED';
+  await page.getByText('The connection request did not complete.',{exact:false}).waitFor();
+  assert(await page.getByRole('button',{name:'Connect WhatsApp',exact:true}).isEnabled());
+  assert.equal(await page.getByText('Request sent. Connection status updates automatically.',{exact:true}).count(),0);
+  await page.screenshot({path:path.join(folder,'owner-blocked-command-mobile.png'),fullPage:true});
+  statusError='BRIDGE_CONFIGURATION_MISMATCH';
+  await page.getByText('The website and WhatsApp worker could not verify their connection.',{exact:false}).waitFor();
   await page.unroute('**/api/owner/action');await page.unroute('**/api/owner/status');
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('button',{name:'Sign in'}).waitFor();
   assert.equal((await context.request.get(origin+'/api/owner/status')).status(),401);assert.equal(errors.length,0);

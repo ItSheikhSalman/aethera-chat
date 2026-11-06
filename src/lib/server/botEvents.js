@@ -8,7 +8,7 @@ const noReplies = () => ({ ok: true, replies: [], notifications: [], forwardProo
 export async function processBotEvent(body) {
   const command = parseBotCommand(body.text, body.replyTo);
   if (!command) return noReplies();
-  return withStoreTransaction(['billing', 'bot_events', 'otp'], async () => {
+  return withStoreTransaction(['billing', 'bot_events', 'bot_sessions', 'otp'], async () => {
     return updateStore('bot_events', EMPTY, async state => {
       const now = Date.now();
       for (const [key, entry] of Object.entries(state.events)) {

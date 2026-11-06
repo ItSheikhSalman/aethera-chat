@@ -1,20 +1,21 @@
 import crypto from 'node:crypto';
 import { readStore, updateStore } from './sharedStore.js';
 import { getPlan, getPlanPrice } from '../payments/plans.js';
-import { normalizePhone, normalizeWhatsAppName, accountEmail, adminNumbers, botConfigured } from './whatsappAuth.js';
+import { normalizePhone, normalizeWhatsAppName, accountEmail, adminNumbers, whatsappConfiguration } from './whatsappAuth.js';
 import { readBotSettings, botSetting } from './botSettings.js';
 import { appendWhatsAppNotification } from './whatsappOutbox.js';
 import { WEBSITE_ORIGIN } from '../publicOrigins.js';
 
 const STORE = 'billing';
 const EMPTY = { orders: [], subscriptions: {}, audit: [] };
-export function paymentConfiguration() {
+export async function paymentConfiguration() {
   let methods = [];
   try {
     const parsed = process.env.MANUAL_PAYMENT_METHODS ? JSON.parse(process.env.MANUAL_PAYMENT_METHODS) : readBotSettings().paymentMethods || [];
     if (Array.isArray(parsed)) methods = parsed.filter(m => /^[a-z0-9_-]{1,30}$/.test(m.id) && typeof m.name === 'string' && typeof m.instructions === 'string' && m.instructions.trim()).map(m => ({ id: m.id, name: m.name.slice(0, 60), instructions: m.instructions.slice(0, 2000) }));
   } catch { /* Missing configuration is shown as unavailable. */ }
-  return { configured: botConfigured() && adminNumbers().length > 0 && methods.length > 0, methods };
+  const bot = await whatsappConfiguration();
+  return { configured: bot.configured && bot.admins.length > 0 && methods.length > 0, methods };
 }
 export async function customerOrders(phone) {
   return (await readStore(STORE, EMPTY)).orders.filter(o => o.phone === normalizePhone(phone)).slice(0, 30);
@@ -28,7 +29,7 @@ export function publicManualOrder(order) {
 }
 export async function createManualOrder({ phone, name, planId, interval = 'month', methodId }) {
   phone = normalizePhone(phone);
-  const config = paymentConfiguration(), plan = getPlan(planId);
+  const config = await paymentConfiguration(), plan = getPlan(planId), admins = await adminNumbers();
   if (!phone) throw new Error('Sign in with WhatsApp first.');
   if (!config.configured) throw new Error('Payments are not configured yet. Please contact the operator.');
   if (!plan || plan.hidden || !['month', 'year'].includes(interval)) throw new Error('Choose an available plan and billing period.');
@@ -40,7 +41,7 @@ export async function createManualOrder({ phone, name, planId, interval = 'month
     if (data.orders.filter(o => o.phone === phone && ['PENDING', 'SUBMITTED'].includes(o.status) && Date.parse(o.expiresAt) > Date.now()).length >= 5) throw new Error('You already have five open orders. Complete an existing order first.');
     const record = { orderId: 'MV' + crypto.randomBytes(8).toString('hex').toUpperCase(), phone, customerName: normalizeWhatsAppName(name), email: accountEmail(phone), planId: plan.id, interval, amount: getPlanPrice(plan, interval), currency: 'USD', methodId, methodName: method.name, paymentInstructions: method.instructions, provider: 'whatsapp', status: 'PENDING', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString() };
     data.orders.unshift(record);
-    for (const admin of adminNumbers()) appendWhatsAppNotification(data, {
+    for (const admin of admins) appendWhatsAppNotification(data, {
       id: record.orderId + ':request:' + admin, type: 'payment_review', to: admin, orderId: record.orderId,
       text: 'New plan request.\nCustomer name: ' + (record.customerName || 'Not provided') + '\nCustomer number: +' + phone
         + '\nOrder: ' + record.orderId + '\nPlan: ' + plan.name + ' / ' + (interval === 'year' ? 'Yearly' : 'Monthly')
@@ -54,7 +55,7 @@ export async function createManualOrder({ phone, name, planId, interval = 'month
 export async function submitPaymentProof({ phone, orderId, transactionId, name }) {
   phone = normalizePhone(phone);
   transactionId = String(transactionId || '').trim().toUpperCase();
-  const admins = adminNumbers();
+  const admins = await adminNumbers();
   if (!admins.length) throw new Error('Payment review is not configured. Please contact the operator.');
   if (!/^[A-Z0-9][A-Z0-9_./:-]{0,99}$/.test(transactionId)) throw new Error('Enter a payment transaction ID (up to 100 letters, numbers or reference separators).');
   return updateStore(STORE, EMPTY, data => {
@@ -72,7 +73,7 @@ export async function submitPaymentProof({ phone, orderId, transactionId, name }
 }
 export async function reviewPayment({ admin, orderId, approve, reason }) {
   admin = normalizePhone(admin);
-  if (!adminNumbers().includes(admin)) throw new Error('Only a configured payment administrator can review payments.');
+  if (!(await adminNumbers()).includes(admin)) throw new Error('Only a configured payment administrator can review payments.');
   if (!approve && !String(reason || '').trim()) throw new Error('Include a reason when rejecting a payment.');
   return updateStore(STORE, EMPTY, data => {
     const order = data.orders.find(o => o.orderId === orderId && o.provider === 'whatsapp');
@@ -98,6 +99,6 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
   });
 }
 export async function pendingReviews(admin) {
-  if (!adminNumbers().includes(normalizePhone(admin))) throw new Error('Administrator access required.');
+  if (!(await adminNumbers()).includes(normalizePhone(admin))) throw new Error('Administrator access required.');
   return (await readStore(STORE, EMPTY)).orders.filter(o => o.provider === 'whatsapp' && (o.status === 'SUBMITTED' || (o.status === 'PENDING' && Date.parse(o.expiresAt) > Date.now()))).slice(0, 30);
 }

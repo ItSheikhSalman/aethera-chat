@@ -23,7 +23,8 @@ export async function acquireRemoteBotState(env, {backend, onFailure = ()=>{}, s
     store = await openRemoteStore({backend,secret:env.WHATSAPP_STATE_SECRET,onFailure});
     if (store.authNames().length > 16384) throw new Error();
     const settings = await store.document('settings.json').read();
-    if ((!setup && settings?.autoConnect !== true) || (setup && typeof settings?.autoConnect !== 'boolean') || settings.botNumber !== env.WHATSAPP_BOT_NUMBER || settings.adminNumbers !== env.WHATSAPP_ADMIN_NUMBERS) throw new Error();
+    if ((!setup && (settings?.autoConnect !== true || settings.botNumber !== env.WHATSAPP_BOT_NUMBER || settings.adminNumbers !== env.WHATSAPP_ADMIN_NUMBERS)) ||
+        (setup && typeof settings?.autoConnect !== 'boolean')) throw new Error();
     const authStorage = { names:store.authNames,
       read:name=>store.document('auth_session/'+name).read(),
       write:(name,value)=>store.document('auth_session/'+name).write(value),
@@ -38,7 +39,7 @@ export async function acquireRemoteBotState(env, {backend, onFailure = ()=>{}, s
     const fresh = !registered && !checked.state.creds.me && store.authNames().length === 1 && settings.setupProfile === 'owner-web-fresh-v1';
     const registeredNumber = checked.state.creds.me?.id?.split('@')[0]?.split(':')[0];
     await checked.drain();
-    if (setup && (registered ? registeredNumber !== env.WHATSAPP_BOT_NUMBER : settings.autoConnect !== false)) throw new Error();
+    if (setup && (registered ? registeredNumber !== env.WHATSAPP_BOT_NUMBER || settings.botNumber !== registeredNumber : settings.autoConnect !== false)) throw new Error();
     if (setup && !registered && !fresh) throw new Error();
     const inbox = store.document('event-inbox.json'), delivery = store.document('notification-delivery.json');
     await createEventInbox(null,inbox).load();
@@ -47,6 +48,12 @@ export async function acquireRemoteBotState(env, {backend, onFailure = ()=>{}, s
     if (!ledger || Array.isArray(ledger) || typeof ledger !== 'object' || Object.keys(ledger).length > 5000 ||
       Object.entries(ledger).some(([id,item])=>!/^[a-zA-Z0-9_.:-]{1,200}$/.test(id) || !item || typeof item !== 'object' ||
         (item.messageId ? !/^[a-zA-Z0-9_.:-]{1,200}$/.test(item.messageId) : !['sending','uncertain'].includes(item.state)))) throw new Error();
+    // Only owner-authorized setup can update account settings. Registered auth
+    // must still belong to that number; its credentials and history are retained.
+    if (setup && (settings.botNumber !== env.WHATSAPP_BOT_NUMBER || settings.adminNumbers !== env.WHATSAPP_ADMIN_NUMBERS)) {
+      settings.botNumber = env.WHATSAPP_BOT_NUMBER; settings.adminNumbers = env.WHATSAPP_ADMIN_NUMBERS;
+      await store.document('settings.json').write(settings);
+    }
     return {overrides:{},probe:store.probe,release:store.release,abandon:store.abandon,
       ...(setup ? {registered,snapshot:store.snapshot} : {}),
       remoteState:{settings:()=>structuredClone(settings),loadAuth,inbox,delivery}};

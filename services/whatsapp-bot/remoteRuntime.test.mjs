@@ -7,12 +7,13 @@ import {createBotRuntime} from './runtime.mjs';
 test('Private runtime wires remote stores, denies nonadmin approvals and provides no pairing/control surface',async()=>{
   const f=fixture(),db=memoryDatabase(f.records),state=await acquireRemoteBotState(f.env,{backend:db.backend()});
   const previous=Object.fromEntries(Object.keys(f.env).map(k=>[k,process.env[k]])),previousFetch=globalThis.fetch;
-  Object.assign(process.env,f.env);let callbacks,requests=0,connects=0;
+  Object.assign(process.env,f.env,{WHATSAPP_BOT_NUMBER:'12025550108',WHATSAPP_ADMIN_NUMBERS:'12025550109'});let callbacks,requests=0,connects=0;
   globalThis.fetch=async url=>{assert.equal(url,'https://example.test/api/wa/webhook');requests++;return Response.json({ok:true,replies:[],notifications:[]});};
   const factory=options=>{callbacks=options;return {connect(){connects++;},disconnect(){},drain:async()=>{},status:()=>({connected:false,state:'disconnected',phone:'12025550102'}),setError(){},sendContent:()=>assert.fail('No WhatsApp send')};};
   const runtime=createBotRuntime({remoteState:state.remoteState,controlEnabled:false,probeStorage:state.probe,connectionFactory:factory});
   try {
     assert.equal(runtime.server,null);await runtime.start();assert.equal(connects,1);
+    assert.equal(await callbacks.onConnected({user:{id:'12025550101:1@s.whatsapp.net'}}),'12025550101');
     await assert.rejects(callbacks.archiveAuth());await assert.rejects(callbacks.renderQR('never-public'));
     const auth=await callbacks.loadAuth();assert.equal(auth.state.creds.registered,true);await auth.drain();
     const event=phone=>({type:'notify',messages:[{key:{remoteJid:phone+'@s.whatsapp.net',id:'synthetic-'+phone},message:{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'synthetic-review'}}}}]});

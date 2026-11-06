@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { digest, totp } from '../src/lib/server/ownerAuth.mjs';
 import { WORKER_WAKE_PATH, channelKey, signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
 
@@ -62,18 +63,49 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
     assert.equal((await make()).status,409);return data;
   }
   assert.equal((await request('worker',{method:'POST',body:{}})).status,401);
+  process.env.WHATSAPP_ADMIN_NUMBERS='12025550102';
+  process.env.WHATSAPP_BOT_NUMBER='12025550103';
+  assert.equal((await worker()).bridgeVerified,true,'Saved owner numbers must not invalidate a matching bridge secret');
+  const {getBotNumber,adminNumbers,botLink}=await import('../src/lib/server/whatsappAuth.js');
+  assert.equal(await getBotNumber(),config.botNumber);
+  assert.deepEqual(await adminNumbers(),[config.adminNumber]);
+  assert.match(await botLink(),new RegExp(config.botNumber));
   await worker();assert.equal((await action('verify')).status,200);
   command=(await worker()).command;assert.equal(command.action,'verify');assert.equal((await worker()).command,null,'Delivered work is never redelivered');
   await worker({completed:command.id,ok:true});
   assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'connect',payload:{}}})).status,200);command=(await worker()).command;assert.equal(command.action,'connect');
-  await worker({completed:command.id,ok:true,pairingId:command.id,status:{connection:'pairing',qr:'data:image/png;base64,AAAA'}});
-  const ownerView=await (await request('status',{cookie})).json();assert.equal(ownerView.status.qr,'data:image/png;base64,AAAA');
+  const {createOwnerBotController}=await import('../services/whatsapp-bot/ownerController.mjs');
+  const {createWhatsAppConnection}=await import('../services/whatsapp-bot/connection.mjs');
+  const {freshOwnerRecords}=await import('../services/whatsapp-bot/ownerStatePreparation.mjs');
+  const {acquireRemoteBotState}=await import('../services/whatsapp-bot/remoteState.mjs');
+  const {memoryDatabase}=await import('../services/whatsapp-bot/remoteFixtures.mjs');
+  const workerEnv={MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',MUVLK_BOT_SUPAVISOR_HOST:config.hostname,
+    MUVLK_BOT_DATABASE_URL:'postgresql://muvlk_bot_runtime.eurbslkwzxlluwgmwtjs@'+config.hostname+':6543/postgres',
+    WHATSAPP_STATE_SECRET:crypto.randomBytes(32).toString('hex'),WHATSAPP_BRIDGE_SECRET:bridgeKey,MUVLK_API_URL:'https://example.test',
+    WHATSAPP_BOT_NUMBER:'12025550103',WHATSAPP_ADMIN_NUMBERS:'12025550102'};
+  const workerURL=new URL(workerEnv.MUVLK_BOT_DATABASE_URL);workerURL.password=crypto.randomBytes(32).toString('hex');workerEnv.MUVLK_BOT_DATABASE_URL=workerURL.href;
+  const db=memoryDatabase(await freshOwnerRecords(workerEnv)), events=new EventEmitter();
+  const controller=createOwnerBotController({env:workerEnv,database:async()=>{},
+    acquire:(env,options)=>acquireRemoteBotState(env,{...options,backend:db.backend()}),
+    connectionFactory:options=>createWhatsAppConnection({...options,fetchVersion:async()=>({version:[2,3000,1]}),
+      makeSocket:()=>({ev:events,end:()=>events.removeAllListeners()})})});
+  let generatedQR;
+  try {
+    assert.equal(await controller.execute(command,true),true,JSON.stringify(controller.status()));
+    for(let i=0;i<200&&!events.listenerCount('connection.update');i++)await new Promise(resolve=>setTimeout(resolve,10));
+    assert(events.listenerCount('connection.update'),'Connect must reach the WhatsApp transport');
+    events.emit('connection.update',{qr:'synthetic-whatsapp-transport-pairing-challenge'});
+    for(let i=0;i<200&&!controller.status().status.qr;i++)await new Promise(resolve=>setTimeout(resolve,10));
+    generatedQR=controller.status().status.qr;assert.match(generatedQR,/^data:image\/png;base64,/);
+    await worker({completed:command.id,ok:true,...controller.status()});
+  } finally {await controller.stop();}
+  const ownerView=await (await request('status',{cookie})).json();assert.equal(ownerView.status.qr,generatedQR);
   assert(!JSON.stringify(ownerView).includes(config.botNumber));assert(!JSON.stringify(ownerView).includes(secret));
   assert.equal((await request('status',{cookie:'muvlk_dev_session=synthetic-developer'})).status,401);
   process.env.MUVLK_OWNER_CONTROL_ENABLED='0';
   const alwaysOn=await (await request('status',{cookie})).json();
   assert.equal(alwaysOn.controlsEnabled,true);assert.equal(alwaysOn.config.accountsDistinct,false);
-  assert.equal(alwaysOn.status.qr,'data:image/png;base64,AAAA');
+  assert.equal(alwaysOn.status.qr,generatedQR);
   assert.equal((await request('worker',{method:'POST',body:{}})).status,401);
   await worker({status:{connection:'pairing',qr:'data:image/png;base64,AAAA'},pairingId:command.id});
   delete process.env.MUVLK_OWNER_CONTROL_ENABLED;

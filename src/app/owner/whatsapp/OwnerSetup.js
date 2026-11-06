@@ -106,6 +106,9 @@ export default function OwnerSetup({ enabled = true }) {
     const update = () => setRemaining(Math.max(0, Math.ceil(((view?.pairingExpiresAt || 0) - Date.now()) / 1000)));
     update(); const timer = setInterval(update, 1000); return () => clearInterval(timer);
   }, [view?.pairingExpiresAt]);
+  useEffect(() => {
+    if (['blocked', 'expired'].includes(view?.command?.state) || view?.status?.qr || view?.status?.connection === 'connected') setNotice('');
+  }, [view?.command?.state, view?.status?.qr, view?.status?.connection]);
   async function enroll() {
     if (enrollment || enrolling.current || busy || !session?.bootstrapAvailable || bootstrapRemaining <= 0) return;
     enrolling.current = true; setBusy(true); setError('');

@@ -4,7 +4,6 @@ import { createOwnerAuth, equal, audit, ownerState, rate } from './ownerAuth.mjs
 import { OwnerError, actionPayload } from '../owner/protocol.mjs';
 import { privateJSON } from './privateRequest.js';
 import { ownerWebEnabled, ownerControlEnabled, ownerSecureContext } from './ownerPolicy.mjs';
-import { adminNumbers } from './whatsappAuth.js';
 import { botSetting } from './botSettings.js';
 import { wakeOwnerWorker } from './ownerWake.mjs';
 import { WEBSITE_ORIGIN } from '../publicOrigins.js';
@@ -35,9 +34,6 @@ function enabled(request) {
 function sameOrigin(request, origin) {
   if (request.headers.get('origin') !== origin || ![null, 'same-origin'].includes(request.headers.get('sec-fetch-site'))) throw new OwnerError('CSRF_REJECTED', 403);
 }
-function configMatchesWebsite(config) {
-  return Boolean(config && equal(adminNumbers().join(','), config.adminNumber) && equal(botSetting('WHATSAPP_BOT_NUMBER', 'botNumber'), config.botNumber));
-}
 function publicStatus(state, record) {
   const live = ownerControlEnabled() && state.worker && Date.now() - state.worker.at < 45000;
   const status = live ? sanitizedStatus(state.worker.status) : sanitizedStatus({ error: 'CONTROL_UNAVAILABLE' });
@@ -64,7 +60,7 @@ async function worker(request) {
     rate(state, 'worker', 60, 60000, now);
     const status = sanitizedStatus(input.status);
     const bridge = bridgeProof(botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret'), packet.nonce);
-    status.bridge = bridge && equal(bridge, input.bridgeProof) && configMatchesWebsite(state.config) ? 'verified' : 'mismatch';
+    status.bridge = bridge && equal(bridge, input.bridgeProof) ? 'verified' : 'mismatch';
     if (status.bridge !== 'verified') { status.canPair = false; status.canRecover = false; }
     state.worker = { at: now, status, pairingId: /^[a-f0-9-]{36}$/.test(input.pairingId || '') ? input.pairingId : null };
     const command = state.command;
@@ -98,7 +94,7 @@ export async function ownerRequest(request, operation) {
       }
       if (operation === 'status') return response(await manager.authorized(token, undefined, (state, record) => publicStatus(state, record)));
       if (operation === 'billing') return response(await withStoreTransaction(['billing', 'bot_sessions'], () => manager.authorized(token, undefined, async state => {
-        if (!configMatchesWebsite(state.config)) throw new OwnerError('BRIDGE_CONFIGURATION_MISMATCH', 409);
+        if (!state.config) throw new OwnerError('CONFIGURATION_REQUIRED', 409);
         return { orders: (await pendingReviews(state.config.adminNumber)).map(order => ({ orderId: order.orderId, customerName: order.customerName, planId: order.planId, amount: order.amount, currency: order.currency, methodName: order.methodName, transactionId: order.transactionId })) };
       })));
       throw new OwnerError('NOT_FOUND', 404);
@@ -123,11 +119,10 @@ export async function ownerRequest(request, operation) {
     const result = await withStoreTransaction(['billing', 'bot_sessions'], () => manager.authorized(token, csrf, async (state, record) => {
       if (!['configure', 'connect', 'cancel', 'disconnect'].includes(input.action)) manager.consume(record, input.ticket, input.action, payload);
       if (input.action === 'billing') {
-        if (!configMatchesWebsite(state.config)) throw new OwnerError('BRIDGE_CONFIGURATION_MISMATCH', 409);
+        if (!state.config) throw new OwnerError('CONFIGURATION_REQUIRED', 409);
         await reviewPayment({ admin: state.config.adminNumber, ...payload });
       } else if (['configure', 'recovery-proof'].includes(input.action)) {
-        // Configuration is a protected proposal. It never changes provider
-        // environment variables, secrets or a previously imported bot identity.
+        // Saved owner numbers drive website links, billing and worker commands.
         if (state.command && ['queued', 'delivered'].includes(state.command.state)) throw new OwnerError('COMMAND_UNRESOLVED', 409);
         if (input.action === 'configure') { state.config = payload; state.recoveryReceipt = null; }
         else state.recoveryReceipt = payload.receipt;

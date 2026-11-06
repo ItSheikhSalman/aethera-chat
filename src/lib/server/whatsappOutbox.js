@@ -18,7 +18,7 @@ export async function queueWhatsAppNotification(notification) {
   return updateStore('billing', EMPTY, data => appendWhatsAppNotification(data, notification));
 }
 export async function claimWhatsAppNotifications({ adminOnly = false } = {}) {
-  const admins = adminOnly ? adminNumbers() : [];
+  const admins = adminOnly ? await adminNumbers() : [];
   return updateStore('billing', EMPTY, data => {
     const now = Date.now();
     const claimed = (data.whatsappNotifications || []).filter(item => !item.deliveredAt && !item.id.endsWith(':submitted:customer')

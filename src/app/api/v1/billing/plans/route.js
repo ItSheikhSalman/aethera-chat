@@ -6,6 +6,6 @@ import { getSubscription } from '@/lib/server/billing';
 import { paymentConfiguration, customerOrders, publicManualOrder } from '@/lib/server/manualBilling';
 import { botLink } from '@/lib/server/whatsappAuth';
 export const GET = withStateErrors(async (request) => {
-  const session = (await developerSession(request)), config = paymentConfiguration();
-  return NextResponse.json({ plans: PLANS.filter(p => !p.hidden), paymentsConfigured: config.configured, methods: config.methods, whatsappUrl: botLink('login'), subscription: session ? (await getSubscription(session.email)) : null, orders: session ? (await customerOrders(session.phone)).map(publicManualOrder) : [] }, { headers: { 'Cache-Control': 'no-store' } });
+  const session = (await developerSession(request)), config = await paymentConfiguration();
+  return NextResponse.json({ plans: PLANS.filter(p => !p.hidden), paymentsConfigured: config.configured, methods: config.methods, whatsappUrl: await botLink('login'), subscription: session ? (await getSubscription(session.email)) : null, orders: session ? (await customerOrders(session.phone)).map(publicManualOrder) : [] }, { headers: { 'Cache-Control': 'no-store' } });
 });

@@ -21,7 +21,7 @@ const readSettings = remoteState ? remoteState.settings : loadSettings;
 const config = () => {
   const saved = readSettings();
   return { ...saved, apiUrl: process.env.MUVLK_API_URL || saved.apiUrl, bridgeSecret: process.env.WHATSAPP_BRIDGE_SECRET || saved.bridgeSecret,
-    adminNumbers: process.env.WHATSAPP_ADMIN_NUMBERS ?? saved.adminNumbers };
+    adminNumbers: remoteState ? saved.adminNumbers : process.env.WHATSAPP_ADMIN_NUMBERS ?? saved.adminNumbers };
 };
 if (activeRuntime) throw new Error('Only one bot runtime is allowed per process.');
 readSettings(); if (controlEnabled) controlPassword();
@@ -36,7 +36,7 @@ const connection = connectionFactory({
   authDir: process.env.WHATSAPP_AUTH_DIR || path.join(root, 'auth_session'), logger,
   onConnected: async client => {
     const connectedPhone = phoneNumber(client.user?.id?.split(':')[0]);
-    const expected = process.env.WHATSAPP_BOT_NUMBER || readSettings().botNumber;
+    const expected = remoteState ? readSettings().botNumber : process.env.WHATSAPP_BOT_NUMBER || readSettings().botNumber;
     if (expected && phoneNumber(expected) !== connectedPhone) {
       throw new Error('The linked WhatsApp number does not match the configured bot number. Update settings or generate a fresh QR for the correct account.');
     }
