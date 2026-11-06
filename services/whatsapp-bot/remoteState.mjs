@@ -7,8 +7,7 @@ import { createEventInbox } from './inbox.mjs';
 export async function acquireRemoteBotState(env, {backend, onFailure = ()=>{}, setup = false} = {}) {
   let store, pool;
   try {
-    if (setup && env.MUVLK_BOT_OWNER_CONTROL_ENABLED !== '1') throw new Error();
-    if (env.MUVLK_BOT_STORAGE_POLICY !== 'supabase-postgres-v1' || env.MUVLK_BILLING_DURABILITY_CONFIRMED !== '1') throw new Error();
+    if (env.MUVLK_BOT_STORAGE_POLICY && env.MUVLK_BOT_STORAGE_POLICY !== 'supabase-postgres-v1') throw new Error();
     for (const key of ['WHATSAPP_STATE_SECRET','WHATSAPP_BRIDGE_SECRET']) if (typeof env[key] !== 'string' || env[key].length < 32) throw new Error();
     const api = new URL(env.MUVLK_API_URL);
     if (api.protocol !== 'https:' || api.username || api.password || api.search || api.hash || api.pathname !== '/') throw new Error();

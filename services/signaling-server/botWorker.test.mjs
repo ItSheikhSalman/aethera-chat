@@ -14,7 +14,7 @@ function mockWorker() {
 test('One background worker has bounded heap, no public port/stdio, and idempotent graceful stop', async () => {
   const child = mockWorker(); let starts = 0;
   const worker = createBotWorker({ env: { SYNTHETIC: 'yes' }, spawn: (file, args, options) => {
-    starts++; assert.match(file, /whatsapp-bot[\\/]worker\.mjs$/); assert.deepEqual(args, []);
+    starts++; assert.match(file, /whatsapp-bot[\\/]ownerWorker\.mjs$/); assert.deepEqual(args, []);
     assert.deepEqual(options.execArgv, ['--max-old-space-size=128']); assert.deepEqual(options.stdio, ['ignore','ignore','ignore','ipc']);
     return child;
   } });

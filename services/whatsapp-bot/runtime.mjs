@@ -60,11 +60,7 @@ const connection = connectionFactory({
       let content;
       try { content = normalizeMessageContent(message.message); } catch { continue; }
       if (!isBotCommand(content)) continue;
-      if (message.key.fromMe) {
-        const ownText = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
-        const ownPhone = connection.status().phone;
-        if (parseBotCommand(ownText, content?.extendedTextMessage?.contextInfo?.stanzaId)?.kind !== 'review' || !isAdmin(ownPhone, config().adminNumbers)) continue;
-      }
+      if (message.key.fromMe && !isAdmin(connection.status().phone, config().adminNumbers)) continue;
       const deliveryId = jid + ':' + message.key.id;
       if (delivered.has(deliveryId)) continue;
       let authorized = false;
@@ -72,7 +68,15 @@ const connection = connectionFactory({
         monitor?.eventStarted();
         let recipient = jid.endsWith('@s.whatsapp.net') ? jid : await client.signalRepository?.lidMapping?.getPNForLID(jid);
         if (!recipient?.endsWith('@s.whatsapp.net') || !/^[1-9][0-9]{7,14}$/.test(recipient.split('@')[0].split(':')[0])) continue;
-        if (message.key.fromMe && !isAdmin(recipient.split('@')[0].split(':')[0], config().adminNumbers)) continue;
+        if (message.key.fromMe) {
+          const recipientPhone = recipient.split('@')[0].split(':')[0];
+          const selfChat = recipientPhone === connection.status().phone;
+          const text = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
+          const command = parseBotCommand(text, content?.extendedTextMessage?.contextInfo?.stanzaId);
+          // Self-chat supports OTP/plans for a bot that is also its administrator.
+          // Outgoing customer messages and automatic replies must not loop back.
+          if (!selfChat && (!isAdmin(recipientPhone, config().adminNumbers) || command?.kind !== 'review')) continue;
+        }
         const sender = message.key.fromMe ? connection.status().phone + '@s.whatsapp.net' : recipient;
         const event = eventFromMessage(message, sender.split('@')[0].split(':')[0], content);
         if (!event) continue;

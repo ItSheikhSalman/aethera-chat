@@ -3,9 +3,9 @@ services:
     name: muvlk-signaling
     runtime: node
     plan: free
-    rootDir: services/signaling-server
-    buildCommand: npm ci
-    startCommand: npm start
+    rootDir: .
+    buildCommand: npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
+    startCommand: npm --prefix services/signaling-server start
     healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV

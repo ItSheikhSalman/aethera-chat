@@ -4,8 +4,8 @@ import crypto from 'node:crypto';
 import { createOwnerBotController } from './ownerController.mjs';
 import { recoveryBinding, verifyRecoveryReceipt } from './ownerRecovery.mjs';
 
-function fixture({recovery=true, registered=false, acquireFailure=false, persistedRegistered=true}={}) {
-  const config={botNumber:'12025550101',adminNumber:'12025550102',hostname:'synthetic.pooler.supabase.com'};
+function fixture({recovery=true, registered=false, acquireFailure=false, persistedRegistered=true, sameNumber=false}={}) {
+  const config={botNumber:'12025550101',adminNumber:sameNumber?'12025550101':'12025550102',hostname:'synthetic.pooler.supabase.com'};
   const databaseURL=new URL('postgresql://muvlk_bot_runtime.eurbslkwzxlluwgmwtjs@synthetic.pooler.supabase.com:6543/postgres');databaseURL.password=crypto.randomBytes(32).toString('hex');
   const env={MUVLK_BOT_DATABASE_URL:databaseURL.href,MUVLK_BOT_SUPABASE_PROJECT_REF:'eurbslkwzxlluwgmwtjs',WHATSAPP_BOT_NUMBER:config.botNumber,WHATSAPP_ADMIN_NUMBERS:config.adminNumber,WHATSAPP_STATE_SECRET:'synthetic-state-root'.repeat(4),MUVLK_BOT_STORAGE_POLICY:'supabase-postgres-v1',MUVLK_BILLING_DURABILITY_CONFIRMED:'1',MUVLK_BOT_WEB_PAIRING_APPROVED:'1',MUVLK_BOT_ENABLED:'0'};
   let clock=1800000000000, reads=0, claims=0, releases=0, connects=0, drains=0, callbacks, runtimeStarts=0, abandoned=0;
@@ -39,7 +39,7 @@ test('Connect rejects unavailable storage, a mismatched bridge or identity, and 
   for(const failure of ['bridge','host','identity','expired']) {
     const f=fixture(),command=f.command('connect');
     if(failure==='host')f.config.hostname='other.pooler.supabase.com';
-    if(failure==='identity')f.config.adminNumber=f.config.botNumber;
+    if(failure==='identity')f.config.adminNumber='12025550109';
     if(failure==='expired')f.advance(90001);
     assert.equal(await f.controller.execute(command,failure!=='bridge'),false);assert.equal(f.counts().connects,0);await f.controller.stop();
   }
@@ -65,7 +65,7 @@ test('Connect refuses a failed database probe and expiry during verification bef
 test('Stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
   for(const options of [{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
   const f=fixture();await f.controller.execute(f.command('verify'),true);f.advance(300001);assert.equal(await f.controller.execute(f.command('pair'),true),false);
-  f.config.adminNumber=f.config.botNumber;assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
+  f.config.adminNumber='12025550109';assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
 });
 test('Private auth-only pairing ignores messages, refuses archive, expires and drains its state',async()=>{
   const f=fixture();await f.controller.execute(f.command('verify'),true);
@@ -121,4 +121,18 @@ test('One Connect pairs and starts OTP/plan runtime without manual recovery or r
   assert.equal(f.counts().runtimeStarts,1);assert.equal(f.controller.status().status.connection,'connected');
   assert.equal(f.controller.status().pairingId,null);assert.equal(f.controller.status().status.qr,undefined);
   await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
+});
+
+test('A shared bot/admin number can pair and reconnect under the same verified identity',async()=>{
+  for (const registered of [false,true]) {
+    const f=fixture({sameNumber:true,registered});
+    assert.equal(f.config.botNumber,f.config.adminNumber);
+    assert.equal(await f.controller.execute(f.command('connect'),true),true);
+    if (!registered) {
+      await f.callbacks().onConnected({user:{id:f.config.botNumber+'@s.whatsapp.net'}});
+      f.timers.find(t=>t.ms===0).fn();await new Promise(resolve=>setImmediate(resolve));
+    }
+    assert.equal(f.counts().runtimeStarts,1);assert.equal(f.controller.status().status.connection,'connected');
+    await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
+  }
 });

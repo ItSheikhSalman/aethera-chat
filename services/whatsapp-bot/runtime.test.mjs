@@ -95,3 +95,45 @@ test('Developer OTP uses direct or verified LID sender identity, never body, gro
     if(previousApi===undefined)delete process.env.MUVLK_API_URL;else process.env.MUVLK_API_URL=previousApi;
   }
 });
+
+test('One bot/admin number handles self-chat OTP and approvals without processing outgoing customer messages', async () => {
+  const own = '12025550101', customer = '12025550108', events = [], replies = [];
+  const previous = { ...process.env }, originalFetch = globalThis.fetch;
+  Object.assign(process.env, { WHATSAPP_BOT_NUMBER: own, WHATSAPP_ADMIN_NUMBERS: own, MUVLK_API_URL: 'https://example.test' });
+  globalThis.fetch = async (url, options) => {
+    if (url.endsWith('/api/wa/outbox')) return Response.json({ notifications: [] });
+    events.push(JSON.parse(options.body));
+    return Response.json({ ok: true, replies: ['Synthetic reply for the verified sender.'] });
+  };
+  const docs = {};
+  const document = name => ({ read: async () => structuredClone(docs[name] || {}), write: async value => { docs[name] = structuredClone(value); } });
+  let callbacks;
+  const runtime = createBotRuntime({ controlEnabled: false, probeStorage: async () => true,
+    remoteState: { settings: () => ({ autoConnect: false }), inbox: document('inbox'), delivery: document('delivery') },
+    connectionFactory: options => { callbacks = options; return { ...connectionFactory(), status: () => ({ connected: true, state: 'connected', phone: own }) }; },
+  });
+  const client = { signalRepository: { lidMapping: { getPNForLID: async jid => jid === 'self@lid' ? own + '@s.whatsapp.net' : undefined } },
+    sendMessage: async (jid, content) => { replies.push({ jid, content }); } };
+  const message = (id, jid, text, fromMe = true, replyTo) => ({ key: { id, remoteJid: jid, fromMe },
+    message: replyTo ? { extendedTextMessage: { text, contextInfo: { stanzaId: replyTo } } } : { conversation: text } });
+  const selfOtp = message('self-otp', own + '@s.whatsapp.net', 'otp');
+  const selfReview = message('self-review', own + '@s.whatsapp.net', 'done', true, 'SYNTHETIC_REVIEW');
+  try {
+    await runtime.start();
+    await callbacks.onMessages(client, { type: 'notify', messages: [selfOtp, selfOtp,
+      message('self-plan', 'self@lid', 'plans'), selfReview, selfReview,
+      message('customer-otp', customer + '@s.whatsapp.net', 'otp', false),
+      message('outgoing-otp', customer + '@s.whatsapp.net', 'otp'),
+      message('outgoing-review', customer + '@s.whatsapp.net', 'done', true, 'SYNTHETIC_REVIEW'),
+      message('forged-review', customer + '@s.whatsapp.net', 'done', false, 'SYNTHETIC_REVIEW'),
+      message('unresolved', 'unknown@lid', 'otp'),
+      message('bot-reply-echo', own + '@s.whatsapp.net', 'Your login code: *12345678*'),
+    ] });
+    assert.deepEqual(events.map(event => [event.from, event.text]), [[own, 'otp'], [own, 'plans'], [own, 'done'], [customer, 'otp']]);
+    assert.deepEqual(replies.map(reply => reply.jid), [own + '@s.whatsapp.net', 'self@lid', own + '@s.whatsapp.net', customer + '@s.whatsapp.net']);
+  } finally {
+    await runtime.stop(); globalThis.fetch = originalFetch;
+    for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
+    Object.assign(process.env, previous);
+  }
+});

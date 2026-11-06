@@ -13,10 +13,11 @@ process.on('message', message => { if (message?.type === 'stop') void stop(); })
 process.once('disconnect', () => { void stop(); });
 for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { void stop(); });
 try {
-  if (!process.connected || process.env.MUVLK_BOT_OWNER_CONTROL_ENABLED !== '1') throw new Error();
-  const key = channelKey(process.env), origin = new URL(process.env.MUVLK_API_URL);
+  if (!process.connected) throw new Error();
+  const env = { ...process.env, MUVLK_API_URL: process.env.MUVLK_API_URL || 'https://muvlk.vercel.app' };
+  const key = channelKey(env), origin = new URL(env.MUVLK_API_URL);
   if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/' || origin.origin !== 'https://muvlk.vercel.app') throw new Error();
-  controller = createOwnerBotController();
+  controller = createOwnerBotController({ env });
   async function exchange(payload) {
     request = new AbortController();
     const timeout = setTimeout(() => request.abort(), 10000);

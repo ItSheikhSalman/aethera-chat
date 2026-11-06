@@ -14,6 +14,17 @@ the historical dashboard-unknown notes below. No production change was made.
 No deployment, production environment change, DNS change, database migration or
 paid resource provisioning is authorized by this source change.
 
+## Current simple bot deployment
+
+The November 6 owner request supersedes this guide's historical disabled-worker,
+manual restore-receipt and separate-account setup below. The root Blueprint now
+builds both service folders from the repository root and starts the combined
+owner worker by default, without enable/disable flags. Bot and administrator may
+use the same number. Follow [SIMPLE_WHATSAPP_BOT.md](SIMPLE_WHATSAPP_BOT.md) for
+current commands and credentials; the older volume-based commands below are
+historical and are not the Render Free setup. Provider changes are not implied
+by a source edit, and a live WhatsApp connection is not established by a build.
+
 ## Existing service and verified paths
 
 Public endpoint: `https://muvlk.onrender.com`.

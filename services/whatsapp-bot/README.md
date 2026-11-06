@@ -1,5 +1,11 @@
 # Muvlk WhatsApp bot
 
+For the current Render deployment, use the website's `/owner/whatsapp` page and
+the [simple bot guide](../../docs/SIMPLE_WHATSAPP_BOT.md). One WhatsApp number can
+run the bot and approve plans in Message yourself. The combined worker always
+starts; environment feature flags do not hide the controls. The standalone
+local service and panel described below remain available for local use.
+
 This folder is a standalone Node.js service and administrator control panel. Customers never receive the panel password or access to settings. The bot talks to the Muvlk website through an authenticated HTTP bridge.
 
 Private control/bridge endpoints authenticate before reading request bodies. The panel rejects
@@ -86,18 +92,17 @@ This folder is prepared for separate hosting. Starting it locally does not publi
 
 ## Monorepo hosting and recovery
 
-`node services/signaling-server/combined.mjs` exposes one public listener with
-the existing `/v1` WebSocket, `/healthz`, lightweight `/health`, authenticated
-`/bot/health`, and the existing panel/bridge under `/bot/`. There is no
-`/bot/webhook`: Baileys sends authorized text events to the website's
-`/api/wa/webhook`. Website outbound bridge calls use `/bot/api/send`.
+`npm --prefix services/signaling-server start` runs the combined service with
+the existing `/v1` WebSocket, `/healthz` and lightweight `/health`. Pairing and
+controls live on the authenticated website, not a public `/bot` panel. The
+worker sends text events to `/api/wa/webhook` and polls the website's outbox.
 
-Combined mode is disabled unless `MUVLK_BOT_ENABLED=1`. Hosted standalone and
-combined bots require `MUVLK_BOT_STATE_DIR`, verified restore receipts, a separate
-Linux persistent mount, stable server secrets, and operator confirmation of
-durable website billing storage. Local development remains available without
-these hosting gates. See `../../docs/WHATSAPP_BOT_INTEGRATION.md` and
-`../../docs/RENDER_DEPLOYMENT_GUIDE.md` before migrating an existing session.
+The combined owner worker uses encrypted Supabase state on Render Free and
+requires matching channel, bridge and account credentials. There are no
+enable/disable switches, manual restore receipts or separate runtime approvals
+in the owner Connect flow. The legacy standalone hosted service still applies
+its own persistent-storage checks. Existing local state is not migrated by
+changing the start command; follow the current simple bot guide.
 
 The optional monitor uses `WHATSAPP_MONITOR_ENABLED=1` and defaults to
 `WHATSAPP_MONITOR_INTERVAL_MS=300000` (1000 to 3600000). Combined mode enables

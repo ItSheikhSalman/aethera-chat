@@ -9,7 +9,7 @@ export function checkedConfiguration(env, input) {
   const options = botDatabaseOptions(env), url = new URL(options.connectionString);
   if (env.MUVLK_BOT_SUPABASE_PROJECT_REF !== 'eurbslkwzxlluwgmwtjs' || url.hostname !== config.hostname ||
       config.botNumber !== env.WHATSAPP_BOT_NUMBER || config.adminNumber !== env.WHATSAPP_ADMIN_NUMBERS ||
-      env.MUVLK_BOT_STORAGE_POLICY !== 'supabase-postgres-v1' || env.MUVLK_BILLING_DURABILITY_CONFIRMED !== '1') throw new Error('Configuration mismatch.');
+      (env.MUVLK_BOT_STORAGE_POLICY && env.MUVLK_BOT_STORAGE_POLICY !== 'supabase-postgres-v1')) throw new Error('Configuration mismatch.');
   return config;
 }
 export function createOwnerBotController({ env = process.env, now = Date.now, database = verifyBotDatabaseConnection, acquire = acquireRemoteBotState,

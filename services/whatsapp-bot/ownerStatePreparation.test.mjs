@@ -22,6 +22,18 @@ test('Fresh setup stores real unregistered encrypted credentials; setup guard su
   const before=snapshotDigest(await state.snapshot());await state.release();
   const restarted=await acquireRemoteBotState(env,{backend:db.backend(),setup:true});assert.equal(restarted.registered,true);assert.equal(snapshotDigest(await restarted.snapshot()),before);await restarted.release();
 });
+
+test('Same-number setup opens encrypted state without a bot-control feature flag',async()=>{
+  const env=fixture();env.WHATSAPP_ADMIN_NUMBERS=env.WHATSAPP_BOT_NUMBER;
+  delete env.MUVLK_BOT_OWNER_CONTROL_ENABLED;
+  delete env.MUVLK_BILLING_DURABILITY_CONFIRMED;
+  delete env.MUVLK_BOT_STORAGE_POLICY;
+  const records=await freshOwnerRecords(env),db=memoryDatabase(records);
+  const state=await acquireRemoteBotState(env,{backend:db.backend(),setup:true});
+  assert.equal(state.registered,false);
+  assert.equal(state.remoteState.settings().adminNumbers,env.WHATSAPP_BOT_NUMBER);
+  await state.release();
+});
 test('Independent backup round-trip requires matching downloaded ciphertext and a verified isolated restore before issuing a receipt',async()=>{
   const env=fixture(),records=await freshOwnerRecords(env),config=preparationConfig(env);let uploaded;
   const adapters={upload:async bytes=>{uploaded=Buffer.from(bytes);},download:async()=>uploaded,isolatedRestore:async rows=>({isolatedPostgres:true,snapshot:snapshotDigest(rows)})};

@@ -19,7 +19,6 @@ const messages = {
   REAUTHENTICATION_REQUIRED: 'Your approval expired. Verify your identity again.',
   INVALID_SUPAVISOR_HOST: 'Enter only the pooler hostname copied from Supabase Connect, without a URL, port or credentials.',
   INVALID_ACCOUNT: 'Enter a valid international WhatsApp number, including the country code.',
-  ACCOUNTS_MUST_DIFFER: 'The bot account must be different from your personal administrator account.',
   WORKER_UNAVAILABLE: 'The private worker is offline or configuration is incomplete.',
   COMMAND_UNRESOLVED: 'The previous operation is unresolved. Review its result before taking another action.',
   PAIRING_PREREQUISITES_REQUIRED: 'Pairing is locked until credentials, encrypted storage and independent recovery are verified.',
@@ -166,15 +165,14 @@ export default function OwnerSetup({ enabled = true }) {
           {session?.bootstrapAvailable && !enrollment && bootstrapRemaining > 0 && <button className="ow-button ow-primary ow-enroll-button" disabled={busy || cooldown > 0} onClick={enroll}>First visit? Activate owner access</button>}
           <button className="ow-link" disabled={busy} onClick={refreshSetup}>Check setup status</button>
         </div>
-        <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Connect once.<br/>Use WhatsApp.</h2><p>Pair a separate WhatsApp account and keep billing administration in your hands.</p><ul><li><span>01</span><div><strong>Separate identities</strong><p>Your personal account approves. The dedicated bot account connects.</p></div></li><li><span>02</span><div><strong>OTP and plans</strong><p>Developers request a login code or plan. You approve plan requests in WhatsApp.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">Sign in once, connect the bot, then scan the WhatsApp QR.</div></aside>
+        <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Connect once.<br/>Use WhatsApp.</h2><p>Use your WhatsApp number for the bot and plan approvals.</p><ul><li><span>01</span><div><strong>One WhatsApp number</strong><p>Your number runs the bot and approves requests in Message yourself.</p></div></li><li><span>02</span><div><strong>OTP and plans</strong><p>Developers request a login code or plan. You approve plan requests in WhatsApp.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">Sign in once, connect the bot, then scan the WhatsApp QR.</div></aside>
       </section> : <>
         <OwnerConnection view={view} busy={busy} remaining={remaining} onConnect={() => propose('connect')} onCancel={() => propose('cancel')} onWake={async () => { setBusy(true); setError(''); try { const result = await api('wake', {}); setNotice(result.available ? 'Server is awake. Waiting for the WhatsApp worker to report...' : 'Wake request sent. A sleeping server can take a minute to respond.'); } catch (e) { setError(e.message); } finally { setBusy(false); } }}/>
         <details className="ow-advanced"><summary>Bot settings</summary><div className="ow-advanced-body">
-          <section className="ow-card"><h2>One-time setup</h2><p className="ow-muted">Save the bot account, your administrator number and the database hostname once. OTP and plan approvals happen in WhatsApp.</p>
-            {view?.config && <p className="ow-help">Accounts saved. Database: {view.config.hostname}</p>}
+          <section className="ow-card"><h2>One-time setup</h2><p className="ow-muted">Save your WhatsApp number and database hostname once. The same number runs the bot and approves plan requests.</p>
+            {view?.config && <p className="ow-help">WhatsApp settings saved. Database: {view.config.hostname}</p>}
             <form className="ow-form" onSubmit={event => { event.preventDefault(); propose('configure', Object.fromEntries(new FormData(event.currentTarget))); }}>
-              <label htmlFor="bot-number">Dedicated bot number<input id="bot-number" name="botNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Country code and number"/></label>
-              <label htmlFor="admin-number">Your administrator number<input id="admin-number" name="adminNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Your WhatsApp number"/></label>
+              <label htmlFor="bot-number">WhatsApp number (bot and admin)<input id="bot-number" name="botNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Country code and number"/></label>
               <label htmlFor="pooler-host">Supavisor hostname<input id="pooler-host" name="hostname" type="text" autoComplete="off" spellCheck="false" required maxLength={253} placeholder="Hostname from Supabase Connect"/></label>
               <button className="ow-button ow-secondary" disabled={busy}>Save bot settings</button>
             </form>

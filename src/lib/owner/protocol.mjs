@@ -21,8 +21,8 @@ export function accountNumber(value) {
 export function actionPayload(action, input = {}) {
   if (!OWNER_ACTIONS.includes(action) || !input || typeof input !== 'object' || Array.isArray(input)) throw new OwnerError('INVALID_ACTION', 400);
   if (action === 'configure') {
-    const botNumber = accountNumber(input.botNumber), adminNumber = accountNumber(input.adminNumber);
-    if (botNumber === adminNumber) throw new OwnerError('ACCOUNTS_MUST_DIFFER', 400);
+    const botNumber = accountNumber(input.botNumber);
+    const adminNumber = input.adminNumber === undefined ? botNumber : accountNumber(input.adminNumber);
     return { botNumber, adminNumber, hostname: poolerHostname(input.hostname) };
   }
   if (action === 'billing') {

@@ -1,14 +1,20 @@
 # Signaling deployment: Vercel website, separate WebSockets
 
-Keep the existing website on Vercel. Deploy only
-`services/signaling-server` to a host that supports long-lived WebSockets.
+Keep the existing website on Vercel. Deploy signaling and the owner-controlled
+WhatsApp worker together to Render, which supports long-lived WebSockets.
 The signaling service keeps temporary room/socket metadata in RAM and requires
 no application database. It does not store chat, files or video.
 
 ## Render free configuration
 
-The root `render.yaml` selects `plan: free`, Node.js 24, `npm ci`, `npm start`
-and `/healthz`. Set `ALLOWED_ORIGINS` to the exact Vercel site origin, such as
+The root `render.yaml` selects `plan: free`, Node.js 24, the repository root,
+and `/healthz`. It installs dependencies in both service folders, then runs
+`npm --prefix services/signaling-server start`. That default command starts
+signaling and the owner worker without enable/disable flags. See
+[SIMPLE_WHATSAPP_BOT.md](SIMPLE_WHATSAPP_BOT.md) for matching live root/build/start
+settings and the bot's database credentials. Signaling alone remains available
+with `npm --prefix services/signaling-server run start:signaling`.
+Set `ALLOWED_ORIGINS` to the exact Vercel site origin, such as
 `https://muvlk.vercel.app`. Use comma-separated origins for additional
 approved domains. Do not use `*`.
 

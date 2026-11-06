@@ -43,7 +43,7 @@ test('Complete process/local-filesystem loss retains pairing, key deletions and 
 });
 test('Remote guard rejects missing state, changed identity, mixed paths and unregistered credentials without pairing',async()=>{
   const f=fixture();
-  for(const patch of [{WHATSAPP_BOT_NUMBER:'12025550109'},{MUVLK_BOT_STATE_DIR:'/tmp/fake'},{MUVLK_BILLING_DURABILITY_CONFIRMED:'0'},{WHATSAPP_STATE_SECRET:''},{MUVLK_API_URL:'http://example.test'}]) {
+  for(const patch of [{WHATSAPP_BOT_NUMBER:'12025550109'},{MUVLK_BOT_STATE_DIR:'/tmp/fake'},{MUVLK_BOT_STORAGE_POLICY:'unsupported'},{WHATSAPP_STATE_SECRET:''},{MUVLK_API_URL:'http://example.test'}]) {
     const db=memoryDatabase(f.records);await assert.rejects(acquireRemoteBotState({...f.env,...patch},{backend:db.backend()}));
   }
   const db=memoryDatabase(f.records.slice(1));await assert.rejects(acquireRemoteBotState(f.env,{backend:db.backend()}));

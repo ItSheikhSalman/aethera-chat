@@ -15,7 +15,7 @@ test('Production standalone bot refuses ephemeral/unverified state before listen
   await refused('services/whatsapp-bot/server.mjs', environment);
 });
 
-for (const [enabled,policy,owner='0'] of [['0',''], ['1',''], ['1','supabase-postgres-v1'], ['0','supabase-postgres-v1','1']]) test('Actual combined command serves signaling with bot enabled=' + enabled + ', owner control=' + owner + ' and unavailable ' + (policy || 'local') + ' state', async () => {
+for (const [enabled,policy,owner='0'] of [['0',''], ['1',''], ['false','supabase-postgres-v1','false'], ['0','supabase-postgres-v1','1']]) test('Actual combined command serves signaling with bot enabled=' + enabled + ', owner control=' + owner + ' and unavailable ' + (policy || 'local') + ' state', async () => {
   const child = spawn(process.execPath, ['--max-old-space-size=192', fileURLToPath(new URL('./combined.mjs', import.meta.url))], {
     env: { ...process.env, NODE_ENV:'production', RENDER:'true', PORT:'0', SIGNALING_HOST:'127.0.0.1', MUVLK_BOT_ENABLED:enabled,
       MUVLK_BOT_OWNER_CONTROL_ENABLED:owner, MUVLK_OWNER_CONTROL_SECRET:'',
@@ -34,7 +34,7 @@ for (const [enabled,policy,owner='0'] of [['0',''], ['1',''], ['1','supabase-pos
     clearTimeout(timer);
     assert.equal((await fetch(base+'/healthz')).status,200);
     assert.deepEqual(await (await fetch(base+'/health')).json(),{status:'ok'});
-    if(enabled==='1'||owner==='1') {
+    {
       const until=Date.now()+5000;
       while(!output.includes('Private bot unavailable')) { if(Date.now()>until)assert.fail('Worker refusal not observed'); await new Promise(resolve=>setTimeout(resolve,20)); }
       assert.equal((await fetch(base+'/healthz')).status,200);

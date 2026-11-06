@@ -6,6 +6,7 @@ import { privateJSON } from './privateRequest.js';
 import { ownerWebEnabled, ownerControlEnabled, ownerSecureContext } from './ownerPolicy.mjs';
 import { adminNumbers } from './whatsappAuth.js';
 import { botSetting } from './botSettings.js';
+import { WEBSITE_ORIGIN } from '../publicOrigins.js';
 import { pendingReviews, reviewPayment } from './manualBilling.js';
 import { channelKey, packetFrom, packetHeaders, signPacket, verifyPacket, sanitizedStatus, bridgeProof } from '../../../services/whatsapp-bot/ownerChannel.mjs';
 
@@ -20,7 +21,7 @@ function response(body, status = 200, setCookie) { return Response.json(body, { 
 function setCookie(name, value, age) { return `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${production() ? '; Secure' : ''}`; }
 function enabled(request) {
   if (!ownerWebEnabled()) throw new OwnerError('SETUP_NOT_ENABLED', 503);
-  const origin = new URL(process.env.MUVLK_OWNER_ORIGIN);
+  const origin = new URL(process.env.MUVLK_OWNER_ORIGIN || WEBSITE_ORIGIN);
   if (origin.href !== origin.origin + '/' || (origin.protocol !== 'https:' && !(!production() && ['127.0.0.1', 'localhost'].includes(origin.hostname)))) throw new OwnerError();
   const requested = new URL(request.url);
   // Next's development middleware canonicalizes 127.0.0.1 to localhost.
@@ -41,7 +42,7 @@ function publicStatus(state, record) {
   const status = live ? sanitizedStatus(state.worker.status) : sanitizedStatus({ error: 'CONTROL_UNAVAILABLE' });
   if (!record.pairingUntil || record.pairingUntil <= Date.now() || record.pairingId !== state.worker?.pairingId) delete status.qr;
   if (!live) { status.canPair = false; status.canRecover = false; }
-  return { status, workerOnline: Boolean(live), controlsEnabled: ownerControlEnabled(), config: state.config ? { hostname: state.config.hostname, botConfigured: true, adminConfigured: true, accountsDistinct: true } : null,
+  return { status, workerOnline: Boolean(live), controlsEnabled: ownerControlEnabled(), config: state.config ? { hostname: state.config.hostname, botConfigured: true, adminConfigured: true, accountsDistinct: state.config.botNumber !== state.config.adminNumber } : null,
     pairingExpiresAt: record.pairingUntil && record.pairingId === state.worker?.pairingId ? record.pairingUntil : null,
     command: state.command ? { action: state.command.action, state: state.command.state, expiresAt: state.command.expiresAt } : null,
     audit: state.audit.slice(-20).reverse() };

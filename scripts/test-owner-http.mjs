@@ -14,7 +14,7 @@ const advance=()=>{clock+=30000;};
 const origin='http://127.0.0.1:43219', bootstrap=crypto.randomBytes(32).toString('base64url'), controlKey=crypto.randomBytes(32).toString('base64url');
 const password='synthetic-owner-http-password', secret='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
 Object.assign(process.env,{NODE_ENV:'test',VERCEL:'',RENDER:'',MUVLK_OWNER_WEB_ENABLED:'1',MUVLK_OWNER_CONTROL_ENABLED:'1',MUVLK_OWNER_ORIGIN:origin,MUVLK_DATA_DIR:directory,MUVLK_STATE_BACKEND:'file',MUVLK_STORAGE_SECRET:crypto.randomBytes(32).toString('hex'),SESSION_SECRET:crypto.randomBytes(32).toString('hex'),
-  MUVLK_OWNER_BOOTSTRAP_SHA256:digest(bootstrap),MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT:String(clock+600000),MUVLK_OWNER_CONTROL_SECRET:controlKey,WHATSAPP_BRIDGE_SECRET:crypto.randomBytes(32).toString('base64url'),WHATSAPP_ADMIN_NUMBERS:'12025550102',WHATSAPP_BOT_NUMBER:'12025550101'});
+  MUVLK_OWNER_BOOTSTRAP_SHA256:digest(bootstrap),MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT:String(clock+600000),MUVLK_OWNER_CONTROL_SECRET:controlKey,WHATSAPP_BRIDGE_SECRET:crypto.randomBytes(32).toString('base64url'),WHATSAPP_ADMIN_NUMBERS:'12025550101',WHATSAPP_BOT_NUMBER:'12025550101'});
 const {ownerRequest}=await import('../src/lib/server/ownerControl.js');
 const {updateStore}=await import('../src/lib/server/sharedStore.js');
 function request(operation,{method='GET',cookie='',csrf,body,originHeader=origin,headers={}}={}) {
@@ -42,7 +42,7 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   assert.match(enrolled.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
   assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,202);
   assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,429);assert.equal(wakes,1);globalThis.fetch=originalFetch;
-  const config={botNumber:'12025550101',adminNumber:'12025550102',hostname:'synthetic.pooler.supabase.com'};
+  const config={botNumber:'12025550101',adminNumber:'12025550101',hostname:'synthetic.pooler.supabase.com'};
   async function action(name,payload={}) {advance();const result=await request('reauthenticate',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,password,code:totp(secret,Math.floor(clock/30000))}});assert.equal(result.status,200);const {ticket}=await result.json();await worker();return request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,ticket}});}
   assert.equal((await request('action',{method:'POST',cookie,body:{action:'configure',payload:config}})).status,403);
   assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'configure',payload:config}})).status,200);
@@ -67,10 +67,12 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   assert(!JSON.stringify(ownerView).includes(config.botNumber));assert(!JSON.stringify(ownerView).includes(secret));
   assert.equal((await request('status',{cookie:'muvlk_dev_session=synthetic-developer'})).status,401);
   process.env.MUVLK_OWNER_CONTROL_ENABLED='0';
-  assert.equal((await (await request('status',{cookie})).json()).status.qr,undefined);
-  assert.equal((await request('worker',{method:'POST',body:{}})).status,503);
-  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,503);
-  process.env.MUVLK_OWNER_CONTROL_ENABLED='1';
+  const alwaysOn=await (await request('status',{cookie})).json();
+  assert.equal(alwaysOn.controlsEnabled,true);assert.equal(alwaysOn.config.accountsDistinct,false);
+  assert.equal(alwaysOn.status.qr,'data:image/png;base64,AAAA');
+  assert.equal((await request('worker',{method:'POST',body:{}})).status,401);
+  await worker({status:{connection:'pairing',qr:'data:image/png;base64,AAAA'},pairingId:command.id});
+  delete process.env.MUVLK_OWNER_CONTROL_ENABLED;
   clock+=90001;assert.equal((await (await request('status',{cookie})).json()).status.qr,undefined);
   await updateStore('billing',{orders:[],subscriptions:{},audit:[],whatsappNotifications:[]},data=>{data.orders.push({orderId:'MV0123456789ABCDEF',provider:'whatsapp',status:'SUBMITTED',planId:'synthetic',amount:1,currency:'USD',transactionId:'SYNTHETIC',phone:'12025550109'});});
   const reviews=await (await request('billing',{cookie})).json();assert.equal(reviews.orders.length,1);assert(!JSON.stringify(reviews).includes('12025550109'));

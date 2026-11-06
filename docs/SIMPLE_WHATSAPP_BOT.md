@@ -7,13 +7,15 @@ in earlier owner setup and activation reports.
 ## Everyday use
 
 1. Sign in at `/owner/whatsapp` with the existing owner account.
-2. Save the bot number, administrator number and pooler hostname in **Bot
-   settings** once. Existing saved settings continue to work.
-3. Press **Connect WhatsApp** and scan the QR with the configured bot phone.
+2. Save your WhatsApp number and pooler hostname in **Bot settings** once.
+   The same number is used for the bot and administrator. Existing separate
+   administrator settings remain supported until you save the one-number form.
+3. Press **Connect WhatsApp** and scan the QR with that phone.
    The connected account starts OTP and plan handling automatically.
 4. Developers send `otp` or `login`, or request a plan. The administrator
    approves a delivered plan request by replying `done` to that request in
-   WhatsApp after checking payment.
+   WhatsApp after checking payment. With one number, these requests appear in
+   **Message yourself**. You can also send `otp` or `plans` in that self-chat.
 
 Saving settings, connecting, cancelling pairing and disconnecting use the
 existing owner session; they no longer ask for a second authenticator code.
@@ -29,16 +31,38 @@ than overwriting saved state or approving the wrong customer's plan.
 
 ## Existing server configuration
 
-The website needs its existing owner web/control settings, account numbers and
-bridge secret. Render runs `services/signaling-server/combined.mjs` with
-`MUVLK_BOT_OWNER_CONTROL_ENABLED=1` and matching channel/bridge/account settings.
-The configured Supabase runtime connection, initialized bot state and encryption
-key are still needed to retain the WhatsApp session on Render's ephemeral disk.
-The normal `npm start` in `services/signaling-server` serves signaling only.
+The owner page, its controls and the combined bot worker are always enabled.
+`MUVLK_OWNER_WEB_ENABLED`, `MUVLK_OWNER_CONTROL_ENABLED`,
+`MUVLK_BOT_OWNER_CONTROL_ENABLED`, `MUVLK_BOT_WEB_PAIRING_APPROVED` and
+`MUVLK_BOT_ENABLED` do not disable this flow, even if old deployments set them
+to `0`. Owner sign-in still authorizes access. The old durability-confirmation
+boolean is not required; the actual database and encrypted state are checked.
 
-For the owner-controlled connection, `MUVLK_BOT_WEB_PAIRING_APPROVED` and
-`MUVLK_BOT_ENABLED` are no longer additional approval gates. The owner Connect
-action authorizes pairing and starts the OTP/plan runtime. The legacy standalone
+The root `render.yaml` starts the combined service on the existing Free plan:
+
+```text
+Root directory: repository root (leave the Render field empty)
+Build: npm --prefix services/signaling-server ci && npm --prefix services/whatsapp-bot ci --omit=dev
+Start: npm --prefix services/signaling-server start
+Health check: /healthz
+```
+
+`npm start` in `services/signaling-server` now starts both signaling and the
+owner worker. `npm run start:signaling` explicitly runs signaling alone.
+If the live service still uses `node server.js`, update its start command and
+build/root settings; changing a checked-in Blueprint does not update a manually
+configured Render service automatically.
+
+Keep the matching website/worker `MUVLK_OWNER_CONTROL_SECRET` and
+`WHATSAPP_BRIDGE_SECRET`, initialized Supabase state, database credentials and
+stable `WHATSAPP_STATE_SECRET`. These are connection credentials, not on/off
+switches. For one-number operation, `WHATSAPP_BOT_NUMBER` and
+`WHATSAPP_ADMIN_NUMBERS` must both match the saved number on the website, worker
+and encrypted bot settings. Saving the web form does not rewrite existing
+provider credentials or migrate a previously initialized bot identity.
+
+The owner Connect action authorizes pairing and starts the OTP/plan runtime.
+The legacy standalone
 worker's configuration is unchanged. No provider settings or production
 credentials are installed by changing this source.
 

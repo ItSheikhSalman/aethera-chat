@@ -19,7 +19,11 @@ function fixture() {
 test('Supavisor host parser normalizes case/whitespace but rejects URLs, ports, credentials and non-Supabase hosts', () => {
   assert.equal(poolerHostname('  SYNTHETIC-1.pooler.supabase.com  '), 'synthetic-1.pooler.supabase.com');
   for (const value of ['https://synthetic.pooler.supabase.com','user:pass@synthetic.pooler.supabase.com','synthetic.pooler.supabase.com:6543','synthetic.pooler.supabase.com/x','synthetic.pooler.supabase.com?x','synthetic.pooler.supabase.com.evil.test','-bad.pooler.supabase.com','bad-.pooler.supabase.com','a.b.pooler.supabase.com','https://example.test']) assert.throws(()=>poolerHostname(value));
-  assert.throws(()=>actionPayload('configure',{botNumber:'+1 (202) 555-0101',adminNumber:'12025550101',hostname:'synthetic.pooler.supabase.com'}));
+  const shared={botNumber:'12025550101',adminNumber:'12025550101',hostname:'synthetic.pooler.supabase.com'};
+  assert.deepEqual(actionPayload('configure',{...shared,botNumber:'+1 (202) 555-0101'}),shared);
+  assert.deepEqual(actionPayload('configure',{botNumber:'+1 (202) 555-0101',hostname:shared.hostname}),shared);
+  assert.equal(actionPayload('configure',{...shared,adminNumber:'12025550102'}).adminNumber,'12025550102');
+  assert.throws(()=>actionPayload('configure',{...shared,adminNumber:''}));
 });
 test('TOTP matches RFC 6238 truncation and bootstrap is single-use with persistent owner identity', async () => {
   assert.equal(totp(secret,1),'287082');
