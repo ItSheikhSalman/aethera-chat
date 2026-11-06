@@ -1,5 +1,52 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: owner opts out of GitHub Actions
+
+The latest owner instruction is to stop using GitHub Actions and keep all work
+free. This supersedes the earlier scheduled health-ping request and hosted-CI
+release requirement. Do not ask for a paid plan, increased budget or payment to
+continue project work. The existing account billing restriction is not repaired
+by source edits, but Actions is no longer the requested release/test mechanism.
+
+All seven workflows are archived unchanged in `.github/workflows-disabled/`.
+There are no active workflow files on this revision. Existing tests stay intact;
+`docs/LOCAL_RELEASE_CHECKS.md` documents the local equivalent and affected broader
+checks. No application code, dependency, database, credential, private ACL,
+provider setting, bot activation or payment was changed for this archive.
+
+Local archiving does not stop old/default-branch workflows remotely. The minimum
+immediate owner action is repository Settings > Actions > General > Actions
+permissions > Disable actions > Save. Browser automation cannot currently verify
+the allowed URL and GitHub HTTPS was unavailable from this execution session;
+do not bypass either restriction or claim the remote setting has changed.
+Preserve old CI failures as history. No hosted run is needed for this change, but
+local tests, actual remote ancestry, provider state, rollback and activation
+prerequisites remain release gates. Render Free may sleep with no scheduled ping.
+
+## Latest checkpoint: GitHub Actions billing startup blocker confirmed
+
+The owner supplied the startup annotation: "The job was not started because
+recent account payments have failed or your spending limit needs to be increased.
+Please check the 'Billing & plans' section in your settings."
+This confirms an account billing/spending restriction before jobs start, not a
+test failure. The annotation does not distinguish failed payment from exhausted
+budget; only the repository owner's billing page can establish that detail.
+
+Feature HEAD remains e7532da02d35b1611ccbe4c0745b9a318ad2b6b4. All seven local
+workflow YAML files parse successfully; private-owner-tests.yml is unchanged in
+that commit and retains SDK npm ci. Do not change YAML or bypass tests to fix this
+account restriction, and do not describe local validation as hosted CI success.
+No billing change, paid infrastructure, spending increase, source fix, main push
+or production change was performed. Hosted CI and scheduled health pings remain
+unverified/blocked; Render Free continuous uptime is not guaranteed.
+
+Next owner action: inspect the repository owner's GitHub Billing & licensing /
+Billing & plans warning. Preserve the no-paid-infrastructure constraint; do not
+authorize charges or increase budgets automatically. Once the account restriction
+is resolved, rerun private-owner-tests on the exact feature commit and verify
+hosted success before the conditional main release. Bot credentials/TLS and real
+independent recovery prerequisites from the previous checkpoint still apply.
+
 ## Latest checkpoint: simpler connect and plan-request approval
 
 Owner enrollment is now complete from the owner's authenticated-dashboard

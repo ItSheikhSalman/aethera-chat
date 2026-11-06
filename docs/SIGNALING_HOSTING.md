@@ -26,38 +26,23 @@ service status, free-hour allocation and whether the configured host exists.
 Cold starts can initially fail, so retry after startup. Repeated health pings
 cannot repair a crashed build or an exhausted allocation.
 
-## Scheduled health checks
+## Health checks without GitHub Actions
 
-At the owner's request, the existing `.github/workflows/keep-alive.yml` runs an
-external health check every five minutes, offset from the top of the hour, and
-also supports manual dispatch and a main-branch update to this workflow.
-It runs on GitHub, independently of the owner's PC and Render's process. Each
-run requests only `https://muvlk.onrender.com/healthz`, verifies TLS, requires
-HTTP 200 and JSON `status: ok`, and logs only a sanitized result. It uses no
-secrets, checkout, write token, bot endpoint or deployment command. The previous
-`KEEPALIVE_URL` override is no longer used. Each attempt is bounded by 75 seconds
-and a 64 KiB response limit. One retry after five seconds accommodates a failed
-cold start; the job is bounded by three minutes. Redirects fail, and a final
-unhealthy response fails the job.
+The owner has opted out of GitHub Actions. The previous five-minute health
+workflow is preserved at `.github/workflows-disabled/keep-alive.yml`; it is not
+an active workflow on this revision. No replacement external scheduler or paid
+service has been added. Tests run locally as described in
+[local release checks](LOCAL_RELEASE_CHECKS.md).
 
-The job runs only in the canonical public repository on a standard Ubuntu
-runner. Private repositories and missing visibility metadata skip the job to
-avoid paid/private Actions minute consumption. Do not enable spending or create
-another service for this check.
+The old default-branch schedule remains until that branch archives its workflow
+or the repository owner selects Settings > Actions > General > Actions permissions
+> Disable actions > Save. Disabling Actions needs no website deployment or Render
+setting change. A local archive is not proof the remote repository is disabled.
 
-Scheduled runs become active only after the workflow reaches the repository's
-default branch and GitHub Actions is enabled. The workflow-only publication is
-separate from owner-dashboard or bot activation; review any existing provider
-auto-deploy triggers before updating the default branch. Verify an actual
-scheduled run afterward. Until then, the schedule is prepared, not live.
-
-GitHub's minimum schedule interval is five minutes. Runs can be delayed or
-dropped, and scheduled workflows in public repositories can be disabled after
-60 days without repository activity. These pings can reduce idle cold starts;
-they cannot guarantee uninterrupted Render Free uptime, repair a crash, or
-override exhausted free-instance hours. No HTTP self-ping is added to Render.
-To stop the schedule, disable `signaling-health-check` in GitHub Actions; this
-requires no website deployment or Render setting change.
+The public `/healthz` remains available for an ordinary on-demand health check.
+Render Free can sleep when idle, take time to wake, or exhaust its free allocation.
+Health pings cannot guarantee uninterrupted uptime or repair a crashed build.
+No HTTP self-ping or permanent local background process is added to Render.
 
 Required client PING/server PONG handling remains. A 30-second sweep terminates
 sockets with no application PING for 60 seconds; it is connection liveness,

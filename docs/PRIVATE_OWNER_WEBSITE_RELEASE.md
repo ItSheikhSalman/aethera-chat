@@ -56,14 +56,15 @@ Do not modify Render to enforce this table as part of the website release.
 ## Minimum website deployment sequence
 
 1. Obtain the exact feature commit from `git rev-parse HEAD` and confirm the
-   same SHA on GitHub after publication. Require the `private-owner-tests`
-   workflow to pass for that SHA. It runs the owner/security suite, source
-   scanner, documentation checks, build, disabled production HTTP tests, and
-   synthetic browser/accessibility checks without production secrets.
+   same SHA on GitHub after publication. The owner now requires no GitHub Actions.
+   Follow [local release checks](LOCAL_RELEASE_CHECKS.md) for owner/security,
+   source scanning, documentation, build, disabled production HTTP and synthetic
+   browser/accessibility checks. Retain local evidence for the reviewed source;
+   do not report it as hosted CI success. Reuse unaffected verified evidence.
 2. Refresh `origin/main` and run
    `git merge-base --is-ancestor origin/main <feature-commit>`.
    Exit zero proves main can fast-forward to that exact candidate. If main has
-   advanced independently, reconcile on a feature branch and rerun affected CI.
+   advanced independently, reconcile on a feature branch and rerun affected local checks.
    Never treat a cached tracking reference as proof of current remote main.
 3. After separate website deployment approval, deploy the exact clean feature
    checkout to the existing Muvlk Vercel project with both website flags set to
@@ -79,9 +80,10 @@ Do not modify Render to enforce this table as part of the website release.
    pages and existing signaling `/healthz`. Do not submit credentials, payment
    changes, or pairing operations as release smoke tests.
 
-The configured workflow has only `contents: read` and does not deploy, mutate
-cloud settings or upload credentials/QRs/private state. Automatic preview
-behavior of GitHub/Vercel integrations still depends on their existing settings.
+The former workflows are archived outside `.github/workflows` and do not run on
+this revision. Disable Actions in repository settings to stop older branches too.
+Automatic preview behavior of GitHub/Vercel integrations still depends on their
+existing settings; archiving Actions does not change provider deployment settings.
 
 ## Configuration needed only for later activation
 
@@ -113,7 +115,8 @@ build and disabled-production HTTP check. Browser/accessibility results are
 retained locally under `artifacts/owner-browser-*`; no browser trace, MFA seed,
 QR or private state is uploaded by CI.
 
-GitHub fetch/publication/CI and current-main status must be recorded from actual
-remote results. A local success or prepared workflow is not GitHub CI success.
+GitHub fetch/publication and current-main status must be recorded from actual
+remote results. The owner has replaced hosted CI with the documented local
+release checks; a local success is not a GitHub CI success.
 The preceding private ACL/preflight notes remain separate local work and are not
 part of this owner-dashboard publication commit.
