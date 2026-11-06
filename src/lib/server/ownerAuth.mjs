@@ -47,6 +47,11 @@ export function rate(state, key, max, window, now) {
 // All security decisions and replay counters use the existing encrypted,
 // transactional bot_sessions document, never an ephemeral process-local map.
 export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
+  function loginMethod(credential) {
+    if (!credential || credential.method === 'authenticator') return 'authenticator';
+    if (credential.method === undefined || credential.method === 'password-totp') return 'password-totp';
+    throw new OwnerError();
+  }
   function bootstrapAvailable(state) {
     const expiry = Number(env.MUVLK_OWNER_BOOTSTRAP_EXPIRES_AT);
     return !state.credential && /^[a-f0-9]{64}$/.test(env.MUVLK_OWNER_BOOTSTRAP_SHA256 || '') && expiry > now() && expiry <= now() + 15 * 60000;
@@ -78,10 +83,19 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
   async function authenticate(state, password, code) {
     rate(state, 'authentication', 8, 5 * 60000, now());
     const credential = state.credential;
+    const method = loginMethod(credential);
+    // A six-digit code is the sole factor in this explicitly enrolled mode.
+    if (method === 'authenticator') {
+      rate(state, 'authenticator-hour', 20, 60 * 60000, now());
+      rate(state, 'authenticator-day', 100, 24 * 60 * 60000, now());
+    }
     let valid = false, counter = -1;
     try {
-      const candidate = await passwordHash(password, credential?.salt || 'unconfigured-owner-salt');
-      if (credential) { valid = equal(candidate, credential.hash); counter = codeCounter(credential.totp, code, credential.counter, now()); }
+      if (method === 'password-totp') {
+        const candidate = await passwordHash(password, credential?.salt || 'unconfigured-owner-salt');
+        valid = Boolean(credential && equal(candidate, credential.hash));
+      } else valid = Boolean(credential);
+      if (credential) counter = codeCounter(credential.totp, code, credential.counter, now());
     } catch (error) { if (!(error instanceof OwnerError)) throw error; }
     if (!valid || counter < 0) { audit(state, 'authentication', 'denied', now()); throw new OwnerError('AUTHENTICATION_FAILED', 401); }
     credential.counter = counter;
@@ -89,8 +103,8 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
   return {
     transaction, session,
     info: token => transaction(state => {
-      try { const record = session(state, token); return { authenticated: true, csrf: record.csrf, expiresAt: record.expiresAt }; }
-      catch (error) { if (error.code !== 'OWNER_REQUIRED') throw error; return { authenticated: false, bootstrapAvailable: bootstrapAvailable(state) }; }
+      try { const record = session(state, token); return { authenticated: true, csrf: record.csrf, expiresAt: record.expiresAt, loginMethod: loginMethod(state.credential) }; }
+      catch (error) { if (error.code !== 'OWNER_REQUIRED') throw error; return { authenticated: false, bootstrapAvailable: bootstrapAvailable(state), loginMethod: loginMethod(state.credential) }; }
     }),
     bootstrap: input => transaction(async state => {
       rate(state, 'bootstrap', 5, 5 * 60000, now());
@@ -99,11 +113,17 @@ export function createOwnerAuth({ mutate, env = process.env, now = Date.now }) {
       }
       const counter = codeCounter(input.secret, input.code, -1, now());
       if (counter < 0) throw new OwnerError('AUTHENTICATION_FAILED', 401);
-      const salt = random(), hash = await passwordHash(input.password, salt);
-      state.credential = { salt, hash, totp: input.secret, counter, createdAt: now() };
-      audit(state, 'bootstrap', 'allowed', now()); return issueSession(state);
+      const method = input.method ?? 'password-totp';
+      if (!['authenticator', 'password-totp'].includes(method)) throw new OwnerError('AUTHENTICATION_FAILED', 401);
+      let passwordFields = {};
+      if (method === 'password-totp') {
+        const salt = random(), hash = await passwordHash(input.password, salt);
+        passwordFields = { salt, hash };
+      }
+      state.credential = { ...passwordFields, method, totp: input.secret, counter, createdAt: now() };
+      audit(state, 'bootstrap', 'allowed', now()); return { ...issueSession(state), loginMethod: method };
     }),
-    login: input => transaction(async state => { await authenticate(state, input.password, input.code); audit(state, 'login', 'allowed', now()); return issueSession(state); }),
+    login: input => transaction(async state => { await authenticate(state, input.password, input.code); audit(state, 'login', 'allowed', now()); return { ...issueSession(state), loginMethod: loginMethod(state.credential) }; }),
     reauthenticate: (token, csrf, input) => transaction(async state => {
       const record = session(state, token, csrf), payload = actionPayload(input.action, input.payload);
       await authenticate(state, input.password, input.code);

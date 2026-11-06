@@ -107,7 +107,7 @@ export async function ownerRequest(request, operation) {
     if (['bootstrap', 'login'].includes(operation)) {
       if (!/^[A-Za-z0-9_-]{43}$/.test(csrf || '') || !equal(cookie(request, preauthName()), csrf)) throw new OwnerError('CSRF_REJECTED', 403);
       const input = await privateJSON(request, 2048), result = await manager[operation](input);
-      return response({ authenticated: true, csrf: result.csrf, expiresAt: result.expiresAt }, 200, setCookie(cookieName(), result.token, 1800));
+      return response({ authenticated: true, csrf: result.csrf, expiresAt: result.expiresAt, loginMethod: result.loginMethod }, 200, setCookie(cookieName(), result.token, 1800));
     }
     if (operation === 'logout') return response(await manager.logout(token, csrf), 200, setCookie(cookieName(), '', 0));
     if (operation === 'wake') {

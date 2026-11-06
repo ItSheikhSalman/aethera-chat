@@ -7,15 +7,18 @@ pairing is performed by this preparation.
 
 ## Review result
 
-The owner boundary uses separate opaque sessions, password+scrypt and replay-
-protected TOTP. Mutating operations enforce exact Origin and session-bound CSRF;
-sensitive operations consume an MFA ticket bound to the exact normalized payload.
+The owner boundary uses separate opaque sessions and replay-protected TOTP.
+New website enrollments use authenticator-only access at the owner's request;
+existing password+scrypt/TOTP records retain both factors. Mutating operations
+enforce exact Origin and session-bound CSRF; sensitive operations consume a
+fresh-verification ticket bound to the exact normalized payload.
 Persistent counters limit bootstrap/login and authenticated requests. All private
 responses are no-store and audit output contains only action names and outcomes.
 
 Publication review fixed these gaps:
 
-- The disabled owner page now returns 404 rather than exposing a login shell.
+- The direct owner URL returns 200 with a generic setup-status view when disabled.
+  No private management controls or authenticated state are exposed by that view.
 - Website worker-control/wake APIs require a separate explicit enable flag.
   Disabling that flag also suppresses previously reported QR/status capabilities.
 - Hosted owner sessions require HTTPS and Secure host-only cookies even under
@@ -69,7 +72,8 @@ Do not modify Render to enforce this table as part of the website release.
    A merge/main push is not required to deploy an exact feature commit through
    the existing authorized Vercel deployment process. Verify provider project
    identity and retain its current deployment as rollback before promoting.
-4. On the resulting website, verify `/owner/whatsapp` is 404 and
+4. On the resulting website, verify `/owner/whatsapp` returns the generic setup
+   view with status 200 while disabled, without management controls, and
    `/api/owner/session`, `/api/owner/status`, and `/api/owner/worker` refuse access
    with 503/no-store and no session cookie. Check the normal website/developer
    pages and existing signaling `/healthz`. Do not submit credentials, payment
@@ -81,10 +85,16 @@ behavior of GitHub/Vercel integrations still depends on their existing settings.
 
 ## Configuration needed only for later activation
 
+After authenticator-only enrollment, a password-only older release cannot sign
+in that new identity. Keep a release supporting the stored method available.
+To close access, disable owner web and redeploy; preserve the encrypted owner
+record. Never delete credentials or turn a failed rollback into re-enrollment.
+
 Owner enrollment needs separately approved `MUVLK_OWNER_WEB_ENABLED=1`, the
 exact HTTPS owner origin, existing healthy encrypted PostgreSQL website state,
 and a privately prepared one-use bootstrap digest/expiry. Enroll the owner with
-a unique password and authenticator; verify normal developers are denied.
+an authenticator and the private single-use activation token; verify normal
+developers are denied. Existing owner records are not reset or downgraded.
 Keep website worker controls off during this stage.
 
 Worker-control activation additionally requires separate approval for its

@@ -20,14 +20,14 @@ for(const stream of [server.stdout,server.stderr])stream.on('data',bytes=>fs.app
 try {
   let ready=false;for(let i=0;i<60;i++){try{if((await fetch(origin+'/api/owner/session')).status===503){ready=true;break;}}catch{}await new Promise(resolve=>setTimeout(resolve,250));}
   assert(ready,'Production loopback server unavailable');
-  const page=await fetch(origin+'/owner/whatsapp');assert.equal(page.status,404);assert.match(page.headers.get('cache-control'),/no-store/);
-  const html=await page.text();assert(!html.includes('Private activation token'));assert(!html.includes('Owner password'));assert(!html.includes('Private WhatsApp Linked Devices QR'));
+  const page=await fetch(origin+'/owner/whatsapp');assert.equal(page.status,200);assert.match(page.headers.get('cache-control'),/no-store/);
+  const html=await page.text();assert(html.includes('Your bot workspace is here'));assert(!html.includes('Private activation token'));assert(!html.includes('Owner password'));assert(!html.includes('Private WhatsApp Linked Devices QR'));assert(!html.includes('Dedicated bot number'));assert(!html.includes('Reveal pairing QR'));
   for(const route of ['/','/developer','/docs']){const response=await fetch(origin+route);assert.equal(response.status,200);assert(!(await response.text()).includes('href="/owner/whatsapp"'));}
   for(const operation of ['session','status','worker','bootstrap','login','action','wake']) {
     const response=await fetch(origin+'/api/owner/'+operation,{method:['session','status'].includes(operation)?'GET':'POST'});
     assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'SETUP_NOT_ENABLED'});assert.equal(response.headers.get('set-cookie'),null);
   }
   assert.equal(fs.existsSync(env.MUVLK_DATA_DIR),false);
-  fs.writeFileSync(path.join(folder,'result.json'),JSON.stringify({passed:true,dashboard:404,ownerApis:503,publicPages:200,privateStoreCreated:false,remoteServicesContacted:false},null,2));
-  console.log('PASS: production defaults hide owner UI, refuse owner APIs before private state, and preserve public website pages.');
+  fs.writeFileSync(path.join(folder,'result.json'),JSON.stringify({passed:true,ownerEntry:200,dashboardExposed:false,ownerApis:503,publicPages:200,privateStoreCreated:false,remoteServicesContacted:false},null,2));
+  console.log('PASS: direct owner URL shows setup status, hides management controls, refuses disabled APIs before private state, and preserves public pages.');
 }finally{server.kill();await exited;}

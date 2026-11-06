@@ -6,8 +6,8 @@ For the initial disabled website release, use
 release stage precedes every activation step below.
 It adds `/owner/whatsapp` and authenticated `/api/owner/*` handlers. Neither route
 is linked from the developer portal, SDK, public docs or sitemap. The owner
-page returns 404 while its explicit enable flag is absent; when enabled it is a
-login shell until server authentication passes. Every response is
+page now opens directly with a generic setup-status view when access is disabled;
+when enabled it is a login shell until server authentication passes. Every response is
 no-store; robots are denied indexing. Hidden navigation is not an auth boundary.
 
 No existing private credential file, ACL, provider setting, database record or
@@ -18,8 +18,11 @@ Render changes and activation remain outside this publication's scope.
 
 ## Implemented security boundary
 
-- Separate owner identity: password with salted scrypt (N=32768, r=8, p=1) plus
-  RFC 6238 authenticator codes. Developer sessions cannot authorize owner APIs.
+- The owner's latest request selects RFC 6238 authenticator-only access for new
+  website enrollments. This is single-factor authentication, not password-plus-MFA.
+  Existing password/scrypt + TOTP credentials retain their original method;
+  missing passwords or a request-supplied method cannot downgrade them. Developer
+  sessions cannot authorize owner APIs. No fixed/default access code is shipped.
 - Initial enrollment requires a privately installed random 256-bit token digest
   with at most 15 minutes remaining. Enrollment consumes the opportunity in the
   existing encrypted `bot_sessions.ownerControl` document. There is no public
@@ -36,16 +39,20 @@ Render changes and activation remain outside this publication's scope.
 - Strict configured Origin plus host-only double-submit preauth CSRF tokens;
   authenticated operations check a session-bound CSRF token. No permissive
   missing-Origin exception is used for browser writes.
-- Password and a fresh, previously unused authenticator code are required for
-  every sensitive action. Its one-use 90-second ticket binds the exact action
+- A fresh, previously unused authenticator code is required for every sensitive
+  action; existing password/TOTP accounts must also supply their password.
+  Its one-use 90-second ticket binds the exact action
   and normalized payload. Concurrent TOTP use is serialized in PostgreSQL.
 - Authentication, bootstrap and operation budgets persist across instances.
+  Authenticator-only authentication additionally allows at most 20 attempts/hour
+  and 100/day, alongside the existing 8 attempts/five-minute budget. These limits
+  include successful authentications and may temporarily refuse valid codes.
   Global owner authentication limits deliberately trade some availability for
   brute-force resistance. Sanitized audit history is bounded to 200 events.
 - Existing billing review logic and transactions are reused. Website owner
   authorization happens before that logic; configured billing-admin membership
-  remains an additional requirement. Developer WhatsApp OTP transport is not
-  supplied by this private worker and remains a separate existing product gap.
+  remains an additional requirement. Developer WhatsApp OTP and shared billing
+  are described in `WHATSAPP_DEVELOPER_WORKFLOW.md`; they do not grant owner access.
 
 These decisions and the fail-closed cases have local security regression tests.
 This is not a claim of an independent external security audit.
@@ -116,7 +123,7 @@ An independent backup custodian holds the backup key and Ed25519 signing key.
 Render receives only the public verification key. Recovery receipts bind the
 project, namespace, account configuration, state-root commitment and every
 encrypted record/revision. They expire within 24 hours. The owner can upload the
-signed receipt through the dashboard with fresh MFA; it is stored encrypted and
+signed receipt through the dashboard with fresh owner verification; it is stored encrypted and
 verified by the worker, never treated as a checkbox assertion.
 
 Before revealing a QR, the worker checks the receipt against the exact loaded
@@ -151,7 +158,9 @@ handoff authorizes live connections. Keep both `MUVLK_BOT_ENABLED=0` and
    This writes a private activation token and a website bootstrap config file;
    it prints only status. Install the digest/expiry privately, never the token
    itself. Open `/owner/whatsapp`, choose first-visit activation, enroll an
-   authenticator and choose a long unique password. Remove expired bootstrap
+   authenticator, then confirm the activation token and current six-digit code.
+   New website enrollment selects authenticator-only access; no password field
+   or public self-registration is introduced. Remove expired bootstrap
    configuration in the next approved settings update. No PowerShell prompts.
 3. Save the bot number, personal admin number and hostname from the actual
    Supabase Connect dialog in the dashboard. Reconcile proposed/server pins by
@@ -234,7 +243,7 @@ setup controls, identical-account rejection, the reauthentication dialog,
 responsive layouts, and light/dark WCAG A/AA checks.
 The initial owner/security/runtime suite passed all 38 tests. Publication review
 added production-default tests; the updated suite passes 40 tests. The actual
-production build was also served on loopback: disabled owner page 404, owner APIs
+production build was also served on loopback: originally disabled owner page 404, owner APIs
 503 before private storage, and existing public/developer/documentation pages 200.
 
 The final local browser run passed with no accessibility violations. Screenshots
@@ -242,6 +251,12 @@ and its sanitized result are in `artifacts/owner-browser-zer4BW/`. Only generate
 synthetic identities were used. Real QR pairing was never attempted.
 The production build passed with all bot/owner flags disabled; output lives in
 `artifacts/owner-web-build/`. No dependency or lockfile change was needed.
+
+The later direct-entry change supersedes that historical 404 behavior. The owner
+entry returns 200 with a generic setup-status view while disabled, exposes no
+management controls and leaves every owner API disabled before private storage.
+New authenticator-only enrollment, code replay, legacy-password preservation,
+rate limits and browser login/logout have dedicated regression coverage.
 
 The initial browser harness exposed Next's development-only canonicalization of
 127.0.0.1 to localhost. Matching loopback aliases/ports are now permitted only in

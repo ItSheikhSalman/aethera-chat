@@ -14,7 +14,7 @@ function fixture() {
   const mutate = callback => { const result = tail.then(async () => { const draft = structuredClone(document), result = await callback(draft); document = draft; return result; }); tail = result.catch(()=>{}); return result; };
   const manager = () => createOwnerAuth({ mutate, env, now:()=>clock });
   return { manager, env, token, code:()=>totp(secret,Math.floor(clock/30000)), advance:(ms=30000)=>{clock+=ms;}, document:()=>document,
-    enroll:()=>manager().bootstrap({token,password,secret,code:totp(secret,Math.floor(clock/30000))}) };
+    enroll:(input={})=>manager().bootstrap({token,password,secret,code:totp(secret,Math.floor(clock/30000)),...input}) };
 }
 test('Supavisor host parser normalizes case/whitespace but rejects URLs, ports, credentials and non-Supabase hosts', () => {
   assert.equal(poolerHostname('  SYNTHETIC-1.pooler.supabase.com  '), 'synthetic-1.pooler.supabase.com');
@@ -29,6 +29,56 @@ test('TOTP matches RFC 6238 truncation and bootstrap is single-use with persiste
   assert.deepEqual(f.document().sessions,{preserved:true});
   assert(!JSON.stringify(f.document()).includes(password));
   assert(!JSON.stringify(f.document()).includes(f.token));
+});
+
+test('Explicit authenticator-only enrollment needs a private bootstrap and allows code-only login and action approval', async () => {
+  const f=fixture();
+  await assert.rejects(f.enroll({method:'authenticator',password:undefined,token:'untrusted'}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.enroll({method:'arbitrary'}),{code:'AUTHENTICATION_FAILED'});
+  const enrolled=await f.enroll({method:'authenticator',password:undefined});
+  assert.equal(enrolled.loginMethod,'authenticator');
+  assert.equal(f.document().ownerControl.credential.hash,undefined);
+  assert.equal((await f.manager().info(enrolled.token)).loginMethod,'authenticator');
+  await assert.rejects(f.enroll({method:'authenticator'}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.manager().login({code:f.code()}),{code:'AUTHENTICATION_FAILED'});
+  f.advance();
+  const attempts=await Promise.allSettled([f.manager().login({code:f.code()}),f.manager().login({code:f.code()})]);
+  assert.equal(attempts.filter(item=>item.status==='fulfilled').length,1);
+  const session=attempts.find(item=>item.status==='fulfilled').value;
+  assert.equal((await f.manager().info(enrolled.token)).authenticated,false);
+  f.advance();
+  const approval=await f.manager().reauthenticate(session.token,session.csrf,{action:'disconnect',payload:{},code:f.code()});
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,approval.ticket,'pair',{})),{code:'REAUTHENTICATION_REQUIRED'});
+  await f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,approval.ticket,'disconnect',{}));
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,(_s,r)=>f.manager().consume(r,approval.ticket,'disconnect',{})),{code:'REAUTHENTICATION_REQUIRED'});
+  await f.manager().logout(session.token,session.csrf);
+  await assert.rejects(f.manager().authorized(session.token,session.csrf,()=>{}),{code:'OWNER_REQUIRED'});
+});
+
+test('Existing password/TOTP credentials cannot be downgraded by request fields or missing passwords', async () => {
+  const f=fixture(), enrolled=await f.enroll();f.advance();
+  delete f.document().ownerControl.credential.method; // Existing pre-change record.
+  assert.equal((await f.manager().info(enrolled.token)).loginMethod,'password-totp');
+  await assert.rejects(f.manager().login({method:'authenticator',code:f.code()}),{code:'AUTHENTICATION_FAILED'});
+  await assert.rejects(f.manager().reauthenticate(enrolled.token,enrolled.csrf,{action:'disconnect',payload:{},method:'authenticator',code:f.code()}),{code:'AUTHENTICATION_FAILED'});
+  assert.equal((await f.manager().login({password,code:f.code()})).loginMethod,'password-totp');
+  f.document().ownerControl.credential.method='invalid';
+  await assert.rejects(f.manager().info(''),{code:'UNAVAILABLE'});
+});
+
+test('Authenticator-only attempts are persistently limited across fresh manager instances and time windows', async () => {
+  const f=fixture();await f.enroll({method:'authenticator',password:undefined});
+  for(let i=0;i<20;i++) {
+    if(i>0 && i%7===0)f.advance(5*60000);
+    await assert.rejects(f.manager().login({code:'invalid'}),{code:'AUTHENTICATION_FAILED'});
+  }
+  f.advance(5*60000);
+  await assert.rejects(f.manager().login({code:f.code()}),{code:'RATE_LIMITED'});
+  assert.equal(f.document().ownerControl.buckets['authenticator-hour'].count,21);
+  f.advance(60*60000);
+  assert.equal((await f.manager().login({code:f.code()})).loginMethod,'authenticator');
+  const audit=JSON.stringify(f.document().ownerControl.audit);
+  assert(!audit.includes(secret));assert(!audit.includes('invalid'));
 });
 test('Developer cookie/random sessions, wrong CSRF and expired sessions never authorize owner operations', async () => {
   const f=fixture(), session=await f.enroll(); let called=false;

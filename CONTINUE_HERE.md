@@ -1,5 +1,26 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: direct owner URL and authenticator-only enrollment
+
+The owner explicitly requested direct URL access and a rotating authenticator
+code in place of the earlier password/MFA workflow. The owner entry now returns
+200 with generic setup status when disabled; owner APIs still refuse access.
+New website enrollment selects authenticator-only login and action verification
+using the existing private 15-minute bootstrap. This is single-factor access.
+Existing password/TOTP identities retain both factors; callers cannot downgrade
+them. Code replay, CSRF, secure sessions, rate limits and bot activation/recovery
+gates remain. No shared default PIN, secret in Git or anonymous controls.
+
+Owner tests 43, browser enrollment/code-only login/logout and accessibility,
+documentation 175, production build and direct-entry disabled HTTP checks pass.
+This is local implementation, not verified production. The owner reported
+setting MUVLK_OWNER_WEB_ENABLED=1; its effective deployment state is unverified.
+Vercel access was stopped by the computer-use URL verification barrier; GitHub
+HTTPS is unavailable from the execution session. No production bootstrap was
+generated/installed, no pairing started and no cloud setting was changed here.
+Fresh bootstrap still needs normal-owner protected execution and provider
+installation timed together. Preserve the old expired package and private ACLs.
+
 ## Latest checkpoint: developer WhatsApp OTP and shared billing restored
 
 The owner's November 6 request supersedes the earlier admin-only message policy.
