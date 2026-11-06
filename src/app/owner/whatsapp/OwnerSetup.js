@@ -28,7 +28,6 @@ const messages = {
   INVALID_PAYMENT_REVIEW: 'Check the payment reference and include a reason when declining a payment.',
   INVALID_RECOVERY_PROOF: 'Choose a signed restoration receipt from your independent backup custodian.',
 };
-const actionLabels = { configure: 'Save private configuration', verify: 'Verify prerequisites', connect: 'Connect WhatsApp', pair: 'Start private pairing', cancel: 'Cancel pairing', disconnect: 'Disconnect bot', recover: 'Recover saved connection', 'recovery-proof': 'Install restoration receipt', billing: 'Confirm payment decision' };
 function Shield() { return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 3 4.5 6v5c0 4.6 3.2 7.5 7.5 10 4.3-2.5 7.5-5.4 7.5-10V6L12 3Z"/><path d="m8.5 12 2.4 2.4 4.6-4.8"/></svg>; }
 function pastePrivateValue(event, pattern, compact = false) {
   const copied = event.clipboardData.getData('text').trim(), value = compact ? copied.replace(/\s/g, '') : copied;
@@ -40,12 +39,11 @@ function Credentials({ prefix = '', passwordRequired = false }) { return <>
   <label htmlFor={prefix + 'code'}>Authenticator code<input id={prefix + 'code'} name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required placeholder="6-digit code" onPaste={event => pastePrivateValue(event, /^[0-9]{6}$/, true)} /></label>
   <p className="ow-help">Codes can be used once. If you just signed in, wait for the next code.</p>
 </>; }
-function Badge({ value }) { return <span className={`ow-badge ${['verified','connected','completed'].includes(value) ? 'ow-good' : ''}`}><i />{value || 'unknown'}</span>; }
 
 export default function OwnerSetup({ enabled = true }) {
   const [session, setSession] = useState(null), [view, setView] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
-  const [busy, setBusy] = useState(false), [pending, setPending] = useState(null), [enrollment, setEnrollment] = useState(null), [orders, setOrders] = useState(null);
-  const [remaining, setRemaining] = useState(0), dialog = useRef(null), alive = useRef(true);
+  const [busy, setBusy] = useState(false), [enrollment, setEnrollment] = useState(null);
+  const [remaining, setRemaining] = useState(0), alive = useRef(true);
   const [cooldownUntil, setCooldownUntil] = useState(0), [cooldown, setCooldown] = useState(0), [bootstrapRemaining, setBootstrapRemaining] = useState(0), enrolling = useRef(false);
   function acceptSession(data) {
     setSession({ ...data, bootstrapDeadline: Date.now() + (data.bootstrapExpiresInSeconds || 0) * 1000 });
@@ -59,7 +57,7 @@ export default function OwnerSetup({ enabled = true }) {
     const data = await response.json();
     if (!response.ok) {
       if (data.error === 'OWNER_REQUIRED') {
-        setSession(null); setView(null); setOrders(null); setPending(null);
+        setSession(null); setView(null);
         const fresh = await fetch('/api/owner/session', { credentials: 'same-origin', cache: 'no-store' });
         if (fresh.ok) acceptSession(await fresh.json());
       }
@@ -98,7 +96,6 @@ export default function OwnerSetup({ enabled = true }) {
     document.addEventListener('visibilitychange', hide); void refresh();
     return () => { cancelled = true; clearTimeout(timer); document.removeEventListener('visibilitychange', hide); };
   }, [session?.authenticated]);
-  useEffect(() => { if (pending) dialog.current?.showModal(); else { dialog.current?.close(); dialog.current?.querySelector('form')?.reset(); } }, [pending]);
   useEffect(() => {
     const update = () => setRemaining(Math.max(0, Math.ceil(((view?.pairingExpiresAt || 0) - Date.now()) / 1000)));
     update(); const timer = setInterval(update, 1000); return () => clearInterval(timer);
@@ -133,31 +130,27 @@ export default function OwnerSetup({ enabled = true }) {
     }
     finally { setBusy(false); }
   }
-  function propose(action, payload = {}) {
+  async function propose(action, payload = {}) {
+    if (busy) return;
     setError(''); setNotice('');
-    try { setPending({ action, payload: actionPayload(action, payload) }); } catch (e) { setError(messages[e.code] || 'Check the private configuration.'); }
-  }
-  async function confirm(event) {
-    event.preventDefault(); if (busy || cooldown > 0) return; setBusy(true); setError('');
-    const form = event.currentTarget, fields = new FormData(form);
     try {
-      const grant = await api('reauthenticate', { ...pending, ...(fields.has('password') ? { password: fields.get('password') } : {}), code: fields.get('code') });
-      await api('action', { ...pending, ticket: grant.ticket });
-      form.reset(); setNotice(pending.action === 'configure' ? 'Private configuration saved. Verify prerequisites when the worker is available.' : pending.action === 'billing' ? 'Payment decision recorded.' : 'Operation authorized. Its result will appear here.');
-      if (pending.action === 'billing') setOrders(null);
-      setPending(null); setView(await api('status'));
-    } catch (e) { setError(e.message); }
+      const checked = actionPayload(action, payload);
+      setBusy(true);
+      await api('action', { action, payload: checked });
+      setView(await api('status'));
+      setNotice(action === 'configure' ? 'Bot settings saved. You can connect WhatsApp now.' : 'Request sent. Connection status updates automatically.');
+
+    } catch (e) { setError(messages[e.code] || e.message || 'Check the bot settings.'); }
     finally { setBusy(false); }
   }
   async function refreshSetup() { setBusy(true); setError(''); try { acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function logout() { setBusy(true); try { await api('logout', {}); setView(null); setOrders(null); acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  const status = view?.status || {};
+  async function logout() { setBusy(true); try { await api('logout', {}); setView(null); acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
   const passwordRequired = session?.loginMethod === 'password-totp';
   return <div className="ow-shell">
     <header className="ow-top"><a href="/" className="ow-brand" aria-label="Muvlk home"><span className="ow-mark">m</span>muvlk<span className="ow-separator"/> <span className="ow-private">Owner workspace</span></a><div className="ow-top-actions"><span className="ow-private-label"><Shield/>Private access</span><ThemeToggle/>{session?.authenticated && <button className="ow-link" onClick={logout} disabled={busy}>Sign out</button>}</div></header>
     <main className="ow-main">
       <div className="ow-heading"><div><p className="ow-eyebrow">OWNER WORKSPACE</p><h1>WhatsApp administration<span>.</span></h1><p className="ow-lede">Sign in, connect your bot and manage your workspace.</p></div><div className="ow-heading-icon"><Shield/></div></div>
-      {error && !pending && <div className="ow-alert" role="alert">{error}</div>}
+      {error && <div className="ow-alert" role="alert">{error}</div>}
       {notice && <div className="ow-notice" role="status">{notice}</div>}
       {!enabled ? <section className="ow-card ow-login" aria-label="Owner setup status"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>Your bot workspace is here</h2><p className="ow-muted">Owner sign-in is not available on this deployment yet. Complete the one-time enrollment configuration, then return here to sign in with Google Authenticator.</p><p className="ow-help">No bot is connected or account access granted by opening this page.</p><a className="ow-link" href="/">Back to Muvlk</a></section> : !session?.authenticated ? <section className="ow-login-grid">
         <div className="ow-card ow-login"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>{enrollment ? 'Connect Google Authenticator' : session?.setupRequired ? 'Finish owner setup' : 'Sign in to your bot'}</h2><p className="ow-muted">{enrollment ? 'Scan this QR in Google Authenticator once. Enter your private activation token and the current six-digit code to finish.' : session?.setupRequired ? 'Your owner account has not been created yet. Complete one-time activation to register Google Authenticator.' : passwordRequired ? 'This account uses an owner password and authenticator code.' : 'Enter the current six-digit code from your enrolled Google Authenticator.'}</p>
@@ -173,28 +166,23 @@ export default function OwnerSetup({ enabled = true }) {
           {session?.bootstrapAvailable && !enrollment && bootstrapRemaining > 0 && <button className="ow-button ow-primary ow-enroll-button" disabled={busy || cooldown > 0} onClick={enroll}>First visit? Activate owner access</button>}
           <button className="ow-link" disabled={busy} onClick={refreshSetup}>Check setup status</button>
         </div>
-        <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Every sensitive action<br/>starts with you.</h2><p>Pair a separate WhatsApp account and keep billing administration in your hands.</p><ul><li><span>01</span><div><strong>Separate identities</strong><p>Your personal account approves. The dedicated bot account connects.</p></div></li><li><span>02</span><div><strong>Recovery before pairing</strong><p>Encrypted storage and an independent restore check must pass first.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">The bot remains disabled until its safeguards pass.</div></aside>
+        <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Connect once.<br/>Use WhatsApp.</h2><p>Pair a separate WhatsApp account and keep billing administration in your hands.</p><ul><li><span>01</span><div><strong>Separate identities</strong><p>Your personal account approves. The dedicated bot account connects.</p></div></li><li><span>02</span><div><strong>OTP and plans</strong><p>Developers request a login code or plan. You approve plan requests in WhatsApp.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">Sign in once, connect the bot, then scan the WhatsApp QR.</div></aside>
       </section> : <>
-        <OwnerConnection view={view} busy={busy} remaining={remaining} onConnect={() => propose('connect')} onCancel={() => propose('cancel')} onWake={async () => { setBusy(true); setError(''); try { await api('wake', {}); setNotice('Wake request sent. A sleeping service can take a minute to respond.'); } catch (e) { setError(e.message); } finally { setBusy(false); } }}/>
-        <details className="ow-advanced"><summary>Advanced settings</summary><div className="ow-advanced-body">
-        <div className="ow-section-line"><span><i className={view?.workerOnline ? 'ow-online-dot' : 'ow-offline-dot'}/>{view?.workerOnline ? 'Private worker online' : 'Waiting for private worker'}</span><span>{!view?.workerOnline && <button className="ow-link" disabled={busy} onClick={async () => { setBusy(true); try { await api('wake', {}); setNotice('Wake request sent. A sleeping service can take a minute to report.'); } catch (e) { setError(e.message); } finally { setBusy(false); } }}>Wake private worker</button>}</span></div>
-        <section className="ow-status-grid" aria-label="System status">{[['Secure database', status.database, 'TLS, hostname and role checks'], ['WhatsApp connection', status.connection, 'Dedicated bot account'], ['Encrypted persistence', status.storage, 'PostgreSQL state and writer lease'], ['Independent recovery', status.recovery, 'Backup and isolated restoration']].map(([label, value, detail]) => <article className="ow-card ow-status-card" key={label}><span className="ow-card-kicker">{label}</span><Badge value={value}/><p>{detail}</p></article>)}</section>
-        <div className="ow-work-grid"><section className="ow-card"><div className="ow-card-heading"><div><span className="ow-card-kicker">01 / CONFIGURATION</span><h2>Account &amp; connection</h2></div><span className="ow-small-lock"><Shield/></span></div><p className="ow-muted">Use the separate bot account and your personal administrator account. Saved numbers stay private.</p>
-          {view?.config && <div className="ow-inline-note">Both accounts are configured and distinct. Saved host: <strong>{view.config.hostname}</strong></div>}
-          <form className="ow-form" onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); propose('configure', Object.fromEntries(fields)); }}>
-            <label htmlFor="bot-number">Dedicated bot number<input id="bot-number" name="botNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Country code and number"/></label>
-            <label htmlFor="admin-number">Your administrator number<input id="admin-number" name="adminNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Your personal WhatsApp number"/></label>
-            <label htmlFor="pooler-host">Supavisor hostname<input id="pooler-host" name="hostname" type="text" autoComplete="off" spellCheck="false" required maxLength={253} placeholder="Paste hostname from Supabase Connect"/></label><p className="ow-help">Copy the actual pooler host from your project&apos;s Connect dialog. Enter the hostname only. Passwords and connection strings are never entered here.</p>
-            <button className="ow-button ow-secondary" type="submit">Save private configuration <span aria-hidden="true">&rarr;</span></button>
-          </form>
-        </section></div>
-        <section className="ow-card ow-recovery-row"><div><span className="ow-card-kicker">03 / CONNECTION MANAGEMENT</span><h2>Disconnect safely. Recover deliberately.</h2><p className="ow-muted">Disconnect preserves encrypted state. Recovery never replaces an identity or takes over a stale writer lease.</p><label className="ow-receipt" htmlFor="recovery-receipt">Signed restoration receipt<input id="recovery-receipt" type="file" accept=".json,application/json" onChange={async event => { const file = event.target.files?.[0]; event.target.value = ''; if (!file) return; if (file.size > 8192) { setError(messages.INVALID_RECOVERY_PROOF); return; } try { propose('recovery-proof', { receipt: await file.text() }); } catch { setError(messages.INVALID_RECOVERY_PROOF); } }}/></label></div><div className="ow-button-row"><button className="ow-button ow-secondary" onClick={() => propose('disconnect')} disabled={!view?.workerOnline || busy}>Disconnect</button><button className="ow-button ow-secondary" onClick={() => propose('recover')} disabled={!status.canRecover || busy}>Recover connection</button></div></section>
-        <div className="ow-work-grid"><section className="ow-card"><div className="ow-card-heading"><div><span className="ow-card-kicker">BILLING OPERATIONS</span><h2>Payment review</h2></div><button className="ow-link" onClick={async () => { try { setOrders((await api('billing')).orders); } catch (e) { setError(e.message); } }}>Load reviews</button></div><p className="ow-muted">Review the transaction in your receiving account before approving. Each decision requires fresh verification.</p>{orders?.length === 0 && <p className="ow-empty">No payments are awaiting review.</p>}{orders?.map(order => <article className="ow-order" key={order.orderId}><strong>{order.customerName || 'Customer'} &middot; {order.amount} {order.currency}</strong><p>{order.planId} / {order.methodName}</p><p>Transaction: {order.transactionId}</p><form onSubmit={event => { event.preventDefault(); const fields = new FormData(event.currentTarget); propose('billing', { orderId: order.orderId, approve: event.nativeEvent.submitter.value === 'approve', reason: String(fields.get('reason') || '') }); }}><label htmlFor={'reason-' + order.orderId}>Review note<input id={'reason-' + order.orderId} name="reason" maxLength={500} placeholder="Required when declining"/></label><div className="ow-button-row"><button className="ow-button ow-secondary" value="reject">Decline</button><button className="ow-button ow-primary" value="approve">Approve payment</button></div></form></article>)}</section>
-          <section className="ow-card"><span className="ow-card-kicker">PRIVATE ACTIVITY</span><h2>Recent security events</h2>{view?.command && <p className="ow-command">{actionLabels[view.command.action]} <Badge value={view.command.state}/></p>}<ul className="ow-audit">{view?.audit?.map((item, index) => <li key={index}><div><strong>{item.action.replaceAll('_', ' ')}</strong><span>{item.outcome}</span></div><time>{new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></li>)}</ul><p className="ow-help">Activity contains action names and outcomes. No credentials, account numbers or QR values are logged.</p></section></div>
+        <OwnerConnection view={view} busy={busy} remaining={remaining} onConnect={() => propose('connect')} onCancel={() => propose('cancel')} onWake={async () => { setBusy(true); setError(''); try { const result = await api('wake', {}); setNotice(result.available ? 'Server is awake. Waiting for the WhatsApp worker to report...' : 'Wake request sent. A sleeping server can take a minute to respond.'); } catch (e) { setError(e.message); } finally { setBusy(false); } }}/>
+        <details className="ow-advanced"><summary>Bot settings</summary><div className="ow-advanced-body">
+          <section className="ow-card"><h2>One-time setup</h2><p className="ow-muted">Save the bot account, your administrator number and the database hostname once. OTP and plan approvals happen in WhatsApp.</p>
+            {view?.config && <p className="ow-help">Accounts saved. Database: {view.config.hostname}</p>}
+            <form className="ow-form" onSubmit={event => { event.preventDefault(); propose('configure', Object.fromEntries(new FormData(event.currentTarget))); }}>
+              <label htmlFor="bot-number">Dedicated bot number<input id="bot-number" name="botNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Country code and number"/></label>
+              <label htmlFor="admin-number">Your administrator number<input id="admin-number" name="adminNumber" type="tel" autoComplete="off" required maxLength={26} placeholder="+ Your WhatsApp number"/></label>
+              <label htmlFor="pooler-host">Supavisor hostname<input id="pooler-host" name="hostname" type="text" autoComplete="off" spellCheck="false" required maxLength={253} placeholder="Hostname from Supabase Connect"/></label>
+              <button className="ow-button ow-secondary" disabled={busy}>Save bot settings</button>
+            </form>
+          </section>
+          <button className="ow-button ow-secondary" disabled={busy || !view?.controlsEnabled || !view?.workerOnline || ['queued', 'delivered'].includes(view?.command?.state)} onClick={() => propose('disconnect')}>Disconnect WhatsApp</button>
         </div></details>
       </>}
-      <footer className="ow-footer"><span><Shield/> Owner access only</span><span>Encrypted state &middot; Explicit approvals &middot; Private recovery</span></footer>
+      <footer className="ow-footer"><span><Shield/> Owner access only</span><span>WhatsApp OTP &middot; Plans &middot; Administrator approvals</span></footer>
     </main>
-    <dialog ref={dialog} className="ow-dialog" onCancel={event => { if (busy) event.preventDefault(); else setPending(null); }}><div className="ow-dialog-inner"><span className="ow-card-kicker">FRESH OWNER VERIFICATION</span><h2>{actionLabels[pending?.action]}</h2><p className="ow-muted">This approval applies only to this action and expires in 90 seconds.</p>{['pair', 'connect'].includes(pending?.action) && <div className="ow-inline-note">Use only the dedicated bot phone. Pairing does not activate billing messages. A new recovery check is required afterward.</div>}{error && <div className="ow-alert" role="alert">{error}</div>}<form className="ow-form" onSubmit={confirm}><Credentials prefix="reauth-" passwordRequired={passwordRequired}/><div className="ow-button-row"><button type="button" className="ow-button ow-secondary" disabled={busy} onClick={() => { setPending(null); setError(''); }}>Cancel</button><button className="ow-button ow-primary" disabled={busy || cooldown > 0}>{busy ? 'Verifying...' : cooldown > 0 ? 'Retry in ' + duration(cooldown) : 'Verify and continue'}</button></div></form></div></dialog>
   </div>;
 }

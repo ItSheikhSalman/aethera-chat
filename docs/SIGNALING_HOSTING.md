@@ -28,11 +28,20 @@ cannot repair a crashed build or an exhausted allocation.
 
 ## Health checks without GitHub Actions
 
-The owner has opted out of GitHub Actions. The previous five-minute health
-workflow is preserved at `.github/workflows-disabled/keep-alive.yml`; it is not
-an active workflow on this revision. No replacement external scheduler or paid
-service has been added. Tests run locally as described in
-[local release checks](LOCAL_RELEASE_CHECKS.md).
+The owner has opted out of GitHub Actions. The previous workflow remains in
+`.github/workflows-disabled/keep-alive.yml`. The server's original self-ping,
+removed in commit `002952a`, is restored in `services/signaling-server/selfPing.js`.
+After the listener starts it requests its public `/healthz` immediately and
+every three minutes. Render provides `RENDER_EXTERNAL_URL` automatically.
+The same mechanism runs in the signaling-only and combined bot entry points.
+
+Optional settings: `SELF_PING_URL` overrides the HTTPS origin (or full `/healthz`
+URL), `SELF_PING_INTERVAL_MS=180000` selects the interval, and
+`SELF_PING_ENABLED=0` disables it. Intervals outside 60000-600000 ms fall back
+to three minutes. Requests time out after 30 seconds, cannot overlap, release
+their response body and stop with the server. Failures retry on the next tick.
+Logs report `[KeepAlive] Health ping OK.` or a sanitized failure. No public URL
+means no local ping. No new dependency, paid service or Actions runner is needed.
 
 The old default-branch schedule remains until that branch archives its workflow
 or the repository owner selects Settings > Actions > General > Actions permissions
@@ -42,7 +51,9 @@ setting change. A local archive is not proof the remote repository is disabled.
 The public `/healthz` remains available for an ordinary on-demand health check.
 Render Free can sleep when idle, take time to wake, or exhaust its free allocation.
 Health pings cannot guarantee uninterrupted uptime or repair a crashed build.
-No HTTP self-ping or permanent local background process is added to Render.
+A self-ping runs only while the process is running. After an actual spin-down,
+the first external request must wake it. It cannot guarantee continuous uptime,
+recover a crashed build or replenish Render's free-hour allocation.
 
 Required client PING/server PONG handling remains. A 30-second sweep terminates
 sockets with no application PING for 60 seconds; it is connection liveness,

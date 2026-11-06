@@ -1,5 +1,10 @@
 # Private owner website setup - implementation handoff
 
+Current flow: [SIMPLE_WHATSAPP_BOT.md](SIMPLE_WHATSAPP_BOT.md). The November 6
+owner request removes manual recovery receipts, extra pairing/runtime approvals
+and repeated authentication for basic connection/settings actions. The older
+handoff below is historical where it describes those steps.
+
 This is an undeployed source candidate on `feature/private-admin-bot-activation`.
 For the initial disabled website release, use
 [PRIVATE_OWNER_WEBSITE_RELEASE.md](PRIVATE_OWNER_WEBSITE_RELEASE.md). Its disabled

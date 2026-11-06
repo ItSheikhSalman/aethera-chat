@@ -1,5 +1,9 @@
 # Private owner dashboard: disabled website release
 
+Current OTP/plan-only owner flow is documented in
+[SIMPLE_WHATSAPP_BOT.md](SIMPLE_WHATSAPP_BOT.md). It supersedes this historical
+handoff's manual recovery and repeated connection-approval requirements.
+
 Scope: publish reviewed source to `feature/private-admin-bot-activation`, then
 prepare a website-only release. No main push/merge, production deployment,
 credential installation/rotation, Render update, database mutation or WhatsApp

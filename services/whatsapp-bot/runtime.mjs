@@ -123,7 +123,7 @@ const controlled = { ...connection, connect: async () => { if (stopping || !(awa
   relink: async () => { if (stopping || !(await probeStorage())) throw new Error('Bot storage is unavailable.'); connection.relink(); } };
 const server = controlEnabled ? createControlServer(controlled, { basePath }) : null;
 activeRuntime = true;
-return { server, health: monitor.health,
+return { server, health: monitor.health, connectionStatus: connection.status,
   async start() {
     if (started) return; started = true;
     await inbox.load();

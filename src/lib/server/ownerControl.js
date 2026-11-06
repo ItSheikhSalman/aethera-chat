@@ -123,7 +123,7 @@ export async function ownerRequest(request, operation) {
     if (operation !== 'action') throw new OwnerError('NOT_FOUND', 404);
     const input = await privateJSON(request, 12000), payload = actionPayload(input.action, input.payload);
     const result = await withStoreTransaction(['billing', 'bot_sessions'], () => manager.authorized(token, csrf, async (state, record) => {
-      manager.consume(record, input.ticket, input.action, payload);
+      if (!['configure', 'connect', 'cancel', 'disconnect'].includes(input.action)) manager.consume(record, input.ticket, input.action, payload);
       if (input.action === 'billing') {
         if (!configMatchesWebsite(state.config)) throw new OwnerError('BRIDGE_CONFIGURATION_MISMATCH', 409);
         await reviewPayment({ admin: state.config.adminNumber, ...payload });

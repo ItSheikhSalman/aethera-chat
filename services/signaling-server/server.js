@@ -19,6 +19,7 @@
 require('dotenv').config();
 
 const http = require('node:http');
+const { startSelfPing } = require('./selfPing.js');
 const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./room.js');
 const { IntegrationAuthority, IntegrationError, isIntegrationRoom, registryFromEnvironment } = require('./integration.js');
@@ -94,7 +95,7 @@ const httpServer = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/healthz') {
     const stats = roomManager.getStats();
     // No sensitive data in health output
-    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({
       status: 'ok',
       uptime: process.uptime(),
@@ -627,6 +628,9 @@ const heartbeatCleanup = setInterval(() => {
 }, 30000);
 
 // ---- Start Server ----
+let stopSelfPing;
+const startHealthPing = () => { stopSelfPing = startSelfPing(); };
+httpServer.once('listening', startHealthPing);
 if (listen) httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
   console.log('MUVLK SIGNALING SERVER');
@@ -640,11 +644,12 @@ if (listen) httpServer.listen(config.port, config.host, () => {
   console.log('============================================================');
 });
 
-// WebSocket liveness stays local. No external traffic is generated to prevent sleep.
 let closing;
 async function close() {
   if (closing) return closing;
   closing = (async () => {
+    httpServer.removeListener('listening', startHealthPing);
+    stopSelfPing?.();
     clearInterval(heartbeatCleanup);
     if (integrationCleanup) clearInterval(integrationCleanup);
     const httpClosed = new Promise(resolve => httpServer.close(resolve));

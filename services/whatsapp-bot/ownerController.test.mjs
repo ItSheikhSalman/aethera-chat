@@ -16,11 +16,11 @@ function fixture({recovery=true, registered=false, acquireFailure=false, persist
   const command=action=>({id:crypto.randomUUID(),action,config,expiresAt:clock+90000});
   return {controller,env,config,command,timers,advance:ms=>{clock+=ms;},counts:()=>({reads,claims,releases,connects,drains,runtimeStarts}),abandoned:()=>abandoned,callbacks:()=>callbacks};
 }
-test('No startup database or WhatsApp traffic; pairing requires fresh verification, recovery and explicit release flags',async()=>{
+test('No startup traffic; a direct legacy pairing call still needs automatic account and storage verification',async()=>{
   const f=fixture();assert.deepEqual(f.counts(),{reads:0,claims:0,releases:0,connects:0,drains:0,runtimeStarts:0});
   assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);
   assert.equal(await f.controller.execute(f.command('verify'),true),true);assert.equal(f.controller.status().status.canPair,true);
-  f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);
+  assert.equal(await f.controller.execute(f.command('pair'),true),true);assert.equal(f.counts().connects,1);
   await f.controller.stop();
 });
 
@@ -31,22 +31,22 @@ test('Connect performs checks and private QR pairing under one expiring owner co
   await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
 });
 
-test('Connect cannot bypass recovery, bridge, role checks, release flags, identity or expiry',async()=>{
-  for(const options of [{recovery:false},{acquireFailure:true},{registered:true}]) {
+test('Connect rejects unavailable storage, a mismatched bridge or identity, and expired requests',async()=>{
+  for(const options of [{acquireFailure:true}]) {
     const f=fixture(options);assert.equal(await f.controller.execute(f.command('connect'),true),false);
     assert.equal(f.counts().connects,0);assert.equal(f.counts().runtimeStarts,0);await f.controller.stop();
   }
-  for(const failure of ['bridge','flag','identity','expired']) {
+  for(const failure of ['bridge','host','identity','expired']) {
     const f=fixture(),command=f.command('connect');
-    if(failure==='flag')f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';
+    if(failure==='host')f.config.hostname='other.pooler.supabase.com';
     if(failure==='identity')f.config.adminNumber=f.config.botNumber;
     if(failure==='expired')f.advance(90001);
     assert.equal(await f.controller.execute(command,failure!=='bridge'),false);assert.equal(f.counts().connects,0);await f.controller.stop();
   }
 });
 
-test('Connect recovers a registered account only with a fresh receipt and runtime approval',async()=>{
-  const f=fixture({registered:true});f.env.MUVLK_BOT_ENABLED='1';f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';
+test('Connect reuses a registered account without a receipt or a second activation flag',async()=>{
+  const f=fixture({registered:true,recovery:false});f.env.MUVLK_BOT_ENABLED='0';f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';
   assert.equal(await f.controller.execute(f.command('connect'),true),true);
   assert.equal(f.counts().connects,0);assert.equal(f.counts().runtimeStarts,1);await f.controller.stop();
 });
@@ -62,8 +62,8 @@ test('Connect refuses a failed database probe and expiry during verification bef
     acquire:()=>assert.fail('Failed database probe must not acquire state'),connectionFactory:()=>assert.fail('No socket on role denial')});
   assert.equal(await denied.execute(f.command('connect'),true),false);assert.equal(denied.status().status.database,'blocked');await denied.stop();
 });
-test('Unknown recovery, stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
-  for(const options of [{recovery:false},{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
+test('Stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
+  for(const options of [{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
   const f=fixture();await f.controller.execute(f.command('verify'),true);f.advance(300001);assert.equal(await f.controller.execute(f.command('pair'),true),false);
   f.config.adminNumber=f.config.botNumber;assert.equal(await f.controller.execute(f.command('verify'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();
 });
@@ -77,10 +77,9 @@ test('Private auth-only pairing ignores messages, refuses archive, expires and d
   f.timers.find(t=>t.ms===90000).fn();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.counts().drains,1);assert.equal(f.counts().releases,f.counts().claims);await f.controller.stop();
 });
-test('Registered recovery uses the existing private runtime only after its activation flag and fresh receipt pass',async()=>{
+test('Registered reconnect uses the existing runtime after account and storage checks',async()=>{
   const f=fixture({registered:true});await f.controller.execute(f.command('verify'),true);assert.equal(f.controller.status().status.canPair,false);
-  assert.equal(await f.controller.execute(f.command('recover'),true),false);assert.equal(f.counts().runtimeStarts,0);
-  f.env.MUVLK_BOT_ENABLED='1';await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('recover'),true),true);
+  assert.equal(await f.controller.execute(f.command('recover'),true),true);
   assert.equal(f.counts().runtimeStarts,1);await f.controller.stop();assert.equal(f.counts().releases,f.counts().claims);
 });
 test('Pairing success is not reported until encrypted registered credentials can be reopened; failure retains the lease',async()=>{
@@ -88,7 +87,8 @@ test('Pairing success is not reported until encrypted registered credentials can
     const f=fixture({persistedRegistered});await f.controller.execute(f.command('verify'),true);await f.controller.execute(f.command('pair'),true);
     await f.callbacks().onConnected({user:{id:f.config.botNumber+'@s.whatsapp.net'}});f.timers.find(t=>t.ms===0).fn();await new Promise(resolve=>setImmediate(resolve));
     assert.equal(f.controller.status().status.registered,persistedRegistered);
-    assert.equal(f.controller.status().status.recovery,persistedRegistered?'required':'verified');
+    assert.equal(f.counts().runtimeStarts,persistedRegistered?1:0);
+    assert.equal(f.controller.status().status.connection,persistedRegistered?'connected':'disconnected');
     assert.equal(f.abandoned(),persistedRegistered?0:1);assert.equal(f.counts().drains,1);
     await f.controller.stop();
   }
@@ -111,4 +111,14 @@ test('Independent recovery receipts reject tampering, expired evidence and misma
   assert.equal(verifyRecoveryReceipt(f.env,f.config,[{...records[0],revision:2}],now),false);
   assert.equal(verifyRecoveryReceipt(f.env,{...f.config,botNumber:'12025550109'},records,now),false);
   assert.equal(verifyRecoveryReceipt({...f.env,WHATSAPP_STATE_SECRET:'wrong'.repeat(10)},f.config,records,now),false);
+});
+
+test('One Connect pairs and starts OTP/plan runtime without manual recovery or release flags',async()=>{
+  const f=fixture({recovery:false});f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';f.env.MUVLK_BOT_ENABLED='0';
+  assert.equal(await f.controller.execute(f.command('connect'),true),true);
+  await f.callbacks().onConnected({user:{id:f.config.botNumber+'@s.whatsapp.net'}});
+  f.timers.find(t=>t.ms===0).fn();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.counts().runtimeStarts,1);assert.equal(f.controller.status().status.connection,'connected');
+  assert.equal(f.controller.status().pairingId,null);assert.equal(f.controller.status().status.qr,undefined);
+  await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
 });

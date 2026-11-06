@@ -2,7 +2,6 @@ import { actionPayload } from '../../src/lib/owner/protocol.mjs';
 import { botDatabaseOptions } from './remoteStore.mjs';
 import { acquireRemoteBotState } from './remoteState.mjs';
 import { verifyBotDatabaseConnection } from './verify-database-connection.mjs';
-import { verifyRecoveryReceipt } from './ownerRecovery.mjs';
 import { sanitizedStatus } from './ownerChannel.mjs';
 
 export function checkedConfiguration(env, input) {
@@ -14,7 +13,7 @@ export function checkedConfiguration(env, input) {
   return config;
 }
 export function createOwnerBotController({ env = process.env, now = Date.now, database = verifyBotDatabaseConnection, acquire = acquireRemoteBotState,
-  verifyRecovery = verifyRecoveryReceipt, connectionFactory, runtimeFactory, schedule = setTimeout, cancel = clearTimeout } = {}) {
+  connectionFactory, runtimeFactory, schedule = setTimeout, cancel = clearTimeout } = {}) {
   let state, connection, runtime, pairTimer, pairId = null, stopped = false, busy = false, poisoned = false;
   let status = sanitizedStatus({ error: 'CONFIGURATION_REQUIRED' });
   let verifiedConfig, verifiedAt = 0;
@@ -34,14 +33,19 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
     })();
     try { await cleanup; } finally { cleanup = null; }
   }
-  async function open(config, receipt) {
+  async function open() {
     const acquired = await acquire(env, { setup: true, onFailure: () => { poisoned = true; void stopActive().catch(()=>{}); status = sanitizedStatus({ connection: 'blocked', storage: 'blocked', error: 'STATE_UNAVAILABLE' }); } });
     state = acquired;
     if (stopped) throw new Error('Controller stopped.');
-    const records = await state.snapshot();
-    const recovery = verifyRecovery(receipt ? { ...env, MUVLK_BOT_RECOVERY_RECEIPT: receipt } : env, config, records, now());
-    status.registered = acquired.registered; status.storage = 'verified'; status.recovery = recovery ? 'verified' : 'required';
-    return recovery;
+    status.registered = acquired.registered; status.storage = 'verified';
+  }
+  async function startRuntime() {
+    const factory = runtimeFactory || (await import('./runtime.mjs')).createBotRuntime;
+    if (stopped) throw new Error('Controller stopped.');
+    const remoteState = { ...state.remoteState, settings: () => ({ ...state.remoteState.settings(), autoConnect: true }) };
+    runtime = factory({ controlEnabled: false, monitorEnabled: true, probeStorage: state.probe, remoteState });
+    await runtime.start();
+    status.connection = 'connecting'; status.error = '';
   }
   async function finishPairing(config) {
     if (finishing) return finishing;
@@ -53,25 +57,27 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
       const valid = checked.state.creds.registered === true && checked.state.creds.me?.id?.split('@')[0]?.split(':')[0] === config.botNumber;
       await checked.drain();
       if (!valid) throw new Error('Durable registered identity required.');
-      await state.release(); state = null; pairId = null; delete status.qr;
-      status.connection = 'disconnected'; status.registered = true; status.recovery = 'required'; status.error = 'RECOVERY_REQUIRED';
+      pairId = null; delete status.qr;
+      status.registered = true;
+      await startRuntime();
     } catch {
-      poisoned = true; await state?.abandon?.().catch(()=>{}); state = null;
+      poisoned = true; await runtime?.stop().catch(()=>{}); runtime = null;
+      await state?.abandon?.().catch(()=>{}); state = null;
       pairId = null; delete status.qr; status.storage = 'blocked'; status.error = 'STATE_UNAVAILABLE';
     }
     })();
     try { await finishing; } finally { finishing = null; }
   }
-  async function inspect(config, receipt) {
+  async function inspect(config) {
     if (connection || runtime || state) throw new Error('Stop before verifying.');
     status = sanitizedStatus({ connection: 'disconnected' });
     const checked = checkedConfiguration(env, config);
     try { await database(env, false); status.database = 'verified'; }
     catch { status.database = 'blocked'; status.error = 'DATABASE_UNAVAILABLE'; throw new Error('Database unavailable.'); }
-    const recovery = await open(checked, receipt);
-    status.canPair = recovery && !state.registered && env.MUVLK_BOT_WEB_PAIRING_APPROVED === '1';
-    status.canRecover = recovery && state.registered && env.MUVLK_BOT_ENABLED === '1';
-    status.error = recovery ? '' : 'RECOVERY_REQUIRED';
+    await open();
+    status.canPair = !state.registered;
+    status.canRecover = state.registered;
+    status.error = '';
     verifiedConfig = JSON.stringify(checked); verifiedAt = now();
     await state.release(); state = null;
   }
@@ -79,7 +85,7 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
     status() {
       const result = { ...status };
       if (connection) { const live = connection.status(); result.connection = live.state; if (live.qrImage) result.qr = live.qrImage; else delete result.qr; }
-      if (runtime) result.connection = runtime.health().connected ? 'connected' : 'connecting';
+      if (runtime) result.connection = runtime.connectionStatus?.().state || (runtime.health().connected ? 'connected' : 'connecting');
       if (now() - verifiedAt > 5 * 60000 || busy || poisoned) { result.canPair = false; result.canRecover = false; }
       return { status: sanitizedStatus(result), pairingId: pairId };
     },
@@ -89,21 +95,20 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
       inFlight = new Promise(resolve => { finishOperation = resolve; });
       try {
         if (['cancel', 'disconnect'].includes(command.action)) { await stopActive(); status.canPair = false; status.canRecover = false; verifiedAt = 0; return true; }
-        if (command.action === 'verify') { await inspect(command.config, command.receipt); return true; }
+        if (command.action === 'verify') { await inspect(command.config); return true; }
         if (!['connect', 'pair', 'recover'].includes(command.action) || !bridgeVerified || connection || runtime || state) throw new Error('Action refused.');
-        // One owner approval performs the existing checks before opening a QR.
-        // Pairing and registered recovery retain their separate release flags.
+        // Owner sign-in and the authenticated bridge authorize connect. Storage
+        // and account checks run automatically, with no manual recovery receipt.
         if (command.action === 'connect') {
-          if (env.MUVLK_BOT_WEB_PAIRING_APPROVED !== '1' && env.MUVLK_BOT_ENABLED !== '1') throw new Error('Connection refused.');
-          await inspect(command.config, command.receipt);
+          await inspect(command.config);
           if (!(status.registered ? status.canRecover : status.canPair) || stopped || command.expiresAt <= now()) throw new Error('Connection prerequisites required.');
         }
         const action = command.action === 'connect' ? (status.registered ? 'recover' : 'pair') : command.action;
         const config = checkedConfiguration(env, command.config);
         if (verifiedConfig !== JSON.stringify(config) || now() - verifiedAt > 5 * 60000 || status.database !== 'verified') throw new Error('Verification expired.');
-        if (!await open(config, command.receipt)) throw new Error('Recovery required.');
+        await open();
         if (action === 'pair') {
-          if (state.registered || env.MUVLK_BOT_WEB_PAIRING_APPROVED !== '1') throw new Error('Pairing refused.');
+          if (state.registered) throw new Error('Pairing refused.');
           const factory = connectionFactory || (await import('./connection.mjs')).createWhatsAppConnection;
           const { default: pino } = await import('pino');
           if (stopped || command.expiresAt <= now()) throw new Error('Controller stopped or authorization expired.');
@@ -121,14 +126,9 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
           pairTimer = schedule(() => { void stopActive().then(() => { status.error = 'PAIRING_EXPIRED'; }).catch(() => { poisoned = true; status.error = 'STATE_UNAVAILABLE'; }); }, command.expiresAt - now());
           connection.connect(); status.canPair = false; status.canRecover = false;
         } else {
-          if (!state.registered || env.MUVLK_BOT_ENABLED !== '1') throw new Error('Recovery refused.');
-          const factory = runtimeFactory || (await import('./runtime.mjs')).createBotRuntime;
+          if (!state.registered) throw new Error('Saved connection unavailable.');
           if (stopped || command.expiresAt <= now()) throw new Error('Controller stopped or authorization expired.');
-          // Reuse the private runtime; a stopped setup snapshot is only enabled
-          // in memory under this fresh owner approval and the release flag.
-          const remoteState = { ...state.remoteState, settings: () => ({ ...state.remoteState.settings(), autoConnect: true }) };
-          runtime = factory({ controlEnabled: false, monitorEnabled: true, probeStorage: state.probe, remoteState });
-          await runtime.start(); status.canPair = false; status.canRecover = false;
+          await startRuntime(); status.canPair = false; status.canRecover = false;
         }
         return true;
       } catch {

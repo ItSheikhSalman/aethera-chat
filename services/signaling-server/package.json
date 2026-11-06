@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node server.js",
     "start:combined": "node combined.mjs",
-    "test": "node --test integration.test.mjs combined.test.mjs startup.test.mjs botWorker.test.mjs",
+    "test": "node --test integration.test.mjs combined.test.mjs startup.test.mjs botWorker.test.mjs selfPing.test.mjs",
     "dev": "node server.js"
   },
   "dependencies": {

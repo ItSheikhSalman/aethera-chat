@@ -44,7 +44,8 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,429);assert.equal(wakes,1);globalThis.fetch=originalFetch;
   const config={botNumber:'12025550101',adminNumber:'12025550102',hostname:'synthetic.pooler.supabase.com'};
   async function action(name,payload={}) {advance();const result=await request('reauthenticate',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,password,code:totp(secret,Math.floor(clock/30000))}});assert.equal(result.status,200);const {ticket}=await result.json();await worker();return request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,ticket}});}
-  assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'configure',payload:config}})).status,403);
+  assert.equal((await request('action',{method:'POST',cookie,body:{action:'configure',payload:config}})).status,403);
+  assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'configure',payload:config}})).status,200);
   assert.equal((await action('configure',config)).status,200);
   const stored=fs.readFileSync(path.join(directory,'bot_sessions.json'),'utf8');
   for(const value of [config.botNumber,config.adminNumber,password,secret,bootstrap])assert(!stored.includes(value));
@@ -60,7 +61,7 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   await worker();assert.equal((await action('verify')).status,200);
   command=(await worker()).command;assert.equal(command.action,'verify');assert.equal((await worker()).command,null,'Delivered work is never redelivered');
   await worker({completed:command.id,ok:true});
-  assert.equal((await action('connect')).status,200);command=(await worker()).command;assert.equal(command.action,'connect');
+  assert.equal((await request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:'connect',payload:{}}})).status,200);command=(await worker()).command;assert.equal(command.action,'connect');
   await worker({completed:command.id,ok:true,pairingId:command.id,status:{connection:'pairing',qr:'data:image/png;base64,AAAA'}});
   const ownerView=await (await request('status',{cookie})).json();assert.equal(ownerView.status.qr,'data:image/png;base64,AAAA');
   assert(!JSON.stringify(ownerView).includes(config.botNumber));assert(!JSON.stringify(ownerView).includes(secret));

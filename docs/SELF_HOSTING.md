@@ -79,9 +79,12 @@ own variables (defaults shown). **These are server-side and are not `NEXT_PUBLIC
 | `RATE_LIMIT_TURN_CREDENTIALS_PER_SOCKET` | `5` | Per-socket TURN credential request cap. |
 
 The server preserves WebSocket PING/PONG liveness and expires inactive sockets.
-It does not generate HTTP self-pings to prevent host sleep. The former
-`SELF_PING_URL` and `SELF_PING_INTERVAL_MS` settings are no longer used.
-An internal timer cannot wake a sleeping instance. See `RENDER_DEPLOYMENT_GUIDE.md`.
+Public health self-pings are restored, independent of GitHub Actions. Render's
+`RENDER_EXTERNAL_URL` enables an immediate `/healthz` request and one every
+180000 ms while the server runs. `SELF_PING_URL` accepts an HTTPS origin or
+full `/healthz` override; `SELF_PING_INTERVAL_MS` accepts 60000-600000 ms and
+`SELF_PING_ENABLED=0` disables the loop. Without a public URL it stays off.
+An internal timer cannot wake a sleeping instance. See `SIGNALING_HOSTING.md`.
 
 Run it directly with:
 
