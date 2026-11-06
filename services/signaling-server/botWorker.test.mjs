@@ -38,10 +38,24 @@ test('An unresponsive owned worker is terminated after the drain deadline', asyn
   const worker = createBotWorker({ spawn: () => child, shutdownMs: 10 });
   worker.start(); await worker.stop(); assert.equal(killed, 1);
 });
+
+test('Owner wake restarts an exited worker once without replacing a live sender or reviving shutdown', async () => {
+  const children=[];
+  const worker=createBotWorker({spawn:()=>{const child=mockWorker();children.push(child);return child;}});
+  worker.start();assert.equal(worker.wake().state,'starting');assert.equal(children.length,1);
+  children[0].emit('message',{type:'blocked',reason:'WEBSITE_AUTH_REJECTED'});
+  assert.equal(worker.diagnostic().reason,'WEBSITE_AUTH_REJECTED');
+  worker.wake();assert.equal(children.length,1,'Wait for the old process to exit');
+  children[0].emit('exit',1);assert.equal(children.length,1,'No automatic respawn');
+  assert.equal(worker.wake().state,'starting');worker.wake();assert.equal(children.length,2);
+  children[0].emit('message',{type:'blocked',reason:'PRIVATE'});assert.equal(worker.status(),'starting');
+  children[1].emit('message',{type:'ready'});assert.deepEqual(worker.diagnostic(),{state:'running',reason:''});
+  await worker.stop();worker.wake();assert.equal(children.length,2);
+});
 test('Real production worker rejects missing durable state while signaling remains healthy', async () => {
   let resolveBlocked;
   const blocked = new Promise(resolve => { resolveBlocked = resolve; });
-  const worker = createBotWorker({ env: { ...process.env, NODE_ENV:'production', RENDER:'true', MUVLK_BOT_STATE_DIR:'', MUVLK_BOT_STORAGE_POLICY:'', WHATSAPP_STATE_SECRET:'SYNTHETIC_DO_NOT_PRINT' }, report: status => { if (status === 'blocked') resolveBlocked(); } });
+  const worker = createBotWorker({ env: { ...process.env, NODE_ENV:'production', RENDER:'true', MUVLK_OWNER_CONTROL_SECRET:'', WHATSAPP_BRIDGE_SECRET:'', MUVLK_BOT_STATE_DIR:'', MUVLK_BOT_STORAGE_POLICY:'', WHATSAPP_STATE_SECRET:'SYNTHETIC_DO_NOT_PRINT' }, report: status => { if (status === 'blocked') resolveBlocked(); } });
   const signal = createSignalingServer({ listen:false, signals:false, handleHttp:createBotRoutes(), beforeClose: () => worker.stop() });
   await new Promise(resolve => signal.httpServer.listen(0,'127.0.0.1',resolve));
   worker.start();

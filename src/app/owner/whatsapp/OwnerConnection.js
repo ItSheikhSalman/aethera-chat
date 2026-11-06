@@ -1,6 +1,6 @@
 'use client';
 
-export default function OwnerConnection({ view, busy, remaining, onConnect, onCancel, onWake }) {
+export default function OwnerConnection({ view, busy, waking, remaining, onConnect, onCancel, onWake }) {
   const status = view?.status || {}, active = status.connection === 'connected';
   const pending = ['queued', 'delivered'].includes(view?.command?.state);
   const qr = remaining > 0 && status.qr;
@@ -26,7 +26,7 @@ export default function OwnerConnection({ view, busy, remaining, onConnect, onCa
     <div className="ow-connect-action">
       {qr ? <><img src={qr} alt="Private WhatsApp Linked Devices QR" width="260" height="260"/><p className="ow-help">This private QR expires in {remaining}s.</p></> : <><div className="ow-connect-symbol" aria-hidden="true">W</div><p className="ow-help">{active ? 'Connected' : pending || connecting ? 'Connecting. Please wait...' : 'Scan with the WhatsApp number saved in Bot settings.'}</p><button className="ow-button ow-primary" disabled={busy || !ready || active || pending || pairing || connecting} onClick={onConnect}>{pending || connecting ? 'Connecting...' : status.registered ? 'Reconnect WhatsApp' : 'Connect WhatsApp'}</button></>}
       {pairing && <button className="ow-link" disabled={busy} onClick={onCancel}>Cancel pairing</button>}
-      {view?.controlsEnabled && !view.workerOnline && <button className="ow-link" disabled={busy} onClick={onWake}>Wake connection service</button>}
+      {view?.controlsEnabled && !view.workerOnline && <button className="ow-link" disabled={busy || waking} onClick={onWake}>{waking ? 'Waking connection service...' : 'Wake connection service'}</button>}
     </div>
   </section>;
 }

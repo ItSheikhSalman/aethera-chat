@@ -6,6 +6,7 @@ import { privateJSON } from './privateRequest.js';
 import { ownerWebEnabled, ownerControlEnabled, ownerSecureContext } from './ownerPolicy.mjs';
 import { adminNumbers } from './whatsappAuth.js';
 import { botSetting } from './botSettings.js';
+import { wakeOwnerWorker } from './ownerWake.mjs';
 import { WEBSITE_ORIGIN } from '../publicOrigins.js';
 import { pendingReviews, reviewPayment } from './manualBilling.js';
 import { channelKey, packetFrom, packetHeaders, signPacket, verifyPacket, sanitizedStatus, bridgeProof } from '../../../services/whatsapp-bot/ownerChannel.mjs';
@@ -50,7 +51,7 @@ function publicStatus(state, record) {
 async function worker(request) {
   if (!ownerControlEnabled()) throw new OwnerError('CONTROL_NOT_ENABLED', 503);
   if (request.method !== 'POST' || request.headers.has('origin') || request.headers.has('cookie')) throw new OwnerError('OWNER_REQUIRED', 401);
-  const key = channelKey(process.env);
+  const key = channelKey({ ...process.env, WHATSAPP_BRIDGE_SECRET: botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret') });
   const body = JSON.stringify(await privateJSON(request, 60000));
   let input, packet;
   try { packet = packetFrom(request.headers, body); input = verifyPacket(key, 'worker', packet); }
@@ -113,12 +114,8 @@ export async function ownerRequest(request, operation) {
     if (operation === 'logout') return response(await manager.logout(token, csrf), 200, setCookie(cookieName(), '', 0));
     if (operation === 'wake') {
       if (!ownerControlEnabled()) throw new OwnerError('CONTROL_NOT_ENABLED', 503);
-      await manager.authorized(token, csrf, state => { rate(state, 'wake', 1, 60000, Date.now()); audit(state, 'wake', 'requested', Date.now()); });
-      // One fixed public health request can wake the existing Free service.
-      // It carries no private headers and exposes no management functionality.
-      let available = false;
-      try { available = (await fetch('https://muvlk.onrender.com/healthz', { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000) })).ok; } catch { /* Cold starts can exceed this request's deadline. */ }
-      return response({ requested: true, available }, 202);
+      await manager.authorized(token, csrf, state => { rate(state, 'wake', 6, 60000, Date.now()); audit(state, 'wake', 'requested', Date.now()); });
+      return response(await wakeOwnerWorker({ ...process.env, WHATSAPP_BRIDGE_SECRET: botSetting('WHATSAPP_BRIDGE_SECRET', 'bridgeSecret') }), 202);
     }
     if (operation === 'reauthenticate') return response(await manager.reauthenticate(token, csrf, await privateJSON(request, 12000)));
     if (operation !== 'action') throw new OwnerError('NOT_FOUND', 404);

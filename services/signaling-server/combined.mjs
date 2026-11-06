@@ -4,10 +4,10 @@ import { createBotWorker } from './botWorker.mjs';
 
 let worker, signaling;
 try {
-  worker = createBotWorker({ report: status => {
-    if (status === 'blocked') console.error('[Muvlk] Private bot unavailable; signaling remains active. Check the bot connection secrets and database settings.');
+  worker = createBotWorker({ report: (status, reason) => {
+    if (status === 'blocked') console.error('[Muvlk] Private bot unavailable (' + reason + '); signaling remains active. Check the website/worker bridge settings.');
   } });
-  signaling = createSignalingServer({ handleHttp: createBotRoutes(), beforeClose: async () => { await worker?.stop(); } });
+  signaling = createSignalingServer({ handleHttp: createBotRoutes({ worker }), beforeClose: async () => { await worker?.stop(); } });
   signaling.httpServer.once('listening', () => { worker?.start(); });
   signaling.httpServer.once('error', () => {
     console.error('[Muvlk] Public listener failed.');

@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 
 export const CONTROL_PATH = '/api/owner/worker';
+export const WORKER_WAKE_PATH = '/internal/owner-worker/wake';
+export const WORKER_REASONS = Object.freeze(['', 'CONTROL_CONFIGURATION_REQUIRED', 'WEBSITE_ORIGIN_INVALID', 'WEBSITE_AUTH_REJECTED', 'WEBSITE_ROUTE_UNAVAILABLE', 'WEBSITE_REQUEST_REJECTED', 'CONTROL_RESPONSE_INVALID', 'WORKER_EXITED', 'WORKER_START_FAILED']);
 export const STATUS_VALUES = Object.freeze({
   connection: ['disabled', 'disconnected', 'connecting', 'pairing', 'connected', 'blocked'],
   database: ['unknown', 'verified', 'blocked'],
@@ -20,6 +22,9 @@ export function sanitizedStatus(input = {}) {
 }
 export function channelKey(env) {
   const key = env.MUVLK_OWNER_CONTROL_SECRET;
+  if (!key && typeof env.WHATSAPP_BRIDGE_SECRET === 'string' && env.WHATSAPP_BRIDGE_SECRET.length >= 32) {
+    return Buffer.from(crypto.hkdfSync('sha256', env.WHATSAPP_BRIDGE_SECRET, 'muvlk-owner-control-v1', 'worker-channel', 32)).toString('base64url');
+  }
   if (!/^[A-Za-z0-9_-]{43,128}$/.test(key || '') || [env.WHATSAPP_BRIDGE_SECRET, env.WHATSAPP_STATE_SECRET, env.SESSION_SECRET, env.MUVLK_STORAGE_SECRET].includes(key)) throw new Error('Private channel unavailable.');
   return key;
 }

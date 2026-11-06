@@ -87,17 +87,28 @@ try {
   assert.equal(await page.getByRole('dialog').count(),0);
   const savedView=await (await context.request.get(origin+'/api/owner/status')).json();
   assert.equal(savedView.controlsEnabled,true);assert.equal(savedView.config.accountsDistinct,false);
+  let wakes=0;
+  await page.route('**/api/owner/wake',async route=>{wakes++;await route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({available:true,workerState:'deployment_required'})});});
+  await page.getByRole('button',{name:'Wake connection service',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'worker wake endpoint is missing'}).waitFor();
+  assert.equal(wakes,1);assert(await page.getByRole('button',{name:'Wake connection service',exact:true}).isEnabled());
+  await page.screenshot({path:path.join(folder,'owner-worker-deployment-required.png'),fullPage:true});
+  await page.unroute('**/api/owner/wake');
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('button',{name:'Sign in'}).waitFor();
   assert.equal((await context.request.get(origin+'/api/owner/status')).status(),401);assert.equal(await page.getByLabel('Owner password').count(),0);
   await page.getByLabel('Authenticator code',{exact:true}).first().fill(totp(secret,Math.floor(Date.now()/30000)+1));
   await page.getByRole('button',{name:'Sign in'}).click();await page.getByRole('heading',{name:'Connect your WhatsApp bot',exact:true}).waitFor();
   const {default:QRCode}=await import('qrcode');
   const syntheticQR=await QRCode.toDataURL('synthetic-browser-qr-not-a-whatsapp-session');
-  let connectionState='disconnected', controlsEnabled=true, connects=0;
+  let connectionState='disconnected', controlsEnabled=true, workerOnline=false, connects=0;
   await page.route('**/api/owner/status',async route=>{
     const response=await route.fetch(), info=await response.json();
-    await route.fulfill({response,json:{...info,controlsEnabled,workerOnline:true,config:{hostname:'synthetic.pooler.supabase.com'},status:{connection:connectionState,...(connectionState==='pairing'?{qr:syntheticQR}:{})},pairingExpiresAt:Date.now()+60000}});
+    await route.fulfill({response,json:{...info,controlsEnabled,workerOnline,config:{hostname:'synthetic.pooler.supabase.com'},status:{connection:connectionState,...(connectionState==='pairing'?{qr:syntheticQR}:{})},pairingExpiresAt:Date.now()+60000}});
   });
+  await page.route('**/api/owner/wake',async route=>{workerOnline=true;await route.fulfill({status:202,contentType:'application/json',body:JSON.stringify({available:true,workerState:'starting'})});});
+  await page.getByRole('button',{name:'Wake connection service',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'WhatsApp worker is ready'}).waitFor();
+  await page.unroute('**/api/owner/wake');
   await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='Connect WhatsApp'&&!button.disabled));
   await page.route('**/api/owner/action',async route=>{
     const input=route.request().postDataJSON();assert.equal(input.action,'connect');assert.equal(input.ticket,undefined);connects++;connectionState='connecting';

@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { digest, totp } from '../src/lib/server/ownerAuth.mjs';
-import { signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
+import { WORKER_WAKE_PATH, signPacket, packetHeaders, verifyPacket, packetFrom, bridgeProof } from '../services/whatsapp-bot/ownerChannel.mjs';
 
 // No listener, production files, remote database, provider API or WhatsApp.
 fs.mkdirSync('artifacts',{recursive:true});
@@ -23,7 +23,10 @@ function request(operation,{method='GET',cookie='',csrf,body,originHeader=origin
 test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe worker dispatch, private QR and billing reuse',async()=>{
   const unauth=await request('status',{cookie:'muvlk_dev_session=synthetic-developer'});assert.equal(unauth.status,401);assert.match(unauth.headers.get('cache-control'),/no-store/);
   const originalFetch=globalThis.fetch;let wakes=0;
-  globalThis.fetch=async(url,options)=>{assert.equal(url,'https://muvlk.onrender.com/healthz');assert.equal(options.redirect,'error');wakes++;return new Response('{}',{status:200});};
+  globalThis.fetch=async(url,options)=>{assert.equal(url,'https://muvlk.onrender.com'+WORKER_WAKE_PATH);assert.equal(options.redirect,'error');wakes++;
+    const packet=packetFrom(new Headers(options.headers),options.body);assert.deepEqual(verifyPacket(controlKey,'owner-wake',packet),{action:'wake'});
+    const reply=signPacket(controlKey,'worker-wake',{state:'starting',reason:''},packet.nonce);
+    return new Response(reply.body,{status:200,headers:packetHeaders(reply)});};
   assert.equal((await request('wake',{method:'POST',body:{}})).status,401);assert.equal(wakes,0);
   const first=await request('session'), info=await first.json(), preauth=first.headers.get('set-cookie').split(';')[0];
   assert.equal(info.bootstrapAvailable,true);
@@ -40,8 +43,8 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   const enrolled=await request('bootstrap',{method:'POST',cookie:preauth,csrf:info.csrf,body:{token:bootstrap,password,secret,code:totp(secret,Math.floor(clock/30000))}});
   assert.equal(enrolled.status,200);const session=await enrolled.json(), cookie=enrolled.headers.get('set-cookie').split(';')[0];
   assert.match(enrolled.headers.get('set-cookie'),/HttpOnly; SameSite=Strict/);
-  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,202);
-  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,429);assert.equal(wakes,1);globalThis.fetch=originalFetch;
+  for(let i=0;i<6;i++) {const response=await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}});assert.equal(response.status,202);assert.equal((await response.json()).workerState,'starting');}
+  assert.equal((await request('wake',{method:'POST',cookie,csrf:session.csrf,body:{}})).status,429);assert.equal(wakes,6);globalThis.fetch=originalFetch;
   const config={botNumber:'12025550101',adminNumber:'12025550101',hostname:'synthetic.pooler.supabase.com'};
   async function action(name,payload={}) {advance();const result=await request('reauthenticate',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,password,code:totp(secret,Math.floor(clock/30000))}});assert.equal(result.status,200);const {ticket}=await result.json();await worker();return request('action',{method:'POST',cookie,csrf:session.csrf,body:{action:name,payload,ticket}});}
   assert.equal((await request('action',{method:'POST',cookie,body:{action:'configure',payload:config}})).status,403);

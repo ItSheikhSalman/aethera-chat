@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import ThemeToggle from '../../../components/ThemeToggle';
 import OwnerConnection from './OwnerConnection';
 import { actionPayload, base32 } from '../../../lib/owner/protocol.mjs';
+import { wakeConnection, wakeMessages } from '../../../lib/owner/wakeConnection.mjs';
 import './owner.css';
 
 const messages = {
@@ -43,6 +44,7 @@ export default function OwnerSetup({ enabled = true }) {
   const [session, setSession] = useState(null), [view, setView] = useState(null), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false), [enrollment, setEnrollment] = useState(null);
   const [remaining, setRemaining] = useState(0), alive = useRef(true);
+  const [waking, setWaking] = useState(false), [wakeStatus, setWakeStatus] = useState(''), wakeRequest = useRef(null);
   const [cooldownUntil, setCooldownUntil] = useState(0), [cooldown, setCooldown] = useState(0), [bootstrapRemaining, setBootstrapRemaining] = useState(0), enrolling = useRef(false);
   function acceptSession(data) {
     setSession({ ...data, bootstrapDeadline: Date.now() + (data.bootstrapExpiresInSeconds || 0) * 1000 });
@@ -50,8 +52,9 @@ export default function OwnerSetup({ enabled = true }) {
     setCooldown(data.retryAfterSeconds || 0); setBootstrapRemaining(data.bootstrapExpiresInSeconds || 0);
     if (!data.setupRequired) setEnrollment(null);
   }
-  async function api(operation, input, csrf = session?.csrf) {
+  async function api(operation, input, csrf = session?.csrf, signal) {
     const response = await fetch('/api/owner/' + operation, { method: input === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      signal,
       headers: input === undefined ? {} : { 'Content-Type': 'application/json', 'X-Muvlk-Owner-CSRF': csrf || '' }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
     const data = await response.json();
     if (!response.ok) {
@@ -60,11 +63,11 @@ export default function OwnerSetup({ enabled = true }) {
         const fresh = await fetch('/api/owner/session', { credentials: 'same-origin', cache: 'no-store' });
         if (fresh.ok) acceptSession(await fresh.json());
       }
-      if (data.error === 'RATE_LIMITED' && Number.isInteger(data.retryAfterSeconds) && data.retryAfterSeconds > 0) {
+      if (operation !== 'wake' && data.error === 'RATE_LIMITED' && Number.isInteger(data.retryAfterSeconds) && data.retryAfterSeconds > 0) {
         setCooldownUntil(Date.now() + data.retryAfterSeconds * 1000); setCooldown(data.retryAfterSeconds);
       }
       const failure = new Error(messages[data.error] || 'This operation could not be completed. Review the private configuration.');
-      failure.code = data.error; throw failure;
+      failure.code = data.error; failure.retryAfterSeconds = data.retryAfterSeconds; throw failure;
     }
     return data;
   }
@@ -95,6 +98,10 @@ export default function OwnerSetup({ enabled = true }) {
     document.addEventListener('visibilitychange', hide); void refresh();
     return () => { cancelled = true; clearTimeout(timer); document.removeEventListener('visibilitychange', hide); };
   }, [session?.authenticated]);
+  useEffect(() => () => { wakeRequest.current?.abort(); }, [session?.authenticated]);
+  useEffect(() => {
+    if (view?.workerOnline && waking) { wakeRequest.current?.abort(); setWaking(false); setWakeStatus('ready'); }
+  }, [view?.workerOnline, waking]);
   useEffect(() => {
     const update = () => setRemaining(Math.max(0, Math.ceil(((view?.pairingExpiresAt || 0) - Date.now()) / 1000)));
     update(); const timer = setInterval(update, 1000); return () => clearInterval(timer);
@@ -131,7 +138,7 @@ export default function OwnerSetup({ enabled = true }) {
   }
   async function propose(action, payload = {}) {
     if (busy) return;
-    setError(''); setNotice('');
+    setError(''); setNotice(''); setWakeStatus('');
     try {
       const checked = actionPayload(action, payload);
       setBusy(true);
@@ -143,7 +150,20 @@ export default function OwnerSetup({ enabled = true }) {
     finally { setBusy(false); }
   }
   async function refreshSetup() { setBusy(true); setError(''); try { acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
-  async function logout() { setBusy(true); try { await api('logout', {}); setView(null); acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  async function wake() {
+    if (wakeRequest.current || busy) return;
+    const controller = new AbortController(); wakeRequest.current = controller;
+    setWaking(true); setWakeStatus('unreachable'); setError(''); setNotice('');
+    try {
+      await wakeConnection({ signal: controller.signal,
+        request: () => api('wake', {}, session.csrf, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)])),
+        readStatus: async () => { const data = await api('status', undefined, session.csrf, controller.signal); if (!controller.signal.aborted) setView(data); return data; },
+        onUpdate: state => { if (!controller.signal.aborted) setWakeStatus(state); },
+      });
+    } catch (e) { if (!controller.signal.aborted) { setError(e.message); setWakeStatus('timeout'); } }
+    finally { if (wakeRequest.current === controller) { wakeRequest.current = null; if (alive.current) setWaking(false); } }
+  }
+  async function logout() { wakeRequest.current?.abort(); setWakeStatus(''); setBusy(true); try { await api('logout', {}); setView(null); acceptSession(await api('session')); } catch (e) { setError(e.message); } finally { setBusy(false); } }
   const passwordRequired = session?.loginMethod === 'password-totp';
   return <div className="ow-shell">
     <header className="ow-top"><a href="/" className="ow-brand" aria-label="Muvlk home"><span className="ow-mark">m</span>muvlk<span className="ow-separator"/> <span className="ow-private">Owner workspace</span></a><div className="ow-top-actions"><span className="ow-private-label"><Shield/>Private access</span><ThemeToggle/>{session?.authenticated && <button className="ow-link" onClick={logout} disabled={busy}>Sign out</button>}</div></header>
@@ -151,6 +171,7 @@ export default function OwnerSetup({ enabled = true }) {
       <div className="ow-heading"><div><p className="ow-eyebrow">OWNER WORKSPACE</p><h1>WhatsApp administration<span>.</span></h1><p className="ow-lede">Sign in, connect your bot and manage your workspace.</p></div><div className="ow-heading-icon"><Shield/></div></div>
       {error && <div className="ow-alert" role="alert">{error}</div>}
       {notice && <div className="ow-notice" role="status">{notice}</div>}
+      {session?.authenticated && wakeStatus && <div className="ow-notice" role="status">{wakeMessages[wakeStatus]}</div>}
       {!enabled ? <section className="ow-card ow-login" aria-label="Owner setup status"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>Your bot workspace is here</h2><p className="ow-muted">Owner sign-in is not available on this deployment yet. Complete the one-time enrollment configuration, then return here to sign in with Google Authenticator.</p><p className="ow-help">No bot is connected or account access granted by opening this page.</p><a className="ow-link" href="/">Back to Muvlk</a></section> : !session?.authenticated ? <section className="ow-login-grid">
         <div className="ow-card ow-login"><span className="ow-card-kicker">OWNER SIGN-IN</span><h2>{enrollment ? 'Connect Google Authenticator' : session?.setupRequired ? 'Finish owner setup' : 'Sign in to your bot'}</h2><p className="ow-muted">{enrollment ? 'Scan this QR in Google Authenticator once. Enter your private activation token and the current six-digit code to finish.' : session?.setupRequired ? 'Your owner account has not been created yet. Complete one-time activation to register Google Authenticator.' : passwordRequired ? 'This account uses an owner password and authenticator code.' : 'Enter the current six-digit code from your enrolled Google Authenticator.'}</p>
           {!session && <p className="ow-help">Checking owner setup...</p>}
@@ -167,7 +188,7 @@ export default function OwnerSetup({ enabled = true }) {
         </div>
         <aside className="ow-intro"><div className="ow-intro-icon"><Shield/></div><h2>Connect once.<br/>Use WhatsApp.</h2><p>Use your WhatsApp number for the bot and plan approvals.</p><ul><li><span>01</span><div><strong>One WhatsApp number</strong><p>Your number runs the bot and approves requests in Message yourself.</p></div></li><li><span>02</span><div><strong>OTP and plans</strong><p>Developers request a login code or plan. You approve plan requests in WhatsApp.</p></div></li><li><span>03</span><div><strong>Private by design</strong><p>Short-lived pairing access. No credentials in your browser.</p></div></li></ul><div className="ow-intro-foot">Sign in once, connect the bot, then scan the WhatsApp QR.</div></aside>
       </section> : <>
-        <OwnerConnection view={view} busy={busy} remaining={remaining} onConnect={() => propose('connect')} onCancel={() => propose('cancel')} onWake={async () => { setBusy(true); setError(''); try { const result = await api('wake', {}); setNotice(result.available ? 'Server is awake. Waiting for the WhatsApp worker to report...' : 'Wake request sent. A sleeping server can take a minute to respond.'); } catch (e) { setError(e.message); } finally { setBusy(false); } }}/>
+        <OwnerConnection view={view} busy={busy} waking={waking} remaining={remaining} onConnect={() => propose('connect')} onCancel={() => propose('cancel')} onWake={wake}/>
         <details className="ow-advanced"><summary>Bot settings</summary><div className="ow-advanced-body">
           <section className="ow-card"><h2>One-time setup</h2><p className="ow-muted">Save your WhatsApp number and database hostname once. The same number runs the bot and approves plan requests.</p>
             {view?.config && <p className="ow-help">WhatsApp settings saved. Database: {view.config.hostname}</p>}

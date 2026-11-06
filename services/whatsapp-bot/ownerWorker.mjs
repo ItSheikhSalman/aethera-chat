@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
-import { createOwnerBotController } from './ownerController.mjs';
 import { createOwnerPoll, retryablePollError } from './ownerPoll.mjs';
-import { CONTROL_PATH, channelKey, signPacket, packetHeaders, packetFrom, verifyPacket, bridgeProof } from './ownerChannel.mjs';
+import { CONTROL_PATH, WORKER_REASONS, channelKey, signPacket, packetHeaders, packetFrom, verifyPacket, bridgeProof } from './ownerChannel.mjs';
 
-let controller, poller, closing = false, request;
+let controller, poller, closing = false, request, startupReason = 'CONTROL_CONFIGURATION_REQUIRED';
+function reportBlocked(reason) {
+  if (process.connected) process.send({ type: 'blocked', reason: WORKER_REASONS.includes(reason) ? reason : 'CONTROL_RESPONSE_INVALID' }, () => {});
+}
 async function stop() {
   if (closing) return; closing = true; request?.abort();
   try { if (poller) await poller.stop(); else await controller?.stop(); } catch { process.exitCode = 1; }
@@ -15,8 +17,13 @@ for (const signal of ['SIGINT','SIGTERM']) process.once(signal, () => { void sto
 try {
   if (!process.connected) throw new Error();
   const env = { ...process.env, MUVLK_API_URL: process.env.MUVLK_API_URL || 'https://muvlk.vercel.app' };
-  const key = channelKey(env), origin = new URL(env.MUVLK_API_URL);
+  const key = channelKey(env);
+  startupReason = 'WEBSITE_ORIGIN_INVALID';
+  const origin = new URL(env.MUVLK_API_URL);
   if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/' || origin.origin !== 'https://muvlk.vercel.app') throw new Error();
+  startupReason = 'WORKER_START_FAILED';
+  const { createOwnerBotController } = await import('./ownerController.mjs');
+  if (closing || !process.connected) throw new Error();
   controller = createOwnerBotController({ env });
   async function exchange(payload) {
     request = new AbortController();
@@ -30,7 +37,9 @@ try {
       if (!response.ok || !response.body) {
         await response.body?.cancel();
         if ([408, 429, 500, 502, 503, 504].includes(response.status)) throw retryablePollError();
-        throw new Error();
+        const error = new Error('Worker request rejected.');
+        error.code = [401, 403].includes(response.status) ? 'WEBSITE_AUTH_REJECTED' : response.status === 404 ? 'WEBSITE_ROUTE_UNAVAILABLE' : 'WEBSITE_REQUEST_REJECTED';
+        throw error;
       }
       const reader = response.body.getReader(), chunks = []; let size = 0;
       for (;;) {
@@ -42,13 +51,14 @@ try {
       }
       const reply = packetFrom(response.headers, Buffer.concat(chunks).toString('utf8'));
       if (reply.nonce !== nonce) throw new Error();
-      return verifyPacket(key, 'website', reply);
+      const result = verifyPacket(key, 'website', reply);
+      if (process.connected) process.send({ type: 'ready' }, () => {});
+      return result;
     } finally { clearTimeout(timeout); }
   }
-  poller = createOwnerPoll({ exchange, controller, blocked: () => {
-    if (process.connected) process.send({ type: 'blocked' }, () => {});
+  poller = createOwnerPoll({ exchange, controller, blocked: error => {
+    reportBlocked(error?.code || 'CONTROL_RESPONSE_INVALID');
     if (process.connected) process.disconnect();
   } });
-  if (process.connected) process.send({ type: 'ready' }, () => {});
   poller.start();
-} catch { if (process.connected) process.send({ type: 'blocked' }, () => {}); await stop(); }
+} catch { reportBlocked(startupReason); await stop(); }

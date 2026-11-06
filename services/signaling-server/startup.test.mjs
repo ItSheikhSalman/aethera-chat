@@ -18,7 +18,7 @@ test('Production standalone bot refuses ephemeral/unverified state before listen
 for (const [enabled,policy,owner='0'] of [['0',''], ['1',''], ['false','supabase-postgres-v1','false'], ['0','supabase-postgres-v1','1']]) test('Actual combined command serves signaling with bot enabled=' + enabled + ', owner control=' + owner + ' and unavailable ' + (policy || 'local') + ' state', async () => {
   const child = spawn(process.execPath, ['--max-old-space-size=192', fileURLToPath(new URL('./combined.mjs', import.meta.url))], {
     env: { ...process.env, NODE_ENV:'production', RENDER:'true', PORT:'0', SIGNALING_HOST:'127.0.0.1', MUVLK_BOT_ENABLED:enabled,
-      MUVLK_BOT_OWNER_CONTROL_ENABLED:owner, MUVLK_OWNER_CONTROL_SECRET:'',
+      MUVLK_BOT_OWNER_CONTROL_ENABLED:owner, MUVLK_OWNER_CONTROL_SECRET:'', WHATSAPP_BRIDGE_SECRET:'',
       MUVLK_BOT_STATE_DIR:'', MUVLK_BOT_STORAGE_POLICY:policy, ALLOWED_ORIGINS:'https://muvlk.vercel.app', MUVLK_INTEGRATION_ENABLED:'0',
       WHATSAPP_STATE_SECRET:'SYNTHETIC_NEVER_PRINT_THIS' }, windowsHide:true, stdio:['ignore','pipe','pipe'],
   });

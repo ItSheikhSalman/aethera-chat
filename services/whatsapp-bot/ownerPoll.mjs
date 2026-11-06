@@ -20,7 +20,7 @@ export function createOwnerPoll({ exchange, controller, blocked, schedule = setT
       } else {
         stopped = true;
         await controller.stop().catch(() => {});
-        blocked();
+        blocked(error);
       }
     } finally {
       if (!stopped) timer = schedule(() => { running = poll(); }, delay);

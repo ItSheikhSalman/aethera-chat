@@ -53,13 +53,29 @@ If the live service still uses `node server.js`, update its start command and
 build/root settings; changing a checked-in Blueprint does not update a manually
 configured Render service automatically.
 
-Keep the matching website/worker `MUVLK_OWNER_CONTROL_SECRET` and
-`WHATSAPP_BRIDGE_SECRET`, initialized Supabase state, database credentials and
+Keep the matching website/worker `WHATSAPP_BRIDGE_SECRET`, initialized
+Supabase state, database credentials and
 stable `WHATSAPP_STATE_SECRET`. These are connection credentials, not on/off
 switches. For one-number operation, `WHATSAPP_BOT_NUMBER` and
 `WHATSAPP_ADMIN_NUMBERS` must both match the saved number on the website, worker
 and encrypted bot settings. Saving the web form does not rewrite existing
 provider credentials or migrate a previously initialized bot identity.
+
+The worker channel derives its own key from the existing bridge secret when
+`MUVLK_OWNER_CONTROL_SECRET` is absent. An existing explicit control-secret
+override is still respected and must match on both deployments. There is no
+new secret to create just to make the worker appear online.
+
+**Wake connection service** now wakes the Render host and sends an authenticated
+request to start an exited owner worker. It never replaces a live worker or
+replays an old command. The page checks for a real worker heartbeat, retries
+cold starts at 15-second intervals with bounded attempts, and handles a wake
+rate limit separately from sign-in. Missing deployments, mismatched secrets
+and worker startup failures appear as specific messages instead of indefinite
+"Server is awake" waiting. Render logs include a safe failure code, not secrets.
+Both the website and Render need this revision; an older Render deployment has
+no `/internal/owner-worker/wake` endpoint. The endpoint requires signed owner
+requests; public health responses and the absent `/bot` panel are unchanged.
 
 The owner Connect action authorizes pairing and starts the OTP/plan runtime.
 The legacy standalone

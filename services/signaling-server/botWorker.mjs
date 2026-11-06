@@ -1,16 +1,28 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { WORKER_REASONS } from '../whatsapp-bot/ownerChannel.mjs';
 
 // A bot failure cannot throw into signaling's event loop. There is deliberately
 // no automatic respawn: a failed send or crash lease requires reconciliation.
 export function createBotWorker({ env = process.env, spawn = fork, shutdownMs = 10000, report = () => {} } = {}) {
-  let child, closing, finished, resolveFinished, started = false, status = 'disabled';
-  const setStatus = value => { status = value; report(value); };
-  return {
+  let child, closing, finished, resolveFinished, started = false, exited = false, status = 'disabled', reason = '';
+  const setStatus = (value, detail = '') => { status = value; reason = WORKER_REASONS.includes(detail) ? detail : ''; report(value, reason); };
+  const worker = {
     status: () => status,
+    diagnostic: () => ({ state: status, reason }),
+    wake() {
+      if (closing) return worker.diagnostic();
+      const previousReason = reason;
+      // Only an authenticated owner wake may restart an exited worker. Stored
+      // leases and delivered commands still prevent uncertain work from replaying.
+      if (exited) { started = false; child = undefined; }
+      worker.start();
+      return { ...worker.diagnostic(), reason: reason || previousReason };
+    },
     start() {
       if (started || closing) return;
       started = true;
+      exited = false;
       finished = new Promise(resolve => { resolveFinished = resolve; });
       setStatus('starting');
       try {
@@ -19,13 +31,15 @@ export function createBotWorker({ env = process.env, spawn = fork, shutdownMs = 
           // Never forward account details, QR codes or raw worker exceptions.
           stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
         });
+        const spawned = child, finish = resolveFinished;
         child.on('message', message => {
+          if (child !== spawned) return;
           if (!closing && message?.type === 'ready') setStatus('running');
-          if (!closing && message?.type === 'blocked') setStatus('blocked');
+          if (!closing && message?.type === 'blocked') setStatus('blocked', message.reason);
         });
-        child.once('error', () => { setStatus('blocked'); resolveFinished(); });
-        child.once('exit', () => { setStatus(closing ? 'stopped' : 'blocked'); resolveFinished(); });
-      } catch { setStatus('blocked'); resolveFinished(); }
+        child.once('error', () => { if (child !== spawned) return; exited = !spawned.pid; setStatus('blocked', 'WORKER_START_FAILED'); if (exited) finish(); });
+        child.once('exit', () => { if (child !== spawned) return; exited = true; setStatus(closing ? 'stopped' : 'blocked', closing ? '' : reason || 'WORKER_EXITED'); finish(); });
+      } catch { exited = true; setStatus('blocked', 'WORKER_START_FAILED'); resolveFinished(); }
     },
     stop() {
       if (closing) return closing;
@@ -45,4 +59,5 @@ export function createBotWorker({ env = process.env, spawn = fork, shutdownMs = 
       return closing;
     },
   };
+  return worker;
 }
