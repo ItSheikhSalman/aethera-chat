@@ -90,11 +90,19 @@ export function createOwnerBotController({ env = process.env, now = Date.now, da
       try {
         if (['cancel', 'disconnect'].includes(command.action)) { await stopActive(); status.canPair = false; status.canRecover = false; verifiedAt = 0; return true; }
         if (command.action === 'verify') { await inspect(command.config, command.receipt); return true; }
-        if (!['pair', 'recover'].includes(command.action) || !bridgeVerified || connection || runtime || state) throw new Error('Action refused.');
+        if (!['connect', 'pair', 'recover'].includes(command.action) || !bridgeVerified || connection || runtime || state) throw new Error('Action refused.');
+        // One owner approval performs the existing checks before opening a QR.
+        // Pairing and registered recovery retain their separate release flags.
+        if (command.action === 'connect') {
+          if (env.MUVLK_BOT_WEB_PAIRING_APPROVED !== '1' && env.MUVLK_BOT_ENABLED !== '1') throw new Error('Connection refused.');
+          await inspect(command.config, command.receipt);
+          if (!(status.registered ? status.canRecover : status.canPair) || stopped || command.expiresAt <= now()) throw new Error('Connection prerequisites required.');
+        }
+        const action = command.action === 'connect' ? (status.registered ? 'recover' : 'pair') : command.action;
         const config = checkedConfiguration(env, command.config);
         if (verifiedConfig !== JSON.stringify(config) || now() - verifiedAt > 5 * 60000 || status.database !== 'verified') throw new Error('Verification expired.');
         if (!await open(config, command.receipt)) throw new Error('Recovery required.');
-        if (command.action === 'pair') {
+        if (action === 'pair') {
           if (state.registered || env.MUVLK_BOT_WEB_PAIRING_APPROVED !== '1') throw new Error('Pairing refused.');
           const factory = connectionFactory || (await import('./connection.mjs')).createWhatsAppConnection;
           const { default: pino } = await import('pino');

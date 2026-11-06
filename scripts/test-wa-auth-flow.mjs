@@ -33,12 +33,12 @@ const order = await createManualOrder({phone,planId:'developer',interval:'month'
 assert.equal((await getSubscription(identity.email)),null);
 await assert.rejects(submitPaymentProof({phone:'923002222222',orderId:order.orderId,transactionId:'TEST-1001',proof:{fileId:'a'.repeat(32)+'.png',mimeType:'image/png',size:1000}}),/not found/);
 await assert.rejects(submitPaymentProof({phone,orderId:order.orderId,transactionId:''}),/transaction ID/);
-await assert.rejects(reviewPayment({admin,orderId:order.orderId,approve:true}),/submitted payment/);
+await assert.rejects(reviewPayment({admin:phone,orderId:order.orderId,approve:true}),/administrator/);
 const submitted = await submitPaymentProof({phone,orderId:order.orderId,transactionId:'TEST-1001'});
 assert.equal(submitted.status,'SUBMITTED'); assert.equal(submitted.proof,undefined);
-const notices=(await pendingWhatsAppNotifications()); assert.equal(notices.length,1);assert.equal(notices[0].to,admin); assert.ok(notices.every(item=>item.text.startsWith('Plan')));
+const notices=(await pendingWhatsAppNotifications()); assert.equal(notices.length,2);assert.ok(notices.every(item=>item.to===admin&&item.type==='payment_review'));
 assert.equal((await getSubscription(identity.email)),null);
-const reviewNotice=notices.find(item=>item.type==='payment_review');
+const reviewNotice=notices.find(item=>item.id.includes(':review:'));
 await markWhatsAppNotificationDelivered({id:reviewNotice.id,messageId:'ADMINREVIEW1'});
 assert.deepEqual((await handleMessage({from:phone,text:'done',replyTo:'ADMINREVIEW1'})).replies,[]);
 assert.deepEqual((await handleMessage({from:admin,text:'done'})).replies,[]);
@@ -51,7 +51,7 @@ const {raw,record}=await issueKey({name:'Integration test',email:identity.email}
 await revokeKey(record.id,identity.email);assert.equal(await verifyKey(raw),null);
 const second=await createManualOrder({phone,planId:'business',interval:'month',methodId:'test_bank'});
 await assert.rejects(submitPaymentProof({phone,orderId:second.orderId,transactionId:'TEST-1001',proof:{fileId:'b'.repeat(32)+'.pdf',mimeType:'application/pdf',size:1000}}),/already been submitted/);
-console.log('PASS: no receipts or customer payment-detail messages, mandatory transaction ID, silence on normal messages, quoted admin approval, idempotency, transaction reuse and key revocation.');
+console.log('PASS: admin-only plan notifications, validated payment references, silence on normal messages, quoted admin approval, idempotency, transaction reuse and key revocation.');
 const restarted = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', `
   import { getSubscription } from './src/lib/server/billing.js';
   import { reviewPayment } from './src/lib/server/manualBilling.js';

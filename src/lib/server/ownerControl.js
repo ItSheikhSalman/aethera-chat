@@ -41,7 +41,7 @@ function publicStatus(state, record) {
   const status = live ? sanitizedStatus(state.worker.status) : sanitizedStatus({ error: 'CONTROL_UNAVAILABLE' });
   if (!record.pairingUntil || record.pairingUntil <= Date.now() || record.pairingId !== state.worker?.pairingId) delete status.qr;
   if (!live) { status.canPair = false; status.canRecover = false; }
-  return { status, workerOnline: Boolean(live), config: state.config ? { hostname: state.config.hostname, botConfigured: true, adminConfigured: true, accountsDistinct: true } : null,
+  return { status, workerOnline: Boolean(live), controlsEnabled: ownerControlEnabled(), config: state.config ? { hostname: state.config.hostname, botConfigured: true, adminConfigured: true, accountsDistinct: true } : null,
     pairingExpiresAt: record.pairingUntil && record.pairingId === state.worker?.pairingId ? record.pairingUntil : null,
     command: state.command ? { action: state.command.action, state: state.command.state, expiresAt: state.command.expiresAt } : null,
     audit: state.audit.slice(-20).reverse() };
@@ -143,7 +143,7 @@ export async function ownerRequest(request, operation) {
         if (input.action === 'recover' && !status.status.canRecover) throw new OwnerError('RECOVERY_REQUIRED', 409);
         const id = crypto.randomUUID(), expiresAt = Date.now() + 90000;
         state.command = { id, action: input.action, state: 'queued', expiresAt };
-        if (input.action === 'pair') { record.pairingId = id; record.pairingUntil = expiresAt; }
+        if (['pair', 'connect'].includes(input.action)) { record.pairingId = id; record.pairingUntil = expiresAt; }
         if (['cancel', 'disconnect'].includes(input.action)) { for (const session of Object.values(state.sessions)) { delete session.pairingId; delete session.pairingUntil; } }
       }
       audit(state, input.action, 'authorized', Date.now()); return { ok: true };

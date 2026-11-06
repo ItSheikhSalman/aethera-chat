@@ -88,6 +88,13 @@ sleep/cold-start behavior is still a hosting limitation, not continuous uptime.
 
 ## Enrollment troubleshooting
 
+The authenticated landing screen now shows one Connect WhatsApp action; technical
+configuration, recovery receipts, billing and audit information are collapsed under
+Advanced settings. Connect takes one action-bound fresh owner verification, checks
+the database and encrypted recovery on the private worker, then opens pairing or
+recovers registered state. All original release flags and recovery requirements
+still apply. The 90-second command deadline covers both checks and pairing.
+
 Owner setup now distinguishes an unregistered owner from a sign-in. An expired
 or missing bootstrap shows setup guidance instead of accepting futile login
 attempts. Check setup status refreshes the private CSRF cookie and reports the
@@ -213,18 +220,18 @@ handoff authorizes live connections. Keep both `MUVLK_BOT_ENABLED=0` and
 7. Under separately approved settings, enable `MUVLK_OWNER_CONTROL_ENABLED=1`
    on the website, install only the matching
    `MUVLK_BOT_RECOVERY_PUBLIC_KEY` on Render and enable owner-control mode. Upload
-   the receipt in the dashboard and choose Verify prerequisites. Runtime-role
-   TLS/grants and durable state are checked only on that explicit action.
+   the receipt under Advanced settings. The Connect action performs runtime-role
+   TLS/grant and durable-state checks automatically before opening a connection.
 8. After separate live-pairing approval, enable
-   `MUVLK_BOT_WEB_PAIRING_APPROVED=1`. Verify prerequisites again and choose
-   Reveal pairing QR. Reauthenticate with a new code, then scan from the
+   `MUVLK_BOT_WEB_PAIRING_APPROVED=1`. Choose
+   Connect WhatsApp. Reauthenticate with a new code, then scan from the
    dedicated phone's WhatsApp Linked Devices. Never share or screenshot this QR.
 9. Once pairing has stopped, capture its current remote encrypted state using
    runtime credentials and `MUVLK_BOT_REMOTE_VERIFY_APPROVED=1`:
    `node services/whatsapp-bot/owner-state-tool.mjs capture <new-private-directory>`.
    Repeat the independent recovery check into a new empty isolated database,
-   upload the resulting receipt and verify again. Only after separate activation
-   approval may `MUVLK_BOT_ENABLED=1` and a fresh dashboard recovery approval
+   upload the resulting receipt. Only after separate activation approval may
+   `MUVLK_BOT_ENABLED=1` and a fresh Connect/Reconnect approval verify and
    start the bot. Developers can request login codes and manage their own plan
    orders through WhatsApp or the website; owner management stays private.
    See `WHATSAPP_DEVELOPER_WORKFLOW.md` for the current command boundary.

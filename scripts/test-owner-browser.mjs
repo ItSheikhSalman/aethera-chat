@@ -64,9 +64,10 @@ try {
   assert.equal(await page.locator('.ow-enrollment code').textContent(),secret);
   await page.getByLabel('Authenticator code',{exact:true}).first().fill(totp(secret,Math.floor(Date.now()/30000)));
   await page.getByRole('button',{name:'Create owner access',exact:true}).click();
-  await page.getByText('Waiting for private worker',{exact:true}).waitFor();
-  assert(await page.getByRole('button',{name:'Reveal pairing QR'}).isDisabled());
-  assert(await page.getByRole('button',{name:'Recover connection'}).isDisabled());
+  await page.getByRole('heading',{name:'Connect your WhatsApp bot',exact:true}).waitFor();
+  assert(await page.getByRole('button',{name:'Connect WhatsApp',exact:true}).isDisabled());
+  assert.equal(await page.getByLabel('Dedicated bot number').isVisible(),false);
+  assert(await page.getByRole('button',{name:'Recover connection',includeHidden:true}).isDisabled());
   assert.equal(await page.locator('img[alt="Private WhatsApp Linked Devices QR"]').count(),0);
   await page.screenshot({path:path.join(folder,'owner-dashboard-dark.png'),fullPage:true});
   const dark=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa']).analyze();
@@ -76,6 +77,7 @@ try {
   await page.setViewportSize({width:390,height:844});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await page.screenshot({path:path.join(folder,'owner-dashboard-mobile.png'),fullPage:true});
+  await page.getByText('Advanced settings',{exact:true}).click();
   await page.getByLabel('Dedicated bot number').fill('+1 (202) 555-0101');await page.getByLabel('Your administrator number').fill('12025550101');await page.getByLabel('Supavisor hostname').fill('synthetic.pooler.supabase.com');
   await page.getByRole('button',{name:'Save private configuration',exact:true}).click();
   await page.getByRole('alert').filter({hasText:'must be different'}).waitFor();
@@ -85,7 +87,16 @@ try {
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('button',{name:'Sign in'}).waitFor();
   assert.equal((await context.request.get(origin+'/api/owner/status')).status(),401);assert.equal(await page.getByLabel('Owner password').count(),0);
   await page.getByLabel('Authenticator code',{exact:true}).first().fill(totp(secret,Math.floor(Date.now()/30000)+1));
-  await page.getByRole('button',{name:'Sign in'}).click();await page.getByText('Waiting for private worker',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Sign in'}).click();await page.getByRole('heading',{name:'Connect your WhatsApp bot',exact:true}).waitFor();
+  await page.route('**/api/owner/status',async route=>{
+    const response=await route.fetch(), info=await response.json();
+    await route.fulfill({response,json:{...info,controlsEnabled:true,workerOnline:true,config:{hostname:'synthetic.pooler.supabase.com'},status:{connection:'disconnected'}}});
+  });
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(button=>button.textContent==='Connect WhatsApp'&&!button.disabled));
+  await page.getByRole('button',{name:'Connect WhatsApp',exact:true}).click();
+  await page.getByRole('dialog').getByRole('heading',{name:'Connect WhatsApp',exact:true}).waitFor();
+  assert(await page.getByRole('dialog').getByLabel('Authenticator code',{exact:true}).isVisible());
+  await page.keyboard.press('Escape');await page.unroute('**/api/owner/status');
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('button',{name:'Sign in'}).waitFor();
   assert.equal((await context.request.get(origin+'/api/owner/status')).status(),401);assert.equal(errors.length,0);
   const violations=[...dark.violations,...light.violations].map(v=>({id:v.id,impact:v.impact,targets:v.nodes.flatMap(n=>n.target)}));

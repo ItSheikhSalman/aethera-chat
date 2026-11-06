@@ -34,6 +34,14 @@ Groups, attachments, reactions and self-generated login echoes are ignored.
 
 ## Payment administration
 
+Creating a plan order on either channel now immediately queues one request for
+each configured administrator. No payment or subscription is marked as confirmed
+at selection. An administrator can confirm actual payment independently and reply
+`done` to the delivered request without requiring the developer to enter a
+transaction reference first. The existing `pay` command remains available and
+queues a separate notice with the supplied reference. Pending requests expire;
+duplicate orders and duplicate approval replies do not duplicate activation.
+
 Only allowlisted administrators can reply to their recorded payment-review
 notification with `done` or `reject <reason>`. Check the payment independently
 before approval. A developer, fabricated reply ID, another administrator's
@@ -64,3 +72,11 @@ The existing activation requirements still include verified runtime TLS/roles,
 distinct account pins, independent encrypted recovery, and the owner scanning
 the private Linked Devices QR after authorization. A five-minute health ping
 does not prove durable bot operation or guaranteed Render availability.
+
+The owner landing view now has one Connect WhatsApp action. Account configuration,
+technical status, recovery uploads and billing detail live under Advanced settings.
+Connect uses one fresh, action-bound owner approval to perform the existing
+database/storage/recovery verification and then pair, or recover registered state.
+It retains both release flags, the signed control channel and the original expiry;
+failed checks never open a WhatsApp connection. Publishing this UI does not install
+provider credentials or supply a real recovery receipt.

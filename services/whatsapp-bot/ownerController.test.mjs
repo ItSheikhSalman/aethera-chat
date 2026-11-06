@@ -23,6 +23,45 @@ test('No startup database or WhatsApp traffic; pairing requires fresh verificati
   f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);
   await f.controller.stop();
 });
+
+test('Connect performs checks and private QR pairing under one expiring owner command',async()=>{
+  const f=fixture();
+  assert.equal(await f.controller.execute(f.command('connect'),true),true);
+  assert.equal(f.counts().reads,1);assert.equal(f.counts().connects,1);assert.equal(f.counts().runtimeStarts,0);
+  await f.controller.stop();assert.equal(f.counts().claims,f.counts().releases);
+});
+
+test('Connect cannot bypass recovery, bridge, role checks, release flags, identity or expiry',async()=>{
+  for(const options of [{recovery:false},{acquireFailure:true},{registered:true}]) {
+    const f=fixture(options);assert.equal(await f.controller.execute(f.command('connect'),true),false);
+    assert.equal(f.counts().connects,0);assert.equal(f.counts().runtimeStarts,0);await f.controller.stop();
+  }
+  for(const failure of ['bridge','flag','identity','expired']) {
+    const f=fixture(),command=f.command('connect');
+    if(failure==='flag')f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';
+    if(failure==='identity')f.config.adminNumber=f.config.botNumber;
+    if(failure==='expired')f.advance(90001);
+    assert.equal(await f.controller.execute(command,failure!=='bridge'),false);assert.equal(f.counts().connects,0);await f.controller.stop();
+  }
+});
+
+test('Connect recovers a registered account only with a fresh receipt and runtime approval',async()=>{
+  const f=fixture({registered:true});f.env.MUVLK_BOT_ENABLED='1';f.env.MUVLK_BOT_WEB_PAIRING_APPROVED='0';
+  assert.equal(await f.controller.execute(f.command('connect'),true),true);
+  assert.equal(f.counts().connects,0);assert.equal(f.counts().runtimeStarts,1);await f.controller.stop();
+});
+
+test('Connect refuses a failed database probe and expiry during verification before making a socket',async()=>{
+  const f=fixture();let clock=1800000000000,finishDatabase,releases=0;
+  const controller=createOwnerBotController({env:f.env,now:()=>clock,database:()=>new Promise(resolve=>{finishDatabase=resolve;}),
+    acquire:async()=>({registered:false,snapshot:async()=>[],release:async()=>{releases++;}}),verifyRecovery:()=>true,
+    connectionFactory:()=>assert.fail('Expired connect must not create a socket')});
+  const operation=controller.execute(f.command('connect'),true);clock+=90001;finishDatabase();
+  assert.equal(await operation,false);await controller.stop();assert.equal(releases,1);
+  const denied=createOwnerBotController({env:f.env,now:()=>1800000000000,database:async()=>{throw Error('Synthetic role denial');},
+    acquire:()=>assert.fail('Failed database probe must not acquire state'),connectionFactory:()=>assert.fail('No socket on role denial')});
+  assert.equal(await denied.execute(f.command('connect'),true),false);assert.equal(denied.status().status.database,'blocked');await denied.stop();
+});
 test('Unknown recovery, stale verification, account mismatch and unavailable storage never create a WhatsApp socket',async()=>{
   for(const options of [{recovery:false},{acquireFailure:true}]) {const f=fixture(options);await f.controller.execute(f.command('verify'),true);assert.equal(await f.controller.execute(f.command('pair'),true),false);assert.equal(f.counts().connects,0);await f.controller.stop();}
   const f=fixture();await f.controller.execute(f.command('verify'),true);f.advance(300001);assert.equal(await f.controller.execute(f.command('pair'),true),false);

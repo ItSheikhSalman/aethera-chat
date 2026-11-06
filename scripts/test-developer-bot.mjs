@@ -72,7 +72,7 @@ test('Bot and website share orders, paid-only keys and sender-scoped account sta
   await event(phone,'pay '+id+' SYNTHETIC-A');
   await event(phone,'pay '+id+' SYNTHETIC-A');
   assert.equal((await findManualOrder(id)).status,'SUBMITTED');
-  const notices=(await pendingWhatsAppNotifications()).filter(item=>item.orderId===id);assert.equal(notices.length,2);
+  const notices=(await pendingWhatsAppNotifications()).filter(item=>item.orderId===id);assert.equal(notices.length,4);
   assert(notices.every(item=>item.type==='payment_review'));
   const notice=notices.find(item=>item.to===admin);
   await markWhatsAppNotificationDelivered({id:notice.id,messageId:'SYNTHETIC_REVIEW'});
@@ -88,6 +88,30 @@ test('Bot and website share orders, paid-only keys and sender-scoped account sta
   const {raw,record}=await issueKey({name:'Synthetic key',email:accountEmail(phone)});assert(await verifyKey(raw));
   await revokeKey(record.id,accountEmail(phone));assert.equal(await verifyKey(raw),null);
   assert.equal((await pendingWhatsAppNotifications()).filter(item=>item.type==='plan_activation'&&item.orderId===id).length,1);
+});
+
+test('Plan selection queues one request per admin; only delivered quoted admin approval activates without a transaction field',async()=>{
+  const customer='12025550108';
+  const purchase=await event(customer,'buy developer month'), id=purchase.replies[0].match(/MV[A-F0-9]{16}/)[0];
+  await event(customer,'buy developer month');
+  const notices=(await pendingWhatsAppNotifications()).filter(item=>item.orderId===id);assert.equal(notices.length,2);
+  assert(notices.every(item=>item.type==='payment_review'&&item.text.includes('Confirm receipt')));
+  assert.equal((await findManualOrder(id)).status,'PENDING');assert.equal(await getSubscription(accountEmail(customer)),null);
+  const notice=notices.find(item=>item.to===admin);
+  assert.deepEqual((await event(admin,'done',{replyTo:'NOT_DELIVERED'})).replies,[]);
+  await markWhatsAppNotificationDelivered({id:notice.id,messageId:'SELECTION_REVIEW'});
+  assert.deepEqual((await event(customer,'done',{replyTo:'SELECTION_REVIEW'})).replies,[]);
+  await event(admin,'done',{replyTo:'SELECTION_REVIEW'});
+  const first=await getSubscription(accountEmail(customer));assert.equal(first.planId,'developer');
+  await event(admin,'done',{replyTo:'SELECTION_REVIEW'});assert.equal((await getSubscription(accountEmail(customer))).expiresAt,first.expiresAt);
+  assert.equal((await findManualOrder(id)).transactionId,undefined);
+  const billing=await readStore('billing',{});assert.equal(billing.audit.filter(item=>item.orderId===id).length,1);
+  assert.equal(billing.whatsappNotifications.filter(item=>item.orderId===id&&item.type==='plan_activation').length,1);
+  const pending=await event(customer,'buy business month'), expiredId=pending.replies[0].match(/MV[A-F0-9]{16}/)[0];
+  const pendingNotice=(await readStore('billing',{})).whatsappNotifications.find(item=>item.orderId===expiredId&&item.to===admin);
+  await markWhatsAppNotificationDelivered({id:pendingNotice.id,messageId:'EXPIRED_REQUEST'});
+  await updateStore('billing',{},data=>{data.orders.find(item=>item.orderId===expiredId).expiresAt=new Date(Date.now()-1).toISOString();});
+  await event(admin,'done',{replyTo:'EXPIRED_REQUEST'});assert.equal((await findManualOrder(expiredId)).status,'PENDING');
 });
 
 test('Rejection notifies only the customer, remains idempotent and never activates or exposes another account',async()=>{

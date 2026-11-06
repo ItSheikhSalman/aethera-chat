@@ -3,7 +3,10 @@ name: signaling-health-check
 on:
   # Owner-requested external health ping; GitHub schedules are best-effort.
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '2-59/5 * * * *'
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keep-alive.yml']
   workflow_dispatch:
 
 permissions: {}
@@ -17,7 +20,7 @@ jobs:
     # Missing visibility metadata must also fail closed.
     if: ${{ github.repository == 'ItSheikhSalman/aethera-chat' && toJSON(github.event.repository.private) == 'false' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     steps:
       - name: Check signaling health
         shell: bash
@@ -25,7 +28,8 @@ jobs:
           set -euo pipefail
           http_status="$(curl --fail --silent --show-error \
             --proto '=https' --tlsv1.2 \
-            --connect-timeout 15 --max-time 90 --max-filesize 65536 \
+            --connect-timeout 15 --max-time 75 --max-filesize 65536 \
+            --retry 1 --retry-all-errors --retry-delay 5 \
             --output "$RUNNER_TEMP/signaling-health.json" \
             --write-out '%{http_code}' \
             'https://muvlk.onrender.com/healthz')"

@@ -37,6 +37,7 @@ export async function handleMessage({ from, text = '', replyTo, name }) {
     else {
       const order = await createManualOrder({ phone, name, planId: command.planId, interval: command.interval, methodId });
       result.replies.push(orderSummary(order) + '\nPayment method: ' + order.methodName + '\n' + order.paymentInstructions
+        + '\n\nYour plan request is queued for the administrator. They can confirm payment and activate it by replying done.'
         + '\n\nAfter paying, send pay ' + order.orderId + ' <transaction ID>. Never send passwords or OTPs as a payment reference.'
         + '\nOr open: ' + url + '/checkout/' + order.orderId);
     }

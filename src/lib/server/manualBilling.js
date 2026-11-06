@@ -40,6 +40,14 @@ export async function createManualOrder({ phone, name, planId, interval = 'month
     if (data.orders.filter(o => o.phone === phone && ['PENDING', 'SUBMITTED'].includes(o.status) && Date.parse(o.expiresAt) > Date.now()).length >= 5) throw new Error('You already have five open orders. Complete an existing order first.');
     const record = { orderId: 'MV' + crypto.randomBytes(8).toString('hex').toUpperCase(), phone, customerName: normalizeWhatsAppName(name), email: accountEmail(phone), planId: plan.id, interval, amount: getPlanPrice(plan, interval), currency: 'USD', methodId, methodName: method.name, paymentInstructions: method.instructions, provider: 'whatsapp', status: 'PENDING', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString() };
     data.orders.unshift(record);
+    for (const admin of adminNumbers()) appendWhatsAppNotification(data, {
+      id: record.orderId + ':request:' + admin, type: 'payment_review', to: admin, orderId: record.orderId,
+      text: 'New plan request.\nCustomer name: ' + (record.customerName || 'Not provided') + '\nCustomer number: +' + phone
+        + '\nOrder: ' + record.orderId + '\nPlan: ' + plan.name + ' / ' + (interval === 'year' ? 'Yearly' : 'Monthly')
+        + '\nAmount: $' + record.amount + ' USD\nPayment method: ' + record.methodName
+        + '\n\nNo payment reference has been submitted yet. Confirm receipt of this payment independently before approving.'
+        + '\nReply to this message with done to confirm payment and activate the plan, or reject <reason>.',
+    });
     return record;
   });
 }
@@ -70,7 +78,8 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
     const order = data.orders.find(o => o.orderId === orderId && o.provider === 'whatsapp');
     if (!order) throw new Error('Order not found.');
     if (order.status === (approve ? 'PAID' : 'REJECTED')) return order;
-    if (order.status !== 'SUBMITTED') throw new Error('A submitted payment is required before review.');
+    if (!['PENDING', 'SUBMITTED'].includes(order.status)) throw new Error('An open payment request is required before review.');
+    if (order.status === 'PENDING' && !(Date.parse(order.expiresAt) > Date.now())) throw new Error('This plan request has expired.');
     const now = new Date().toISOString();
     Object.assign(order, { status: approve ? 'PAID' : 'REJECTED', reviewedAt: now, reviewedBy: admin, reviewReason: String(reason || '').slice(0, 500) });
     if (approve) {
@@ -90,5 +99,5 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
 }
 export async function pendingReviews(admin) {
   if (!adminNumbers().includes(normalizePhone(admin))) throw new Error('Administrator access required.');
-  return (await readStore(STORE, EMPTY)).orders.filter(o => o.provider === 'whatsapp' && o.status === 'SUBMITTED').slice(0, 30);
+  return (await readStore(STORE, EMPTY)).orders.filter(o => o.provider === 'whatsapp' && (o.status === 'SUBMITTED' || (o.status === 'PENDING' && Date.parse(o.expiresAt) > Date.now()))).slice(0, 30);
 }

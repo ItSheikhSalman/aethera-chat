@@ -1,5 +1,38 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: simpler connect and plan-request approval
+
+Owner enrollment is now complete from the owner's authenticated-dashboard
+screenshot. Do not repeat bootstrap. The owner supplied the actual Supabase
+Connect pooler hostname in chat; do not ask for the project ID or phone numbers.
+Production worker credentials/TLS, independent backup destination/custodian and
+real restore receipt still lack verification. Local private ACL/provider access
+remain unavailable; do not bypass them or claim WhatsApp is connected.
+
+The latest requested source change shows one Connect WhatsApp card and collapses
+technical configuration/recovery/billing under Advanced settings. The new narrow
+connect action uses one existing action-bound owner verification and checks the
+database/state/recovery before pairing or registered recovery. Signed control,
+expiry, separate pairing/runtime flags, lease/replay and post-pair recovery stay.
+
+Plan selection now queues an admin request immediately in both channels. Only a
+verified allowlisted administrator's reply to its delivered review can confirm
+payment with done. Pending requests need no submitted transaction reference but
+must be unexpired; developers cannot approve themselves. Selection itself does
+not mark payment received. Existing pay/reference and duplicate guards remain.
+
+Health checks retain a five-minute public-repository schedule, shifted away from
+minute zero, plus one bounded cold-start retry. No paid infrastructure or promise
+of continuous Render Free availability. Hosted scheduling remains unverified.
+
+Local production build, disabled-production HTTP, owner mobile/desktop/light/dark
+and accessibility, developer browser/OTP/payment/keys, HTTP billing, owner/runtime
+and developer security checks pass. Evidence: artifacts/owner-browser-suou57 and
+artifacts/simple-bot-build; logs use artifacts/simple-bot-*. No real messages,
+payments, provider settings, credentials, schema, or private roots were changed.
+Publish the reviewed feature commit and require its hosted CI before main release;
+website and worker must use matching code for connect. Preserve unrelated notes.
+
 ## Latest checkpoint: owner enrollment expiry and retry recovery
 
 The owner reports rejected authenticator codes, too many attempts and a missing

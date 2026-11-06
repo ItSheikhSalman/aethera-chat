@@ -60,7 +60,7 @@ test('Real owner handlers enforce MFA/CSRF, encrypted persistence, replay-safe w
   await worker();assert.equal((await action('verify')).status,200);
   command=(await worker()).command;assert.equal(command.action,'verify');assert.equal((await worker()).command,null,'Delivered work is never redelivered');
   await worker({completed:command.id,ok:true});
-  assert.equal((await action('pair')).status,200);command=(await worker()).command;
+  assert.equal((await action('connect')).status,200);command=(await worker()).command;assert.equal(command.action,'connect');
   await worker({completed:command.id,ok:true,pairingId:command.id,status:{connection:'pairing',qr:'data:image/png;base64,AAAA'}});
   const ownerView=await (await request('status',{cookie})).json();assert.equal(ownerView.status.qr,'data:image/png;base64,AAAA');
   assert(!JSON.stringify(ownerView).includes(config.botNumber));assert(!JSON.stringify(ownerView).includes(secret));

@@ -29,13 +29,16 @@ cannot repair a crashed build or an exhausted allocation.
 ## Scheduled health checks
 
 At the owner's request, the existing `.github/workflows/keep-alive.yml` runs an
-external health check every five minutes and also supports manual dispatch.
+external health check every five minutes, offset from the top of the hour, and
+also supports manual dispatch and a main-branch update to this workflow.
 It runs on GitHub, independently of the owner's PC and Render's process. Each
 run requests only `https://muvlk.onrender.com/healthz`, verifies TLS, requires
 HTTP 200 and JSON `status: ok`, and logs only a sanitized result. It uses no
 secrets, checkout, write token, bot endpoint or deployment command. The previous
-`KEEPALIVE_URL` override is no longer used. There is one request per run, bounded
-by 90 seconds and a 64 KiB response limit; redirects and unhealthy responses fail.
+`KEEPALIVE_URL` override is no longer used. Each attempt is bounded by 75 seconds
+and a 64 KiB response limit. One retry after five seconds accommodates a failed
+cold start; the job is bounded by three minutes. Redirects fail, and a final
+unhealthy response fails the job.
 
 The job runs only in the canonical public repository on a standard Ubuntu
 runner. Private repositories and missing visibility metadata skip the job to

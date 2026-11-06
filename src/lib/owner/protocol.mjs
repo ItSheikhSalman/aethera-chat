@@ -1,5 +1,5 @@
 // Shared wire types contain no environment access or private key material.
-export const OWNER_ACTIONS = Object.freeze(['configure', 'verify', 'pair', 'cancel', 'disconnect', 'recover', 'recovery-proof', 'billing']);
+export const OWNER_ACTIONS = Object.freeze(['configure', 'verify', 'connect', 'pair', 'cancel', 'disconnect', 'recover', 'recovery-proof', 'billing']);
 export class OwnerError extends Error {
   constructor(code = 'UNAVAILABLE', status = 503, retryAfterSeconds) {
     super(code); this.code = code; this.status = status;
