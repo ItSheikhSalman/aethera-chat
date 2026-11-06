@@ -3,11 +3,11 @@
 MUVLK (package name: `securevault-chat`) provides peer-to-peer encrypted chat and video/audio
 calls, a developer workspace, and a standalone WhatsApp bot. Messages, files and media travel
 between browsers using WebRTC. A signaling server helps peers connect; coturn provides a relay
-when a direct path cannot be formed. OTPs and rate limits remain in process memory. Room access,
-account billing, hashed API keys and session revocations use persistent encrypted files. Run a single
-long-running Next.js process until shared storage is added.
+when a direct path cannot be formed. Room access, OTPs, account billing, hashed API keys and
+session revocations use encrypted local files for development and the shared PostgreSQL
+backend on hosted deployments.
 
-- **Tech stack:** Next.js 15.5.25 (App Router), React 18.3.1, native WebRTC, a standalone Node.js
+- **Tech stack:** Next.js 15.5.28 (App Router), React 18.3.1, native WebRTC, a standalone Node.js
   WebSocket signaling server, and a coturn TURN/STUN relay.
 - **Cryptography:** hybrid post-quantum key establishment (X25519 + ML-KEM-768/1024, depending on the suite) via the
   [`@noble`](https://github.com/paulmillr/noble-curves) libraries, a continuous hybrid message
@@ -38,25 +38,33 @@ The canonical checkout on this workstation is `D:\MuvlkSecrets\muvlk-call-ui`.
 See [workspace layout and recovered history](docs/PROJECT_CONSOLIDATION.md) for
 module locations, local configuration and the protected consolidation archives.
 
-```bash
-npm install
+Install Node.js 22 or 24 LTS, open a terminal in this folder, and run:
 
-# Start the full local stack (Next.js on :3000 + signaling server on :8080)
+```bash
 npm run dev
 ```
 
-Then open http://localhost:3000.
+The first run installs missing website, signaling and bot dependencies from their lockfiles;
+internet access is needed for that installation. Later runs use the installed packages.
+The launcher creates local settings once and starts all three services. Open the website
+and WhatsApp panel URLs printed in the terminal (normally ports 3000 and 3001).
+Occupied ports are handled automatically without stopping other projects.
 
-For the admin bot panel, run `npm run bot` and open http://127.0.0.1:3001. Sign in using
-`services/whatsapp-bot/admin-password.txt`, then configure administrator numbers and payment
-details and pair the bot account. See [bot setup](services/whatsapp-bot/README.md). Customers use
-`/developer` and WhatsApp; they have no access to bot settings or payment approval.
+The local bot panel password is in `.local/bot/admin-password.txt`; the terminal
+prints its location. Configure your number and scan WhatsApp there. A fresh source copy
+contains no logged-in WhatsApp account, provider keys, real payment details or production data.
+WhatsApp requires internet and a real phone scan; relay-only calls require configured TURN.
+Ctrl+C stops this launcher's services. `npm run dev -- --check` runs the local HTTP startup
+checks and exits. See [portable setup](docs/PORTABLE_LOCAL_SETUP.md).
+
+Local settings, encrypted account data and WhatsApp auth stay under `.local/`.
+Older `data/` or bot settings folders are not imported automatically.
 
 ### Scripts
 
 | Script | Command | Purpose |
 |--------|---------|---------|
-| `npm run dev` | `node scripts/dev-full.mjs` | Runs Next.js **and** the local signaling server together |
+| `npm run dev` | `node scripts/dev-full.mjs` | Installs missing dependencies and runs website, signaling and local bot |
 | `npm run signaling` | `node services/signaling-server/server.js` | Runs the signaling server on its own |
 | `npm run bot` | `node services/whatsapp-bot/server.mjs` | Standalone bot and admin panel on :3001 |
 | `npm run build` | `next build` | Production build |

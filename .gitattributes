@@ -1,0 +1,3 @@
+# Source exports must not carry a workstation's environment configuration.
+**/.env* export-ignore
+**/.env.example -export-ignore

@@ -8,6 +8,8 @@
     "dev:full": "node scripts/dev-full.mjs",
     "dev:all": "node scripts/dev-full.mjs --with-bot",
     "dev:next": "next dev",
+    "export:source": "node scripts/export-source.mjs",
+    "test:local": "node --test scripts/test-local-bootstrap.mjs",
     "signaling": "node services/signaling-server/server.js",
     "services:combined": "node services/signaling-server/combined.mjs",
     "test:bot": "npm --prefix services/whatsapp-bot test",

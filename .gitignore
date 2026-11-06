@@ -9,6 +9,8 @@ node_modules/
 # testing
 /coverage
 /artifacts/
+/exports/
+/.local/
 /test-results/
 /playwright-report/
 /backups/
