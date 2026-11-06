@@ -29,14 +29,15 @@ Pairing requires the account owner's phone. The bot does not impersonate an acco
 
 - Enter your WhatsApp number at /developer and send only login or otp to the bot. Matching is case insensitive; ordinary messages, commands with extra words and attachments are ignored.
 - Enter the eight-digit code on the website with the same number. It expires in 10 minutes and works once. Successful website sign-in sends a Login successful message automatically.
-- Select a monthly or yearly plan on the website. The payment page shows the amount and account instructions.
+- Select a monthly or yearly plan on the website, or send `plans`, `methods` and `buy <plan> <month|year> <method>` to the bot. Both channels use the same orders, prices and payment instructions.
 - Enter only the payment transaction ID. There is no screenshot upload or receipt storage.
-- Click Confirm payment. Payment details go only to the configured administrator number, with the customer name and verified phone number. The customer receives no payment-details notification.
+- Click Confirm payment, or send `pay <order ID> <transaction ID>`. Review details go only to configured administrators, with the customer name and verified phone number. No unsolicited customer payment-details notification is sent.
 - Wait for approval. The website refreshes payment status and the bot sends a Plan activated successfully message when the plan is active.
+- Send `orders`, `order <order ID>` or `account` for your own status. `keys` links to secure website key management. Send `help` for the complete command list.
 
 ## Administrator workflow
 
-The review message contains the customer number, selected plan and period, amount, payment method and transaction ID. Check the transaction in the actual receiving account. Reply directly to that specific WhatsApp message with the single word done to approve the order.
+The review message contains the customer number, selected plan and period, amount, payment method and transaction ID. Check the transaction in the actual receiving account. Reply directly to that specific WhatsApp message with the single word done to approve the order, or `reject <reason>` to reject it and notify the customer.
 
 Only configured administrators can approve, and the quoted WhatsApp message ID must match a recorded review request delivered to that administrator. A standalone done, a fabricated quoted message, an ordinary customer reply, or an old approve command cannot activate a plan. Repeating done does not extend a plan twice. The bot's own account may act as an administrator only if its number is explicitly configured as one.
 

@@ -204,8 +204,9 @@ try {
     assert.equal((await pendingWhatsAppNotifications()).length,0);
     const input={id:'synthetic-event-1',from:'12025550105',text:'otp',name:'Test'};
     const results=await Promise.all(Array.from({length:6},()=>processBotEvent(input)));
-    assert.deepEqual(results[0],results[5]);
-    assert.equal(await child(`const {processBotEvent}=await import('./src/lib/server/botEvents.js');console.log(JSON.stringify(await processBotEvent(input)))`,input),JSON.stringify(results[0]));
+    assert.equal(results.filter(result=>result.replies.length>0).length,1);
+    const suppressed={ok:true,replies:[],notifications:[],forwardProofTo:[]};
+    assert.equal(await child(`const {processBotEvent}=await import('./src/lib/server/botEvents.js');console.log(JSON.stringify(await processBotEvent(input)))`,input),JSON.stringify(suppressed));
   });
   await check('Session and API-key revocations survive a fresh process and pool restart', async () => {
     token=signSession({phone:order.phone,email:order.email,authMethod:'whatsapp'});assert.ok(await verifySession(token));await revokeSession(token);assert.equal(await verifySession(token),null);

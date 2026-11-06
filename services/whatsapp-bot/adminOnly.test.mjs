@@ -5,15 +5,18 @@ import {createNotificationDelivery} from './delivery.mjs';
 import {botDatabaseOptions} from './remoteStore.mjs';
 import {verifyBotDatabaseConnection} from './verify-database-connection.mjs';
 
-test('Private bridge rejects developer commands, outsiders and an empty/malformed allowlist before HTTP',async()=>{
-  for(const text of ['login','otp','LOGIN',' OTP '])assert.equal(isBotCommand({conversation:text}),false);
+test('Developer commands are accepted while outsider reviews and invalid allowlists are rejected before HTTP',async()=>{
+  for(const text of ['login','otp','LOGIN',' OTP ','plans','buy developer month'])assert.equal(isBotCommand({conversation:text}),true);
   const event={id:'event',from:'12025550101',text:'done',replyTo:'review'};
   const config={apiUrl:'https://example.test',bridgeSecret:'synthetic',adminNumbers:'12025550101'};
   for(const [item,settings] of [
-    [{...event,text:'otp'},config],[{...event,text:'login'},config],
+    [{...event,text:'otp 12025550109'},config],[{...event,text:'login now'},config],
     [{...event,from:'12025550109'},config],[event,{...config,adminNumbers:''}],
     [event,{...config,adminNumbers:'12025550101,invalid'}],[{...event,replyTo:''},config],
   ])await assert.rejects(sendEvent(item,settings,()=>assert.fail('Forbidden command made an HTTP request')));
+  for (const text of ['otp','login','plans','methods','buy developer month','orders','account','keys']) {
+    await sendEvent({...event,from:'12025550109',text},config,async()=>Response.json({ok:true,replies:[]}));
+  }
   await assert.rejects(sendEvent(event,config,async()=>Response.json({ok:true,replies:['valid'],notifications:[{to:'12025550109',text:'never sent'}]})),/administrator recipient/);
 });
 
@@ -46,17 +49,21 @@ test('Restricted credential probe verifies TLS and exact metadata without invoki
   }
 });
 
-test('Outbox delivers only allowlisted payment reviews and does not ACK or record OTP/customer items',async()=>{
+test('Outbox delivers approved service notifications but never OTPs, unknown types or outsider payment reviews',async()=>{
   let ledger={};const sent=[],acked=[];
   const items=[{id:'good',to:'12025550101',type:'payment_review',text:'review'},
     {id:'otp',to:'12025550101',type:'otp',text:'synthetic'},
-    {id:'outsider',to:'12025550109',type:'payment_review',text:'review'}];
+    {id:'outsider',to:'12025550109',type:'payment_review',text:'review'},
+    {id:'login',to:'12025550109',type:'login_success',text:'signed in'},
+    {id:'activation',to:'12025550109',type:'plan_activation',text:'active'},
+    {id:'rejection',to:'12025550109',type:'plan_rejected',text:'rejected'},
+    {id:'unknown',to:'12025550109',type:'arbitrary',text:'never send'}];
   const delivery=createNotificationDelivery({config:()=>({apiUrl:'https://example.test',adminNumbers:'12025550101'}),connected:()=>true,
     storage:{read:async()=>ledger,write:async v=>{ledger=structuredClone(v);}},
     send:async to=>{sent.push(to);return {key:{id:'MESSAGE'}};},
     fetcher:async(_url,options)=>options?.method==='POST'?(acked.push(JSON.parse(options.body).id),{ok:true}):{ok:true,json:async()=>({notifications:items})}});
   await assert.rejects(delivery.pump(),/reconciliation/);
-  assert.deepEqual(sent,['12025550101']);assert.deepEqual(acked,['good']);assert.deepEqual(Object.keys(ledger),['good']);
+  assert.deepEqual(sent,['12025550101','12025550109','12025550109','12025550109']);assert.deepEqual(acked,['good','login','activation','rejection']);assert.deepEqual(Object.keys(ledger),acked);
 });
 
 test('Supavisor session/transaction URLs bind the dedicated role to the expected project and enforce TLS',()=>{

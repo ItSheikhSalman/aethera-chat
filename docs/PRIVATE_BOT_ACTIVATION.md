@@ -191,21 +191,22 @@ loss. A crash retains its durable non-expiring lease. An operator must prove the
 old writer is gone and reconcile uncertain sends/website ACKs before any scoped
 lease recovery or restore. Do not replay stale inbox/ledger snapshots.
 
-## Admin-only release and one Render service
+## Developer service, private administration and one Render service
 
-The worker now accepts only allowlisted, verified senders' contextual `done`
-approvals and sends only allowlisted payment reviews/replies. It ignores
-`login`/`otp` for everyone, including admins. Unverified alternate LID identities,
-outsider chats and empty/malformed allowlists are denied before bridge calls.
-The website outbox supports authenticated `X-Muvlk-Bot-Scope: admin-only`
-filtering before pagination, so preserved customer notifications cannot starve
-payment reviews. Excluded historical items are not sent, ACKed or deleted.
+The owner's November 6 requirement supersedes the earlier admin-only transport:
+verified direct senders can request `otp`/`login`, plans, their own orders and
+payment review. The website remains the login verifier and API-key workspace.
+Payment decisions still require an allowlisted sender replying to that sender's
+recorded review message. `done` approves; `reject <reason>` rejects. Neither
+developer authentication nor a phone number in a message grants owner access.
 
-The existing website OTP routes remain unchanged for compatibility; this private
-bot cannot supply their WhatsApp login transport. No replacement developer login
-channel was implemented here. Release the reviewed website outbox filter before
-enabling this worker. Normal developer authentication needs a separately usable
-website channel; do not claim this private bot provides one.
+See [developer bot commands](WHATSAPP_DEVELOPER_WORKFLOW.md). The worker uses
+the authenticated `developer-service` outbox scope for login-success and payment
+outcome notifications as well as allowlisted reviews. OTP replies are never
+queued in the outbox or retained in the website event-response cache. Unverified
+LIDs, group commands, OTP recipient arguments and invalid admin configuration
+fail closed. Historical customer payment-detail notifications remain excluded.
+The old `admin-only` outbox scope remains compatible with older workers.
 
 See [Render configuration](RENDER_PRIVATE_BOT_CONFIGURATION.md) for the exact
 variables and commands. Keep bot disabled and Auto-Deploy OFF. Required remaining

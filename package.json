@@ -11,6 +11,7 @@
     "signaling": "node services/signaling-server/server.js",
     "services:combined": "node services/signaling-server/combined.mjs",
     "test:bot": "npm --prefix services/whatsapp-bot test",
+    "test:developer:bot": "node --test scripts/test-developer-bot.mjs",
     "test:owner": "node --test scripts/test-owner-auth.mjs scripts/test-owner-disabled.mjs scripts/test-owner-http.mjs services/whatsapp-bot/ownerController.test.mjs services/whatsapp-bot/ownerStatePreparation.test.mjs services/whatsapp-bot/remoteState.test.mjs services/whatsapp-bot/remoteRuntime.test.mjs services/signaling-server/botWorker.test.mjs services/signaling-server/combined.test.mjs services/signaling-server/startup.test.mjs",
     "test:owner:browser": "node scripts/test-owner-browser.mjs",
     "test:owner:production": "node scripts/test-owner-production.mjs",

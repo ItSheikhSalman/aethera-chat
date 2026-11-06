@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import { privateEndpoint } from './security.mjs';
 import { writeDurableJSON } from './durableFiles.mjs';
-import { isAdmin, isAdminNotification } from './adminPolicy.mjs';
+import { isAdmin, isServiceNotification } from './adminPolicy.mjs';
 
 export function createNotificationDelivery({ config, connected, send, ledgerFile, fetcher = fetch, storage }) {
   let running = false, ledger, startedAt = null, lastSuccessAt = null, lastError = false, pending = 0;
@@ -41,7 +41,7 @@ export function createNotificationDelivery({ config, connected, send, ledgerFile
       await loadLedger();
       const settings = config();
       const base = privateEndpoint(settings.apiUrl);
-      const headers = { Authorization: 'Bearer ' + settings.bridgeSecret, 'X-Muvlk-Bot-Scope': 'admin-only' };
+      const headers = { Authorization: 'Bearer ' + settings.bridgeSecret, 'X-Muvlk-Bot-Scope': 'developer-service' };
       const response = await fetcher(base + '/api/wa/outbox', { headers, signal: AbortSignal.timeout(10000), redirect: 'error' });
       if (!response.ok) throw new Error('Website notifications are unavailable (' + response.status + ').');
       // The backend serves at most twenty bounded notification records.
@@ -59,9 +59,9 @@ export function createNotificationDelivery({ config, connected, send, ledgerFile
       for (const item of notifications) {
         if (!connected()) break;
         if (!item || !/^[a-zA-Z0-9_.:-]{1,200}$/.test(item.id) || !/^[1-9][0-9]{7,14}$/.test(item.to) || typeof item.text !== 'string' || item.text.length > 4000) throw new Error('Invalid notification.');
-        if (!isAdminNotification(item, settings.adminNumbers)) {
-          // Never acknowledge, send or erase a disallowed/legacy customer item.
-          failure ||= new Error('Non-administrator outbox item requires reconciliation.');
+        if (!isServiceNotification(item, settings.adminNumbers)) {
+          // OTPs are direct sender-bound replies, never replayed from the outbox.
+          failure ||= new Error('Unsupported or unauthorized outbox item requires reconciliation.');
           continue;
         }
         try {

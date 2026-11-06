@@ -199,7 +199,9 @@ handoff authorizes live connections. Keep both `MUVLK_BOT_ENABLED=0` and
    Repeat the independent recovery check into a new empty isolated database,
    upload the resulting receipt and verify again. Only after separate activation
    approval may `MUVLK_BOT_ENABLED=1` and a fresh dashboard recovery approval
-   start the bot. Normal developers continue to use the website only.
+   start the bot. Developers can request login codes and manage their own plan
+   orders through WhatsApp or the website; owner management stays private.
+   See `WHATSAPP_DEVELOPER_WORKFLOW.md` for the current command boundary.
 
 Do not rerun schema initialization against the existing Supabase project. Never
 point the isolated restore admin URL at a hosted database; the tool refuses that.

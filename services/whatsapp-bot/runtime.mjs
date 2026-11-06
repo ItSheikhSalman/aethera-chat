@@ -11,7 +11,8 @@ import { useEncryptedAuthState } from './authState.mjs';
 import { createBotMonitor } from './monitor.mjs';
 import { createEventInbox } from './inbox.mjs';
 import { writeDurableJSONSync } from './durableFiles.mjs';
-import { isAdmin } from './adminPolicy.mjs';
+import { isAdmin, isAdminEvent, isBotEvent } from './adminPolicy.mjs';
+import { parseBotCommand } from './commands.mjs';
 
 let activeRuntime = false;
 export function createBotRuntime({ basePath = '', controlEnabled = true, probeStorage = async () => { try { await fs.promises.access(settingsFile, fs.constants.R_OK | fs.constants.W_OK); return true; } catch { return false; } }, monitorEnabled = process.env.WHATSAPP_MONITOR_ENABLED === '1', monitorIntervalMs = Number(process.env.WHATSAPP_MONITOR_INTERVAL_MS || '300000'), connectionFactory = createWhatsAppConnection, remoteState } = {}) {
@@ -62,7 +63,7 @@ const connection = connectionFactory({
       if (message.key.fromMe) {
         const ownText = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
         const ownPhone = connection.status().phone;
-        if (ownText.toLowerCase() !== 'done' || !isAdmin(ownPhone, config().adminNumbers)) continue;
+        if (parseBotCommand(ownText, content?.extendedTextMessage?.contextInfo?.stanzaId)?.kind !== 'review' || !isAdmin(ownPhone, config().adminNumbers)) continue;
       }
       const deliveryId = jid + ':' + message.key.id;
       if (delivered.has(deliveryId)) continue;
@@ -70,18 +71,20 @@ const connection = connectionFactory({
       try {
         monitor?.eventStarted();
         let recipient = jid.endsWith('@s.whatsapp.net') ? jid : await client.signalRepository?.lidMapping?.getPNForLID(jid);
-        if (!recipient?.endsWith('@s.whatsapp.net') || !isAdmin(recipient.split('@')[0].split(':')[0], config().adminNumbers)) continue;
+        if (!recipient?.endsWith('@s.whatsapp.net') || !/^[1-9][0-9]{7,14}$/.test(recipient.split('@')[0].split(':')[0])) continue;
+        if (message.key.fromMe && !isAdmin(recipient.split('@')[0].split(':')[0], config().adminNumbers)) continue;
         const sender = message.key.fromMe ? connection.status().phone + '@s.whatsapp.net' : recipient;
         const event = eventFromMessage(message, sender.split('@')[0].split(':')[0], content);
         if (!event) continue;
         // Reject administration locally before writing an inbox event or
         // contacting the website; the website independently checks it again.
-        if (!isAdmin(event.from, config().adminNumbers)) continue;
+        if (!isBotEvent(event, config().adminNumbers)) continue;
+        const administration = isAdminEvent(event, config().adminNumbers);
         authorized = true;
         const processed = await inbox.processEvent(deliveryId, async () => {
-        if (event.text.toLowerCase() === 'done') await delivery.acknowledgeReply(event.from, event.replyTo);
+        if (administration) await delivery.acknowledgeReply(event.from, event.replyTo);
         const result = await sendEvent(event, config());
-        if (event.text.toLowerCase() === 'done') void flushNotifications();
+        if (administration || parseBotCommand(event.text, event.replyTo)?.kind === 'pay') void flushNotifications();
         for (const text of result.replies || []) { if (!await probeStorage()) throw new Error('Storage unavailable.'); await client.sendMessage(jid, { text }, { quoted: message }); }
         for (const notification of result.notifications || []) {
           const to = phoneNumber(notification.to);

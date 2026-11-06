@@ -9,7 +9,8 @@ encrypted multi-file session keys, local admin settings, login/OTP commands,
 contextual `done` replies and existing message templates are retained.
 No real WhatsApp messages or payments are used by automated tests.
 
-Only `login`, `otp` and contextual administrator `done` commands are forwarded.
+Exact developer commands and contextual administrator review commands are
+forwarded; see [the command reference](WHATSAPP_DEVELOPER_WORKFLOW.md).
 OTP verification, payment transaction validation, administrator authorization,
 subscription transitions and the notification outbox belong to Next.js.
 An administrator must independently check the payment in the receiving account.
@@ -91,7 +92,8 @@ the temporary file, rename atomically and flush the directory on Linux. Incoming
 command IDs are hashed and committed before invoking the website or replying.
 Successful commands become complete; failure or crash leaves uncertain/processing
 state. Replayed IDs are suppressed across restart. OTP recipients can send a new
-command if a request was interrupted; old responses are not persisted.
+command if a request was interrupted; OTP replies are not persisted in the
+event-response cache, and duplicate events do not return a prior code.
 
 Notifications use a committed `sending` intent before WhatsApp send, then a
 returned message ID, then website acknowledgement. An ACK failure retries the

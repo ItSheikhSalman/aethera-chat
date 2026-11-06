@@ -1,5 +1,34 @@
 # Chat and video work: continuation memory
 
+## Latest checkpoint: developer WhatsApp OTP and shared billing restored
+
+The owner's November 6 request supersedes the earlier admin-only message policy.
+On `feature/private-admin-bot-activation`, developer `otp`/`login` now reaches
+the existing website verifier. Shared plans/orders/payment requests work from
+both channels; contextual approve/reject remains allowlisted-admin-only.
+Read `docs/WHATSAPP_DEVELOPER_WORKFLOW.md`. The shared parser ships inside the
+bot directory so standalone packaging still works. Owner authentication,
+activation gates, encryption roots and database schemas remain unchanged.
+
+Local tests pass: developer command/security 5, owner 40, SDK 28, signaling 64,
+documentation 175, crypto 315, website OTP/billing HTTP and production browser,
+encrypted billing compatibility, production build and disabled-production HTTP.
+Bot coverage: 51 tests pass across the initial run and corrected remote-runtime
+policy test; four unchanged Windows private-file/backup tests are blocked by
+PowerShell script-execution policy. No policy/ACL bypass was applied.
+The changed real-PostgreSQL replay assertions need the disposable PG runner;
+fresh hosted PostgreSQL behavior is not claimed from file/memory fixtures.
+
+Production is NOT newly activated. GitHub HTTPS remains unreachable from this
+session, and Computer Use reports the browser access host unavailable. No push,
+deployment, live WhatsApp traffic, private credential read or production write.
+Existing owner bootstrap is expired; preserve it and start a new 15-minute
+window only once the provider installation/enrollment handoff is ready. Runtime
+TLS/pins/bridge checks and a real authorized independent restore remain gates.
+The owner was asked for the exact backup destination and key custodian; do not
+invent one. Preserve the two pre-existing untracked activation reports and the
+pre-existing opening access-handoff note in PRIVATE_BOT_ACTIVATION.md.
+
 ## Latest checkpoint: GharWork handoff and free coturn preparation
 
 Read `docs/GHARWORK_MUVLK_INTEGRATION_GUIDE.md` and the latest section of

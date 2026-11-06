@@ -59,3 +59,39 @@ test('Unknown senders cannot dispatch administrator commands; allowlisted review
     if(previousApi===undefined)delete process.env.MUVLK_API_URL;else process.env.MUVLK_API_URL=previousApi;
   }
 });
+
+test('Developer OTP uses direct or verified LID sender identity, never body, group, self echo or unresolved LID', async () => {
+  let callbacks;
+  const requests = [], replies = [], previousFetch = globalThis.fetch;
+  const previousAdmins = process.env.WHATSAPP_ADMIN_NUMBERS, previousApi = process.env.MUVLK_API_URL;
+  process.env.WHATSAPP_ADMIN_NUMBERS = '12025550101'; process.env.MUVLK_API_URL = 'https://example.test';
+  globalThis.fetch = async (url, options) => {
+    assert.equal(url,'https://example.test/api/wa/webhook');
+    requests.push(JSON.parse(options.body));
+    return Response.json({ok:true,replies:['Synthetic sender-bound response']});
+  };
+  const makeRuntime = () => createBotRuntime({controlEnabled:false,probeStorage:async()=>true,connectionFactory: options => {callbacks=options;return connectionFactory();}});
+  let runtime = makeRuntime();
+  const client = {signalRepository:{lidMapping:{getPNForLID:async jid=>jid==='known@lid'?'12025550103@s.whatsapp.net':undefined}},
+    sendMessage:async(jid,content)=>{replies.push({jid,content});}};
+  const message = (id,jid,text='otp',extra={}) => ({key:{id,remoteJid:jid,...extra},message:{conversation:text},pushName:'12025550199'});
+  const direct=message('developer-direct','12025550102@s.whatsapp.net');
+  try {
+    await runtime.start();
+    await callbacks.onMessages(client,{type:'notify',messages:[
+      message('group','test@g.us'),message('unknown','unknown@lid'),message('self','12025550102@s.whatsapp.net','otp',{fromMe:true}),
+      message('spoof','12025550102@s.whatsapp.net','otp 12025550199'),message('no-id','12025550102@s.whatsapp.net','otp',{id:undefined}),
+    ]});
+    assert.equal(requests.length,0);
+    await callbacks.onMessages(client,{type:'notify',messages:[direct,direct,message('developer-lid','known@lid','login')]});
+    assert.deepEqual(requests.map(event=>event.from),['12025550102','12025550103']);
+    assert.deepEqual(replies.map(reply=>reply.jid),['12025550102@s.whatsapp.net','known@lid']);
+    await runtime.stop(); runtime=makeRuntime(); await runtime.start();
+    await callbacks.onMessages(client,{type:'notify',messages:[direct]});
+    assert.equal(requests.length,2,'Durable inbox suppresses the same OTP command after restart');
+  } finally {
+    await runtime.stop(); globalThis.fetch=previousFetch;
+    if(previousAdmins===undefined)delete process.env.WHATSAPP_ADMIN_NUMBERS;else process.env.WHATSAPP_ADMIN_NUMBERS=previousAdmins;
+    if(previousApi===undefined)delete process.env.MUVLK_API_URL;else process.env.MUVLK_API_URL=previousApi;
+  }
+});

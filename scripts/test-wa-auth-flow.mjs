@@ -18,7 +18,7 @@ const { createManualOrder, submitPaymentProof, reviewPayment } = await import('.
 const { pendingWhatsAppNotifications, markWhatsAppNotificationDelivered } = await import('../src/lib/server/whatsappOutbox.js');
 const { issueKey, verifyKey, revokeKey } = await import('../src/lib/server/apiKeys.js');
 const phone = '923001111111', admin='923009999999';
-for (const text of ['hello','login please','please otp','!login','run','start','code','plans','buy developer month','approve MVFAKE','otp login','plan purchase']) assert.deepEqual((await handleMessage({from:phone,text})).replies,[]);
+for (const text of ['hello','login please','please otp','!login','run','start','code','approve MVFAKE','otp login','plan purchase']) assert.deepEqual((await handleMessage({from:phone,text})).replies,[]);
 const login = await handleMessage({from:phone,text:'login',name:'Ali Test'});
 const code = login.replies[0].match(/\*(\d{8})\*/)?.[1];
 assert.ok(code);

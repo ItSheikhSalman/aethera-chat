@@ -24,7 +24,7 @@ export async function testPostgresHTTP({ owner, runtimeRole, folder }) {
     assert.equal((await request('/api/wa/outbox')).status,401);
     const event={id:'http-login',from:'12025550106',text:'otp',name:'Synthetic HTTP account'};
     const first=await request('/api/wa/webhook',json(event,bridge));assert.equal(first.status,200);const issued=await first.json();
-    assert.deepEqual(await (await request('/api/wa/webhook',json(event,bridge))).json(),issued);
+    assert.deepEqual((await (await request('/api/wa/webhook',json(event,bridge))).json()).replies,[]);
     const code=issued.replies[0].match(/\*(\d{8})\*/)[1];
     const signed=await request('/api/auth/wa/verify-otp',json({phone:event.from,code}));assert.equal(signed.status,200);
     const cookie=signed.headers.get('set-cookie').split(';')[0];assert.ok(signed.headers.get('set-cookie').includes('HttpOnly'));

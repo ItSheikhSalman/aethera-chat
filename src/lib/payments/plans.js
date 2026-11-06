@@ -2,7 +2,7 @@
  * MUVLK plan catalogue. Developer access is PAID-ONLY: there is no free signup.
  * The `community` plan is kept for reference/legacy self-hosting but marked
  * `hidden` so it is never offered for checkout or shown in the developer portal.
- * Payment transaction IDs are submitted on the website and reviewed on WhatsApp.
+ * Payment transaction IDs use shared website/bot billing and require admin review.
  * `apiKeyQuota` is enforced by the API-key store.
  *
  * Each paid plan is billable monthly OR yearly. Yearly is priced at 10x the

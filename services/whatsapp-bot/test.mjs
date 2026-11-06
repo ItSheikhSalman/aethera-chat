@@ -5,7 +5,8 @@ import './delivery.test.mjs';
 import './bridge.test.mjs';
 const event = eventFromMessage({key:{id:'approval'},pushName:'Ali Test'},'923001234567',{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'BOTREVIEW'}}});
 assert.equal(event.text,'done');assert.equal(event.name,'Ali Test');
-for(const text of ['login','OTP','otp','LOGIN','hello','login now','otp please','buy developer month','done','!login']) assert.equal(eventFromMessage({key:{id:'ignored'}},'923001234567',{conversation:text}),null);
+for(const text of ['hello','login now','otp please','done','!login']) assert.equal(eventFromMessage({key:{id:'ignored'}},'923001234567',{conversation:text}),null);
+for(const text of ['login','OTP','otp','LOGIN','buy developer month','plans','account']) assert.equal(eventFromMessage({key:{id:'command'}},'923001234567',{conversation:text}).text,text);
 const reply = eventFromMessage({key:{id:'approval'}},'923001234567',{extendedTextMessage:{text:'done',contextInfo:{stanzaId:'BOTREVIEW'}}});
 assert.equal(reply.replyTo,'BOTREVIEW');
 assert.equal(eventFromMessage({key:{id:'caption'}},'923001234567',{imageMessage:{caption:'login'}}),null);
@@ -16,4 +17,4 @@ await sendEvent(event, { apiUrl: 'https://example.test', bridgeSecret: 'test-sec
   assert.equal(options.headers.Authorization, 'Bearer test-secret');
   return Response.json({ ok: true, replies: [] });
 });
-console.log('PASS: only contextual administrator done replies reach the authenticated website bridge.');
+console.log('PASS: exact developer commands and contextual review replies use the authenticated website bridge.');

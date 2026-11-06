@@ -1,6 +1,7 @@
 import { phoneNumber } from './settings.mjs';
 import { privateEndpoint } from './security.mjs';
-import { isAdmin, isAdminEvent } from './adminPolicy.mjs';
+import { isAdmin, isBotEvent } from './adminPolicy.mjs';
+import { parseBotCommand } from './commands.mjs';
 
 const MAX_RESPONSE_BYTES = 262144;
 const MAX_MESSAGES = 20;
@@ -48,7 +49,7 @@ async function readBridgeResponse(response) {
 export function isBotCommand(content) {
   const text = String(content?.conversation || content?.extendedTextMessage?.text || '').trim();
   const replyTo = content?.extendedTextMessage?.contextInfo?.stanzaId;
-  return text.toLowerCase() === 'done' && typeof replyTo === 'string' && /^[a-zA-Z0-9_.:-]{1,200}$/.test(replyTo);
+  return Boolean(parseBotCommand(text, replyTo));
 }
 
 export function eventFromMessage(message, sender, content) {
@@ -61,7 +62,7 @@ export function eventFromMessage(message, sender, content) {
 }
 
 export async function sendEvent(event, config, fetcher = fetch) {
-  if (!isAdminEvent(event, config.adminNumbers)) throw new Error('Private administrator command required.');
+  if (!isBotEvent(event, config.adminNumbers)) throw new Error('Verified sender or administrator command required.');
   const response = await fetcher(privateEndpoint(config.apiUrl) + '/api/wa/webhook', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + config.bridgeSecret },
     body: JSON.stringify(event), signal: AbortSignal.timeout(15000), redirect: 'error',

@@ -33,6 +33,10 @@ jobs:
       - run: npm run sdk:build
       - run: npm run test:sdk
       - run: npm run test:owner
+      - run: npm run test:bot
+      - run: npm run test:developer:bot
+      - run: node scripts/test-wa-auth-flow.mjs
+      - run: node scripts/test-wa-purchase-flow.mjs
       - run: node scripts/test-source-checkpoint.mjs
       - run: node scripts/audit-source-checkpoint.mjs
       - run: npm run test:docs

@@ -58,7 +58,7 @@ export async function submitPaymentProof({ phone, orderId, transactionId, name }
     Object.assign(order, { status: 'SUBMITTED', transactionId, customerName: order.customerName || normalizeWhatsAppName(name), submittedAt: new Date().toISOString() });
     const plan = getPlan(order.planId), period = order.interval === 'year' ? 'Yearly' : 'Monthly';
     const details = '\nOrder: ' + order.orderId + '\nPlan: ' + plan.name + ' / ' + period + '\nAmount: $' + order.amount + ' USD\nPayment method: ' + order.methodName + '\nTransaction ID: ' + order.transactionId;
-    for (const admin of admins) appendWhatsAppNotification(data, { id: order.orderId + ':review:' + admin, type: 'payment_review', to: admin, orderId, text: 'Plan purchase - approval required.\nCustomer name: ' + (order.customerName || 'Not provided') + '\nCustomer number: +' + phone + details + '\n\nCheck the transaction in your receiving account. Reply to this message with done to approve and activate this plan.' });
+    for (const admin of admins) appendWhatsAppNotification(data, { id: order.orderId + ':review:' + admin, type: 'payment_review', to: admin, orderId, text: 'Plan purchase - approval required.\nCustomer name: ' + (order.customerName || 'Not provided') + '\nCustomer number: +' + phone + details + '\n\nCheck the transaction in your receiving account. Reply to this message with done to approve and activate this plan, or reject <reason> to reject it.' });
     return order;
   });
 }
@@ -84,6 +84,7 @@ export async function reviewPayment({ admin, orderId, approve, reason }) {
     (data.audit ||= []).push({ action: approve ? 'PAYMENT_APPROVED' : 'PAYMENT_REJECTED', orderId, actor: admin, at: now, reason: order.reviewReason });
     const url = botSetting('MUVLK_PUBLIC_URL', 'publicUrl', WEBSITE_ORIGIN).replace(/\/$/, '');
     if (approve) appendWhatsAppNotification(data, { id: order.orderId + ':reviewed:customer', type: 'plan_activation', to: order.phone, orderId, text: 'Plan activated successfully.\nYour ' + getPlan(order.planId).name + ' ' + (order.interval === 'year' ? 'yearly' : 'monthly') + ' plan is now active.\nOpen your workspace: ' + url + '/console' });
+    else appendWhatsAppNotification(data, { id: order.orderId + ':reviewed:customer', type: 'plan_rejected', to: order.phone, orderId, text: 'Payment request rejected.\nOrder: ' + order.orderId + '\nReason: ' + order.reviewReason + '\nReview your order: ' + url + '/checkout/' + order.orderId });
     return order;
   });
 }

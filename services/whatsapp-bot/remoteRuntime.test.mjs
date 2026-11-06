@@ -23,12 +23,12 @@ test('Private runtime wires remote stores, denies nonadmin approvals and provide
     await callbacks.onMessages(client,event('12025550102'));assert.equal(requests,1);
     await callbacks.onMessages(client,event('12025550102'));assert.equal(requests,1);
     for(const phone of ['12025550102','12025550109'])for(const text of ['login','LOGIN','otp','OTP']){
-      await callbacks.onMessages(client,{type:'notify',messages:[{key:{remoteJid:phone+'@s.whatsapp.net',id:'disabled-'+text+phone},message:{conversation:text}}]});
+      await callbacks.onMessages(client,{type:'notify',messages:[{key:{remoteJid:phone+'@s.whatsapp.net',id:'developer-'+text+phone},message:{conversation:text}}]});
     }
-    assert.equal(requests,1,'Developer commands are disabled even for administrators');
+    assert.equal(requests,9,'Both developers and administrators can request sender-bound login codes');
     const lid=event('12025550109');lid.messages[0].key={remoteJid:'123@lid',remoteJidAlt:'12025550102@s.whatsapp.net',id:'spoofed-lid'};
-    await callbacks.onMessages(client,lid);assert.equal(requests,1,'Unverified alternate phone is insufficient');
+    await callbacks.onMessages(client,lid);assert.equal(requests,9,'Unverified alternate phone is insufficient');
     await callbacks.onMessages({...client,signalRepository:{lidMapping:{getPNForLID:async()=>{throw new Error('Synthetic identity lookup failure');}}}},lid);
-    assert.equal(requests,1,'Identity failures must not reply or forward');
+    assert.equal(requests,9,'Identity failures must not reply or forward');
   } finally {await runtime.stop();await state.release();globalThis.fetch=previousFetch;for(const[k,v]of Object.entries(previous)){if(v===undefined)delete process.env[k];else process.env[k]=v;}}
 });
