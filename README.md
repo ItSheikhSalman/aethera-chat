@@ -41,6 +41,9 @@ The project is resolved from `muvlk.vercel.app` and its GitHub repository is che
 before settings are written. No credentials are printed. Database failure stops
 the production update and push; missing encryption keys never trigger a reset.
 The live alias must point to the READY deployment before completion is reported.
+On initialized databases, setup preserves the existing schema grants and
+checkpoint, and performs only necessary record writes. Failures report a redacted
+setup stage and PostgreSQL SQLSTATE, never server exception details or secrets.
 Use `node scripts/finalize-production.mjs --check-config` for a local, read-only
 configuration summary. A missing admin hash is a server configuration issue;
 changing the public website or adding a default password does not fix it.

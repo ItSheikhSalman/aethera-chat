@@ -12,4 +12,4 @@ CREATE TABLE IF NOT EXISTS muvlk_state.records (
   envelope jsonb NOT NULL CHECK (envelope->>'format' = 'muvlk-store-v1'),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
-REVOKE ALL ON ALL TABLES IN SCHEMA muvlk_state FROM PUBLIC;
+REVOKE ALL ON muvlk_state.checkpoint, muvlk_state.records FROM PUBLIC;

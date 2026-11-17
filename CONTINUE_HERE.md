@@ -1,3 +1,31 @@
+# Latest checkpoint: preserve initialized schema during admin setup (2026-11-17)
+
+Owner terminal now verifies both the original encryption root and Supabase TLS.
+The corrected recovery successfully opens every existing encrypted record.
+The verified private key is saved. Setup then fails in setup-supabase.mjs;
+the previous generic catch suppressed the exact stage/SQLSTATE. No main push
+or production variable/deployment update was reached. Do not change the key.
+
+Updated setup to reuse existing tables/grants rather than rerunning CREATE and
+REVOKE, validate their required columns, skip checkpoint INSERT when its row
+exists (ON CONFLICT still requires INSERT privilege), and update only initial
+admin access/missing records in one bounded transaction. Fresh schema REVOKE
+is limited to the two application tables. Existing configured admin hashes,
+account records and grants are preserved. SQL errors now emit safe stage/code
+categories without raw exception messages/details. Actual live failure cause
+remains unconfirmed until a rerun emits the new diagnostic or completes.
+
+19 focused setup/admin/recovery/helper tests and CLI syntax checks pass.
+The six setup tests use an isolated transactional client fixture: no live DB.
+They cover existing schema with forbidden DDL/checkpoint INSERT, rerun without
+writes, fresh setup, malformed schema, redacted denied UPDATE and rollback
+after a write. Existing design/build/browser evidence is unaffected.
+
+Next: owner reruns npm.cmd run finalize:production in normal PowerShell.
+Agent terminal networking remains denied, so no repeated network attempt was
+made. If setup still fails, use its exact stage/code instead of guessing.
+Do not bypass protected files, regenerate encryption roots or reset data.
+
 # Latest checkpoint: verified Vercel secret recovery fix (2026-11-17)
 
 The owner supplied Vercel access and ran finalize:production in their normal
