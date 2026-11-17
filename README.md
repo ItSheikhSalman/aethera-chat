@@ -1,6 +1,11 @@
-# MUVLK Developer Platform
+# MUVLK Website and Developer Platform
 
-A Next.js 15 / React 18 website for developer accounts, admin-managed plans and scoped API access. Users sign up and log in with email and password. Administration lives at /admin and uses a separate password and session.
+A Next.js 15 / React 18 communication website with its original public room
+launcher, chat, calls, screen sharing, developer overview, documentation and
+status pages. The developer account area at /developer uses email/password
+signup and login, admin-managed plans and scoped API access. Administration
+lives at /admin and uses a separate password and session. Portal styles are
+contained within the account routes and do not replace the public website.
 
 Production target: https://muvlk.vercel.app. Local configuration does not update
 Vercel automatically; production must use the same verified Supabase connection,
@@ -25,6 +30,8 @@ credential-free readiness result to `artifacts/supabase-finalize-result.json`.
 
 ## Features
 
+- / and /chat: original public Create/Join room flow and participant access
+- /developers, /docs and /status: original product and documentation navigation
 - /signup and /login: name/email/password signup and email/password login
 - /developer: assigned plan, expiry, API limits, scoped keys, plan requests and password change
 - /admin: searchable users, assign/remove plans, suspend accounts, disable API access, set expiry, delete users, create/edit/disable/delete plans, approve/reject requests, issue/revoke user keys, activity log and admin password change

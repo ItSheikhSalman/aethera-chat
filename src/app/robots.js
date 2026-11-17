@@ -1,1 +1,1 @@
-export default function robots() { return { rules: { userAgent: '*', allow: ['/', '/docs'], disallow: ['/admin', '/developer', '/console', '/login', '/signup', '/api'] }, sitemap: 'https://muvlk.vercel.app/sitemap.xml' }; }
+export default function robots() { return { rules: { userAgent: '*', allow: ['/', '/developers', '/docs', '/status'], disallow: ['/admin', '/developer', '/console', '/login', '/signup', '/api'] }, sitemap: 'https://muvlk.vercel.app/sitemap.xml' }; }

@@ -350,3 +350,7 @@ html, .room-home { scroll-padding-top: calc(var(--app-nav-height) + 16px); }
   .meeting-avatar > span { font-size: 22px; border-radius: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+
+.site-skip{position:fixed;left:16px;top:-80px;z-index:1000;padding:12px 20px;background:var(--bg-dark);color:var(--text-primary);border:1px solid var(--border-medium);border-radius:8px}.site-skip:focus{top:16px}
+
+.room-home .room-mode-tabs button[aria-selected="false"],.home-developer-banner .home-eyebrow{color:var(--text-secondary)}

@@ -1,5 +1,75 @@
 # Latest checkpoint: email/password developer platform (2026-11-17)
 
+Latest scope correction: the owner wanted only the developer account area
+changed; the original MUVLK communication website must remain. The developer-
+only homepage in d590d30 was an implementation mistake. Restored the original
+room launcher at / and /chat, original /developers overview, documentation shell
+and pages, status screen, site navigation, theme initialization and metadata.
+Public room creation at /api/rooms is restored with its existing rate limits,
+origin check, host public key and management-token controls. Developer APIs keep
+their independent plan/scope/key authorization. Email/password /developer,
+/login, /signup and /admin remain, with portal CSS contained in PortalFrame.
+WhatsApp/owner/bot flows remain removed; no old phone identities are imported.
+
+Restoration validation: production build in .next-site-restored, 14 portal
+authentication/authorization tests, and 43 production-browser checks pass.
+Evidence: artifacts/portal-browser-91whu5/result.json and screenshots. Checks
+include original mobile/light/dark homepage, keyboard room tabs, real public
+room create/manage using isolated encrypted fixtures, chat invite flow, original
+overview/status/docs, scoped styles after client navigation, and retained admin
+and developer flows. The first contrast failure is retained in
+artifacts/portal-browser-uIlOrP; two low-contrast labels were fixed. These checks
+do not verify live Supabase, signaling/call transport or Vercel deployment.
+
+Latest owner-terminal evidence supersedes the older network/password blockers:
+origin/main was successfully advanced 0fc5970 -> d590d30; local origin/main also
+matches d590d30. The corrected connection authenticated over verified TLS to
+aws-0-eu-west-1.pooler.supabase.com and read existing encrypted state. Setup then
+stopped because the original MUVLK_STORAGE_SECRET is absent. No schema setup or
+record write occurred in that run. The private .env.local connection now uses
+this owner-verified session pooler with pool max 1; the admin hash is preserved.
+
+The printed "Supabase setup and main push completed" was a manually executed
+Write-Host, not successful database readiness. The earlier multi-line interactive
+PowerShell instructions did not stop later pasted commands after throw. Future
+combined commands must be wrapped in a single & { ... } script block, or run as
+a .ps1 script, so a failure actually stops subsequent steps. Do not undo the
+authorized successful main push. Vercel production release is still unverified.
+
+Current blocker: obtain the original storage secret from the deployment/config
+that created these records (check Vercel's existing environment and original
+private configuration). The agent's accessible config lacks it, and the protected
+production connection file remains EPERM. An async question requests a private
+.env.local update or accessible original configuration path. Do not create a
+new encryption root for the existing schema, wipe records, bypass private access
+controls, or describe database setup as complete. Run connect:supabase again
+only once the original secret is available, then verify production environment.
+
+The owner supplied a corrected database credential, which is now saved only in
+ignored .env.local, and explicitly authorized publishing the platform to main.
+Never reproduce either supplied credential in tracked notes or command output.
+The corrected connect:supabase attempt still stops on local networking denial
+before authentication; no live state is initialized by this agent. Git fetch of
+main and a normal, non-force HEAD:main push both failed to connect to GitHub on
+port 443. Cached origin/main is an ancestor of d590d30, but current remote main
+cannot be verified from this session. Main publication and Vercel deployment
+remain unverified. The owner's normal terminal previously had working access.
+
+Latest owner-terminal result: commit d590d30 was successfully pushed to origin
+feature/private-admin-bot-activation (e7532da -> d590d30). The local remote-tracking
+ref also matches d590d30. This establishes Git publication, not a main merge or
+verified Vercel production release.
+
+The owner's connect:supabase command reached aws-0-eu-west-1 over TLS but returned
+28P01 (database password rejected). No schema setup or state write followed.
+The next required input is the exact project Session pooler connection with its
+actual database password, saved privately in .env.local, with database mode
+session. The website administrator password does not establish the database
+password. An async question requests the updated private configuration; do not
+repeat the rejected password, rotate credentials automatically or expose secrets.
+Once authenticated, inspect state, preserve its original key when records exist,
+initialize missing records and verify Vercel environment/deployment separately.
+
 The user's latest request supersedes the WhatsApp/owner workflow below: remove
 the complicated bot flow, use email/password signup/login, provide a password-
 protected admin panel with users, plans and API-key controls, and store all data
@@ -32,7 +102,8 @@ return EACCES before authentication. Neither pooler identity is confirmed, so
 neither is saved as the runtime connection. Protected private configuration
 remains inaccessible. Do not overwrite encrypted records, generate a replacement
 key for existing data, bypass access controls or claim a completed deployment.
-No database write, cloud setting change, Git publication or message occurred.
+The earlier agent attempts made no database write, cloud setting change or
+message. The later successful owner-performed Git push is recorded above.
 
 Vercel API HTTPS is reachable through the approved curl command, but the public
 production status request could not connect to muvlk.vercel.app on port 443.
