@@ -1,3 +1,49 @@
+# Latest checkpoint: targeted runtime permission repair (2026-11-17)
+
+Latest owner-terminal failure is confirmed SQLSTATE 42501 at
+record-read-billing: SELECT FOR UPDATE lacks required UPDATE permission.
+TLS, credentials and every existing record's encryption have verified in the
+owner terminal. Do not regenerate roots or reset records. The owner also asked
+whether UI work continues; explained that the graphite redesign is complete
+and its existing production build/67 browser checks remain valid.
+
+Added scripts/supabase-permissions.mjs and integrated it into setup-supabase:
+read catalog ACLs/owners, grant only missing USAGE/SELECT and documented UPDATE
+columns, using existing grant options or transaction-local existing owner
+membership. PostgreSQL verifies SET capability; no membership or ownership is
+changed. Checkpoint UPDATE(restored_at) is included because runtime FOR SHARE
+requires UPDATE too. Refuse PUBLIC, mismatched databases/objects, unexpected
+pooled roles and existing RLS without altering policies. Partial/ineffective
+grants roll back. If authority is absent, emit exact credential-free owner SQL
+and stop rather than pretending readiness. Optional existing migration-owner
+credentials must address the same database, use verified TLS and stay local.
+No operator settings are added to Vercel's production variable allowlist.
+
+Setup then verifies runtime FOR SHARE/FOR UPDATE and the application's UPDATE
+columns with a zero-row UPDATE in a rolled-back transaction. Encryption,
+timestamps and revisions are unchanged by the runtime probe. An owner connection
+can initialize missing records while the website retains its runtime connection.
+
+finalize-production also checks an existing Vercel runtime connection when the
+configured login lacks ACLs. Retrieve only individual decrypted production
+database URL/mode/CA values, never preview/branch or owner credentials. Use it
+only for the same Supabase project/database with sufficient ACLs and after
+opening every record with the verified original root. Remote CA PEM safely
+clears the stale local CA-file setting. A stale production connection falls
+back to scoped repair; EACCES/EPERM stops without alternative routing.
+
+29 focused setup/permission/admin/recovery/connection tests and CLI syntax
+checks pass. Permission tests use an isolated transactional fixture, including
+owner membership refusal, SET denial, partial grants, wrong target, RLS and
+runtime lock failures. They do not establish live PostgreSQL permissions.
+No web source changed; do not rerun the completed UI suite without new cause.
+
+Next: owner reruns npm.cmd run finalize:production in normal PowerShell. Agent
+networking previously returned EACCES; do not retry unchanged denied requests
+or route around them. Existing owner access is still unknown until that run.
+Live DB repair/main push/deployment remain pending. Preserve the three unrelated
+private bot notes and do not print private .env values.
+
 # Latest checkpoint: preserve initialized schema during admin setup (2026-11-17)
 
 Owner terminal now verifies both the original encryption root and Supabase TLS.

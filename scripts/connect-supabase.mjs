@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import pg from 'pg';
 import { databaseOptions, checkStateReadiness, closeStatePool } from '../src/lib/server/postgresState.js';
 import { openStore } from '../src/lib/server/storeEnvelope.js';
+import { inspectAccess } from './supabase-permissions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const unavailable = message => Object.assign(new Error(message), { safe: true });
+const unavailable = (message, code) => Object.assign(new Error(message), { safe: true, ...(code ? { code } : {}) });
 
 export function connectionCandidates(env) {
   const direct = new URL(env.MUVLK_STATE_DATABASE_URL);
@@ -79,28 +80,29 @@ async function inspect(candidate) {
     await client.query("SET LOCAL lock_timeout = '5s'");
     const table = await client.query("SELECT to_regclass('muvlk_state.records')::text AS name");
     const records = table.rows[0].name ? (await client.query('SELECT name, envelope FROM muvlk_state.records ORDER BY name')).rows : [];
+    const access = table.rows[0].name ? await inspectAccess(client) : null;
     await client.query('ROLLBACK');
-    return records;
+    return { records, access };
   } finally { await client.end().catch(() => {}); }
 }
 
 export async function inspectDatabaseState(env, onEndpoint = () => {}) {
   const candidates = connectionCandidates(env);
-  let selected, records;
+  let selected, records, access;
   for (const candidate of candidates) {
     const host = new URL(candidate.MUVLK_STATE_DATABASE_URL).hostname;
     onEndpoint(host);
-    try { records = await inspect(candidate); selected = candidate; break; }
+    try { ({ records, access } = await inspect(candidate)); selected = candidate; break; }
     catch (error) {
       if (error.safe) throw error;
-      if (['EACCES', 'EPERM'].includes(error.code)) throw unavailable('Database networking is denied in this terminal. Run npm.cmd run connect:supabase in your normal PowerShell terminal. No database writes occurred.');
+      if (['EACCES', 'EPERM'].includes(error.code)) throw unavailable('Database networking is denied in this terminal. Run npm.cmd run connect:supabase in your normal PowerShell terminal. No database writes occurred.', error.code);
       if (error.code === '28P01') throw unavailable('Supabase rejected the database password. Correct the private connection in .env.local.');
       const tryNext = ['ENETUNREACH', 'EHOSTUNREACH', 'ENOENT', 'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT'].includes(error.code) || /tenant.*not.*found|timeout/i.test(error.message);
       if (!tryNext) throw unavailable('Database verification failed. Check the trusted CA and project connection settings; no secrets were printed.');
     }
   }
   if (!selected) throw unavailable('No configured Supabase endpoint connected. Save the project Session pooler connection in .env.local and retry.');
-  return { selected, records };
+  return { selected, records, access };
 }
 
 export async function main() {
@@ -121,7 +123,7 @@ export async function main() {
   if (setup.status !== 0) throw unavailable('Database setup did not finish. The private secret is saved for a safe retry; do not regenerate it.');
   try { await checkStateReadiness(); } finally { await closeStatePool(); }
   await fs.mkdir(path.join(root, 'artifacts'), { recursive: true });
-  await fs.writeFile(path.join(root, 'artifacts/supabase-finalize-result.json'), JSON.stringify({ databaseReady: true, verifiedTLS: true, existingRecordsPreserved: true, endpoint: new URL(selected.MUVLK_STATE_DATABASE_URL).hostname, productionTarget: 'https://muvlk.vercel.app', deployed: false, checkedAt: new Date().toISOString() }, null, 2));
+  await fs.writeFile(path.join(root, 'artifacts/supabase-finalize-result.json'), JSON.stringify({ databaseReady: true, runtimeLocksAndUpdatePermissionsVerified: true, verifiedTLS: true, existingRecordsPreserved: true, endpoint: new URL(selected.MUVLK_STATE_DATABASE_URL).hostname, productionTarget: 'https://muvlk.vercel.app', deployed: false, checkedAt: new Date().toISOString() }, null, 2));
   console.log('Supabase schema and encrypted account storage are ready. Existing records were preserved.');
   console.log('Production target: https://muvlk.vercel.app. Vercel production configuration and deployment still need verification.');
 }

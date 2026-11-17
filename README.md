@@ -41,8 +41,21 @@ The project is resolved from `muvlk.vercel.app` and its GitHub repository is che
 before settings are written. No credentials are printed. Database failure stops
 the production update and push; missing encryption keys never trigger a reset.
 The live alias must point to the READY deployment before completion is reported.
-On initialized databases, setup preserves the existing schema grants and
-checkpoint, and performs only necessary record writes. Failures report a redacted
+On initialized databases, setup preserves the checkpoint and existing grants,
+and repairs only missing runtime permissions using existing owner membership or
+grant authority. This includes UPDATE on the three record columns and UPDATE on
+checkpoint.restored_at for the runtime's FOR SHARE lock. No role membership,
+ownership or PUBLIC access is changed. Runtime row locks and UPDATE permissions
+are checked in a transaction that rolls back without changing any records.
+If the configured login lacks permissions, finalize first checks the existing
+Vercel production runtime connection privately. It uses that connection only
+when it targets the same database, opens the original encrypted records and has
+the required permissions. Preview/branch and operator credentials are excluded.
+When the current login cannot grant access, setup prints the required owner SQL
+and stops. An existing owner's connection can be saved privately as
+MUVLK_STATE_MIGRATION_DATABASE_URL with its mode and independently trusted CA;
+it must address the same database and is never published to Vercel.
+Setup performs only necessary record writes. Failures report a redacted
 setup stage and PostgreSQL SQLSTATE, never server exception details or secrets.
 Use `node scripts/finalize-production.mjs --check-config` for a local, read-only
 configuration summary. A missing admin hash is a server configuration issue;
@@ -66,7 +79,7 @@ Prices, billing interval, key quotas, request limits and API permissions are edi
 
 All account state (users, salted password hashes, plans, requests, API-key hashes, sessions, attempt budgets and admin audit entries) is durably encrypted in the Supabase PostgreSQL muvlk_state.records billing envelope under its portal field. Room state uses the existing rooms and room_limits records. Row locks serialize writes across website replicas; only committed changes are returned.
 
-The schema is private to the backend. Never expose the storage secret, database URL or admin password hash through NEXT_PUBLIC variables or a browser Supabase client. Direct PostgreSQL TLS verifies the database hostname and certificate. Backend login needs USAGE on muvlk_state, SELECT on checkpoint and SELECT/UPDATE on records. The setup command additionally needs schema/table creation and INSERT permissions.
+The schema is private to the backend. Never expose the storage secret, database URL or admin password hash through NEXT_PUBLIC variables or a browser Supabase client. Direct PostgreSQL TLS verifies the database hostname and certificate. Backend login needs USAGE on muvlk_state, SELECT on both tables, UPDATE(envelope, revision, updated_at) on records, and UPDATE(restored_at) on checkpoint for row locking. Creation of missing tables or records additionally requires owner creation/INSERT permissions.
 
 There is no application fallback to local files. File storage is enabled only for isolated test fixtures. If Supabase is unavailable, the account API fails with 503. Existing encrypted legacy records and private backups are preserved; former phone-based identities and API keys are not silently imported into new email accounts.
 
@@ -76,6 +89,7 @@ The old WhatsApp service, pairing/owner setup, OTP endpoints, bot billing, bot s
 
 - npm run test:portal: isolated authentication, authorization, plan, quota, lifecycle, encrypted persistence and HTTP checks
 - node --test scripts/test-supabase-connection.mjs: same-project connection selection and existing-secret/configuration protection
+- node --test scripts/test-supabase-permissions.mjs: scoped grants, existing owner authority, refusal/rollback and runtime lock/UPDATE checks with isolated fixtures
 - npm run build: production build
 - npm run test:portal:browser: production browser signup/admin/approval/keys, persistence, responsive layouts, keyboard focus and accessibility checks; uses dummy data only
 - npm run test:integration: retained signaling integration checks

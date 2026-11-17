@@ -4,11 +4,34 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { configWithValues, inspectDatabaseState, storageSecretFor } from './connect-supabase.mjs';
+import { requiredGrants, sameDatabaseTarget } from './supabase-permissions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const domain = 'muvlk.vercel.app';
 const safe = message => Object.assign(new Error(message), { safe: true });
 const names = ['MUVLK_STATE_BACKEND', 'MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_POOL_MAX', 'MUVLK_STORAGE_SECRET', 'SESSION_SECRET', 'MUVLK_ADMIN_PASSWORD_HASH', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
+const databaseNames = ['MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
+
+export async function retrieveProductionDatabase(envs, api) {
+  const entries = envs.filter(entry => entry.target?.includes('production') && !entry.gitBranch && databaseNames.includes(entry.key));
+  if (!entries.some(entry => entry.key === 'MUVLK_STATE_DATABASE_URL')) return {};
+  const result = {};
+  for (const entry of entries) {
+    const item = await api(entry.id);
+    if (item.key !== entry.key || typeof item.value !== 'string') throw safe('Vercel did not return the existing runtime configuration. No credentials were printed.');
+    result[entry.key] = item.value;
+  }
+  return result;
+}
+
+export function existingRuntimeCandidate(local, deployed) {
+  if (!deployed.MUVLK_STATE_DATABASE_URL || !sameDatabaseTarget(local.MUVLK_STATE_DATABASE_URL, deployed.MUVLK_STATE_DATABASE_URL)) return null;
+  const candidate = { ...local, ...Object.fromEntries(databaseNames.filter(name => typeof deployed[name] === 'string').map(name => [name, deployed[name]])) };
+  // Production may use a transaction endpoint even when the operator uses session mode.
+  candidate.MUVLK_STATE_DATABASE_MODE = deployed.MUVLK_STATE_DATABASE_MODE || (new URL(deployed.MUVLK_STATE_DATABASE_URL).port === '6543' ? 'transaction' : 'direct');
+  if (candidate.MUVLK_STATE_DATABASE_CA_PEM_BASE64) delete candidate.MUVLK_STATE_DATABASE_CA_FILE;
+  return candidate;
+}
 
 export async function retrieveProductionSecrets(envs, api) {
   const deployed = {};
@@ -78,16 +101,34 @@ async function main() {
   const envs = (await api('/v9/projects/' + projectId + '/env')).envs || [];
   const deployed = await retrieveProductionSecrets(envs, id => api('/v1/projects/' + projectId + '/env/' + encodeURIComponent(id) + '?decrypt=true'));
   console.log('Production key candidates retrieved privately. Verifying existing Supabase records before saving...');
-  const { selected, records } = await inspectDatabaseState(process.env, host => console.log(`Checking ${host} with verified TLS...`));
+  let { selected, records, access } = await inspectDatabaseState(process.env, host => console.log(`Checking ${host} with verified TLS...`));
   const secret = verifiedStorageSecret(records, process.env, deployed);
+  if (access?.records_oid && access.checkpoint_oid && requiredGrants(access).length) {
+    const deployedDatabase = await retrieveProductionDatabase(envs, id => api('/v1/projects/' + projectId + '/env/' + encodeURIComponent(id) + '?decrypt=true'));
+    const candidate = existingRuntimeCandidate(selected, deployedDatabase);
+    if (candidate) {
+      let existing;
+      try { existing = await inspectDatabaseState(candidate); }
+      catch (error) {
+        if (['EACCES', 'EPERM'].includes(error.code)) throw error;
+        console.log('The existing production runtime connection is not ready. Continuing scoped permission checks for the configured login.');
+      }
+      if (existing?.access?.records_oid && existing.access.checkpoint_oid && !existing.access.row_security && !requiredGrants(existing.access).length) {
+        storageSecretFor(existing.records, secret);
+        ({ selected, records, access } = existing);
+        console.log('Using verified existing production runtime permissions for the same Supabase project. Credentials remain private.');
+      }
+    }
+  }
   const values = productionValues({ ...selected, MUVLK_STORAGE_SECRET: secret, SESSION_SECRET: deployed.SESSION_SECRET || selected.SESSION_SECRET || secret }, deployed);
-  if (process.env.MUVLK_STATE_DATABASE_CA_FILE && !values.MUVLK_STATE_DATABASE_CA_PEM_BASE64) values.MUVLK_STATE_DATABASE_CA_PEM_BASE64 = (await fs.readFile(process.env.MUVLK_STATE_DATABASE_CA_FILE)).toString('base64');
+  if (selected.MUVLK_STATE_DATABASE_CA_FILE && !values.MUVLK_STATE_DATABASE_CA_PEM_BASE64) values.MUVLK_STATE_DATABASE_CA_PEM_BASE64 = (await fs.readFile(selected.MUVLK_STATE_DATABASE_CA_FILE)).toString('base64');
   const target = path.join(root, '.env.local');
   const stat = await fs.lstat(target);
   if (!stat.isFile() || stat.isSymbolicLink()) throw safe('The private environment must be a regular file.');
   // Save only a key that has successfully opened every existing encrypted record.
   const localValues = { ...values };
-  if (process.env.MUVLK_STATE_DATABASE_CA_FILE) delete localValues.MUVLK_STATE_DATABASE_CA_PEM_BASE64;
+  if (selected.MUVLK_STATE_DATABASE_CA_FILE) delete localValues.MUVLK_STATE_DATABASE_CA_PEM_BASE64;
+  else if (localValues.MUVLK_STATE_DATABASE_CA_PEM_BASE64) localValues.MUVLK_STATE_DATABASE_CA_FILE = '';
   const temporary = path.join(root, '.env.production-recovery-' + crypto.randomUUID() + '.local');
   try {
     await fs.writeFile(temporary, configWithValues(await fs.readFile(target, 'utf8'), localValues), { flag: 'wx', mode: 0o600 });

@@ -6,6 +6,7 @@ import { databaseOptions } from '../src/lib/server/postgresState.js';
 import { sealStore, openStore } from '../src/lib/server/storeEnvelope.js';
 import { STATE_DEFAULTS, PORTAL_STORES, validateState } from '../src/lib/server/stateSchema.js';
 import { bootstrapAdministrator } from '../src/lib/server/portalDefaults.mjs';
+import { ensureRuntimeAccess, sameDatabaseTarget, verifyRuntimeWrites } from './supabase-permissions.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const requiredColumns = {
@@ -21,7 +22,7 @@ export function setupDiagnostic(error, stage) {
     '42P01': 'SCHEMA_TABLE_MISSING', '23514': 'DATABASE_CONSTRAINT_REJECTED',
     '28P01': 'DATABASE_AUTHENTICATION_FAILED', '57014': 'DATABASE_STATEMENT_TIMEOUT',
     '55P03': 'DATABASE_LOCK_TIMEOUT',
-  }[code] || (stage === 'commit' ? 'COMMIT_OUTCOME_UNCERTAIN' : 'SETUP_FAILED');
+  }[code] || (stage === 'commit' || stage?.endsWith('-commit') ? 'COMMIT_OUTCOME_UNCERTAIN' : 'SETUP_FAILED');
   return { stage, code, category };
 }
 
@@ -83,24 +84,43 @@ export async function setupDeveloperState(client, { encoded, schemaSQL, onStage 
 }
 
 export async function main() {
-  let pool, client, stage = 'configuration';
+  let pool, client, ownerPool, ownerClient, stage = 'configuration';
   try {
     if (!process.env.MUVLK_STORAGE_SECRET || process.env.MUVLK_STORAGE_SECRET.length < 32) throw knownFailure('Set the original persistent storage secret before setup.');
     pool = new pg.Pool(databaseOptions());
     stage = 'connect';
     client = await pool.connect();
-    await setupDeveloperState(client, {
+    if (!client.connection.stream.authorized) throw knownFailure('Database TLS verification did not pass.');
+    if (process.env.MUVLK_STATE_MIGRATION_DATABASE_URL) {
+      stage = 'operator-configuration';
+      if (!sameDatabaseTarget(process.env.MUVLK_STATE_DATABASE_URL, process.env.MUVLK_STATE_MIGRATION_DATABASE_URL)) throw knownFailure('The private operator connection must address the same Supabase project/database.');
+      ownerPool = new pg.Pool(databaseOptions(process.env, { migration: true }));
+      stage = 'operator-connect';
+      ownerClient = await ownerPool.connect();
+      if (!ownerClient.connection.stream.authorized) throw knownFailure('Operator database TLS verification did not pass.');
+    }
+    const operator = ownerClient || client;
+    const report = value => console.log('Database runtime access: ' + JSON.stringify(value));
+    stage = 'runtime-privileges';
+    const tables = (await operator.query("SELECT to_regclass('muvlk_state.checkpoint')::text AS checkpoint, to_regclass('muvlk_state.records')::text AS records")).rows[0];
+    if (tables.records && tables.checkpoint) await ensureRuntimeAccess(client, operator, report);
+    await setupDeveloperState(operator, {
       encoded: process.env.MUVLK_ADMIN_PASSWORD_HASH,
       schemaSQL: await fs.readFile(path.join(root, 'infra/supabase/developer-schema.sql'), 'utf8'),
       onStage: value => { stage = value; },
     });
-    console.log('Supabase developer storage is ready. Initial admin access is stored encrypted; existing accounts, schema grants and configured admin credentials were preserved.');
+    stage = 'runtime-privileges';
+    await ensureRuntimeAccess(client, operator, report);
+    stage = 'runtime-write-check';
+    await verifyRuntimeWrites(client);
+    console.log('Supabase developer storage and runtime locks/UPDATE permissions are ready. Initial admin access is stored encrypted; existing accounts and configured admin credentials were preserved.');
   } catch (error) {
     console.error('Supabase setup did not complete: ' + JSON.stringify(setupDiagnostic(error, error.setupStage || stage)));
     if (error.setupMessage) console.error(error.setupMessage);
+    if (error.ownerSQL) console.error('Required owner SQL (contains no credentials):\n' + error.ownerSQL);
     console.error('Production configuration, Git push and deployment must remain stopped until setup succeeds.');
     process.exitCode = 1;
-  } finally { client?.release(); await pool?.end(); }
+  } finally { ownerClient?.release(); client?.release(); await ownerPool?.end(); await pool?.end(); }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
