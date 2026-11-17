@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { readStore, updateStore } from './sharedStore.js';
+import { ensurePortal, SCOPES } from './portalDefaults.mjs';
+export { SCOPES } from './portalDefaults.mjs';
 
 const scrypt = promisify(crypto.scrypt);
 const STORE = 'billing';
 const FALLBACK = { orders: [], subscriptions: {}, audit: [] };
 export const PORTAL_COOKIE = 'muvlk_portal';
 export const ADMIN_COOKIE = 'muvlk_admin';
-export const SCOPES = ['account:read', 'rooms:create', 'rooms:read', 'rooms:delete'];
 const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const ADMIN_SESSION_MS = 8 * 60 * 60 * 1000;
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -53,16 +54,7 @@ function integer(value, label, min, max) {
   if (!Number.isSafeInteger(value) || value < min || value > max) fail(`${label} must be between ${min} and ${max}.`);
   return value;
 }
-function portal(data) {
-  data.portal ||= {
-    version: 1, users: [], keys: [], requests: [], sessions: {}, limits: {}, audit: [],
-    plans: [
-      { id: 'developer', name: 'Developer', description: 'For building and testing integrations', price: 19, currency: 'USD', interval: 'month', apiKeyQuota: 5, rateLimit: 60, scopes: [...SCOPES], active: true },
-      { id: 'business', name: 'Business', description: 'For production workloads and teams', price: 99, currency: 'USD', interval: 'month', apiKeyQuota: 50, rateLimit: 300, scopes: [...SCOPES], active: true },
-    ],
-  };
-  return data.portal;
-}
+const portal = ensurePortal;
 async function readPortal() { return portal(await readStore(STORE, FALLBACK)); }
 const mutate = callback => updateStore(STORE, FALLBACK, data => callback(portal(data)));
 function prune(p) {

@@ -36,6 +36,7 @@
     "test:portal:browser": "node scripts/test-portal-browser.mjs",
     "setup:admin": "node scripts/setup-admin.mjs",
     "connect:supabase": "node scripts/connect-supabase.mjs",
+    "finalize:production": "node scripts/finalize-production.mjs",
     "setup:supabase": "node --env-file=.env.local scripts/setup-supabase.mjs"
   },
   "dependencies": {

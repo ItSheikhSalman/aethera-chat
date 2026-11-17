@@ -41,6 +41,19 @@ async function a11y(page, name) {
   assert.deepEqual(result.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.map(n => n.target) })), [], name);
   record(name);
 }
+async function palette(page, name) {
+  const colors = await page.evaluate(() => {
+    const root = getComputedStyle(document.documentElement);
+    const primary = root.getPropertyValue('--primary').trim();
+    const portal = document.querySelector('.p-scope');
+    const sample = portal ? getComputedStyle(portal).getPropertyValue('--p-accent').trim() : primary;
+    return { primary, sample, font: getComputedStyle(portal || document.body).fontFamily };
+  });
+  assert(['#272725', '#e8e8e2'].includes(colors.primary), name + ' primary palette');
+  assert.equal(colors.sample, colors.primary, name + ' shares the accent');
+  assert(colors.font.includes('Geist'), name + ' shares the typeface');
+  record(name);
+}
 async function fits(page, name) {
   const layout = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth, overflow: [...document.querySelectorAll('body *')].map(el => ({ tag:el.tagName, class:el.className, left:el.getBoundingClientRect().left, right:el.getBoundingClientRect().right, client:el.clientWidth, scroll:el.scrollWidth, overflow:getComputedStyle(el).overflowX })).filter(el => el.right > innerWidth + 1).slice(0,20) }));
   if(layout.scrollWidth>layout.width+1) console.log(JSON.stringify(layout));
@@ -62,7 +75,7 @@ try {
   await page.getByRole('heading', { name: /Good things happen/ }).waitFor();
   await page.waitForSelector('.room-home[data-ready="true"]');
   assert.equal(await page.locator('.p-scope').count(), 0); record('original MUVLK homepage remains outside the developer portal');
-  await a11y(page, 'landing accessibility');
+  await a11y(page, 'landing accessibility'); await palette(page, 'homepage graphite palette and shared typography');
   await page.getByRole('tab', { name: 'Create a room' }).focus(); await page.keyboard.press('ArrowRight');
   assert.equal(await page.getByRole('tab', { name: 'Join a room' }).getAttribute('aria-selected'), 'true');
   await page.getByLabel('Room code or invite link').waitFor(); await page.keyboard.press('ArrowLeft'); record('original Create/Join tabs support keyboard navigation');
@@ -70,15 +83,31 @@ try {
   await page.screenshot({ path: path.join(artifacts, 'home-mobile.png'), fullPage: true }); await a11y(page, 'original mobile homepage accessibility');
   await page.setViewportSize({ width: 1440, height: 960 }); await page.locator('.mv-theme-toggle').click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark'); await a11y(page, 'original dark homepage accessibility');
-  await page.screenshot({ path: path.join(artifacts, 'home-dark.png') }); await page.locator('.mv-theme-toggle').click(); record('original website theme controls remain available');
+  await palette(page, 'dark homepage neutral palette'); await page.screenshot({ path: path.join(artifacts, 'home-dark.png') }); await page.locator('.mv-theme-toggle').click(); record('original website theme controls remain available');
   await page.route(origin + '/chat/*', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Fixture room destination</h1>' }));
   await page.getByLabel('Your display name', { exact: true }).fill('Public room fixture');
-  const createdResponse = page.waitForResponse(response => response.url() === origin + '/api/rooms' && response.request().method() === 'POST');
+  let publicRoom, publicRoomStatus;
+  await page.route(origin + '/api/rooms', async route => {
+    const response = await route.fetch();
+    publicRoomStatus = response.status(); publicRoom = await response.json();
+    await route.fulfill({ response });
+  });
   await page.getByRole('button', { name: 'Create room', exact: true }).click();
-  const created = await createdResponse; assert.equal(created.status(), 201); const publicRoom = await created.json();
   await page.getByRole('heading', { name: 'Fixture room destination' }).waitFor();
+  assert.equal(publicRoomStatus, 201); await page.unroute(origin + '/api/rooms');
   assert.equal(await page.evaluate(id => Boolean(JSON.parse(sessionStorage.getItem('muvlk:room:' + id + ':setup'))?.hostPriv), publicRoom.roomId), true);
   await page.unroute(origin + '/chat/*');
+  await admin.goto(origin + '/chat/' + publicRoom.roomId);
+  await admin.getByLabel('Your display name', { exact: true }).waitFor();
+  await palette(admin, 'room admission shares the product palette');
+  await a11y(admin, 'room admission accessibility');
+  await admin.screenshot({ path: path.join(artifacts, 'room-admission-desktop.png') });
+  await admin.setViewportSize({ width: 375, height: 812 });
+  await fits(admin, 'room admission responsive layout at 375px');
+  await a11y(admin, 'mobile room admission accessibility');
+  await admin.screenshot({ path: path.join(artifacts, 'room-admission-mobile.png') });
+  await admin.setViewportSize({ width: 1440, height: 960 });
+
   const management = { roomId: publicRoom.roomId, action: 'manage', end: true };
   assert.equal((await fetch(origin + '/api/rooms', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ ...management, token: '0'.repeat(64) }) })).status, 400);
   assert.equal((await fetch(origin + '/api/rooms', { method: 'POST', headers: { origin: 'https://attacker.invalid', 'content-type': 'application/json' }, body: JSON.stringify({ ...management, token: publicRoom.manageToken }) })).status, 403);
@@ -86,11 +115,16 @@ try {
   record('public website creates rooms without developer login while host management and origin checks remain enforced');
   await page.goto(origin + '/chat?action=join&room=ABC234');
   assert.equal(await page.getByLabel('Room code or invite link').inputValue(), 'ABC234'); record('chat hub preserves invite-link join flow');
-  await page.goto(origin + '/developers'); await page.getByRole('heading', { name: /Make room for/ }).waitFor(); record('original developer overview remains available');
-  await page.goto(origin + '/status'); await page.getByRole('heading', { name: 'Operational', exact: true }).waitFor(); await a11y(page, 'original status page accessibility'); record('original status screen retains service checks');
+  await page.goto(origin + '/developers'); await page.getByRole('heading', { name: /Make room for/ }).waitFor(); await palette(page, 'developer overview shares the product palette'); await a11y(page, 'developer overview accessibility'); await page.screenshot({ path: path.join(artifacts, 'developers-desktop.png') }); record('original developer overview remains available');
+  await page.goto(origin + '/status'); await page.getByRole('heading', { name: 'Operational', exact: true }).waitFor(); await a11y(page, 'original status page accessibility'); await palette(page, 'status shares the product palette'); await page.screenshot({ path: path.join(artifacts, 'status-desktop.png') }); record('original status screen retains service checks');
   await page.goto(origin + '/signup');
   await page.keyboard.press('Tab'); assert(await page.locator('.p-skip').evaluate(el => el === document.activeElement)); record('keyboard skip link and visible focus');
-  await a11y(page, 'signup accessibility');
+  await a11y(page, 'signup accessibility'); await palette(page, 'signup shares the product palette');
+  await page.screenshot({ path: path.join(artifacts, 'signup-desktop.png') });
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await palette(page, 'dark signup shares the product palette'); await a11y(page, 'dark signup accessibility');
+  await page.screenshot({ path: path.join(artifacts, 'signup-dark.png') });
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Browser Fixture');
   await page.getByLabel('Email', { exact: true }).fill('browser@example.test');
   await page.getByLabel('Password', { exact: true }).fill('Browser-fixture-user');
@@ -104,7 +138,11 @@ try {
   await admin.getByRole('button', { name: 'Open admin panel' }).click();
   await admin.getByRole('heading', { name: 'Users', exact: true }).waitFor();
   await admin.getByText('browser@example.test', { exact: true }).waitFor(); record('separate admin password opens the persisted users list');
-  await a11y(admin, 'admin users accessibility');
+  await a11y(admin, 'admin users accessibility'); await palette(admin, 'admin shares the product palette');
+  await admin.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await palette(admin, 'dark admin shares the product palette'); await a11y(admin, 'dark admin users accessibility');
+  await admin.screenshot({ path: path.join(artifacts, 'admin-users-dark.png') });
+  await admin.getByRole('button', { name: 'Switch to light theme' }).click();
   await admin.screenshot({ path: path.join(artifacts, 'admin-users-desktop.png') });
   await admin.getByRole('button', { name: /^Requests/ }).click();
   await admin.getByRole('button', { name: 'Approve', exact: true }).click();
@@ -120,7 +158,11 @@ try {
   const apiKey = await raw.getByLabel('API key', { exact: true }).inputValue(); assert.match(apiKey, /^muvlk_sk_[a-f0-9]{64}$/);
   await raw.getByRole('button', { name: 'Close dialog', exact: true }).click();
   assert.equal((await fetch(origin + '/api/v1/account', { headers: { authorization: 'Bearer ' + apiKey } })).status, 200); record('developer creates a key that authenticates to the real account API');
-  await a11y(page, 'developer keys accessibility');
+  await a11y(page, 'developer keys accessibility'); await palette(page, 'developer console shares the product palette');
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await a11y(page, 'dark developer keys accessibility'); await palette(page, 'dark developer console shares the product palette');
+  await page.screenshot({ path: path.join(artifacts, 'developer-keys-dark.png') });
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await page.screenshot({ path: path.join(artifacts, 'developer-keys-desktop.png') });
   const room = await fetch(origin + '/api/v1/rooms', { method: 'POST', headers: { authorization: 'Bearer ' + apiKey, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Browser fixture room' }) });
   assert.equal(room.status, 201); const roomData = await room.json();
@@ -141,13 +183,21 @@ try {
   await planDialog.getByRole('button', { name: 'Save plan' }).click(); await planCard.getByText('Disabled', { exact: true }).waitFor(); record('admin edits and disables a plan');
   admin.once('dialog', d => d.accept()); await planCard.getByRole('button', { name: 'Delete', exact: true }).click(); await planCard.waitFor({ state: 'detached' }); record('admin deletes an unassigned plan');
   await admin.getByRole('button', { name: 'Users', exact: true }).click(); await admin.getByRole('button', { name: 'Edit', exact: true }).click();
-  const userDialog = admin.getByRole('dialog', { name: 'Edit user access' }); await userDialog.getByLabel('Allow API access').uncheck(); await userDialog.getByRole('button', { name: 'Save changes' }).click(); await userDialog.waitFor({ state: 'detached' });
+  const userDialog = admin.getByRole('dialog', { name: 'Edit user access' }); await a11y(admin, 'admin user access dialog accessibility'); await admin.screenshot({ path: path.join(artifacts, 'admin-user-dialog.png') }); await userDialog.getByLabel('Allow API access').uncheck(); await userDialog.getByRole('button', { name: 'Save changes' }).click(); await userDialog.waitFor({ state: 'detached' });
   assert.equal((await fetch(origin + '/api/v1/account', { headers: { authorization: 'Bearer ' + apiKey } })).status, 401); record('admin disables API access and existing keys stop working immediately');
   for (const width of [375, 768, 1280, 1440]) { await admin.setViewportSize({ width, height: 900 }); await fits(admin, `admin responsive layout at ${width}px`); }
   await admin.setViewportSize({ width: 375, height: 812 }); await admin.screenshot({ path: path.join(artifacts, 'admin-users-mobile.png'), fullPage: true }); await a11y(admin, 'mobile admin accessibility');
   await page.setViewportSize({ width: 375, height: 812 }); await page.reload(); await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor(); await fits(page, 'developer responsive layout at 375px'); await a11y(page, 'mobile developer accessibility'); await page.screenshot({ path: path.join(artifacts, 'developer-mobile.png'), fullPage: true });
-  await page.goto(origin + '/signup'); await fits(page, 'signup responsive layout at 375px'); await page.screenshot({ path: path.join(artifacts, 'signup-mobile.png'), fullPage: true });
-  await page.goto(origin + '/docs'); await page.getByRole('heading', {level:1}).waitFor(); await fits(page,'API docs responsive layout at 375px'); await a11y(page,'API docs accessibility');
+  await page.goto(origin + '/signup'); await fits(page, 'signup responsive layout at 375px');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
+  await page.getByRole('link', { name: 'Create account', exact: true }).waitFor();
+  await fits(page, 'signup mobile navigation fits'); await a11y(page, 'signup mobile navigation accessibility');
+  await page.getByRole('button', { name: 'Close navigation' }).click(); await page.screenshot({ path: path.join(artifacts, 'signup-mobile.png'), fullPage: true });
+  await page.goto(origin + '/docs'); await page.getByRole('heading', {level:1}).waitFor(); await fits(page,'API docs responsive layout at 375px'); await a11y(page,'API docs accessibility'); await palette(page,'documentation shares the product palette');
+  await page.setViewportSize({ width: 1440, height: 960 }); await page.screenshot({ path: path.join(artifacts, 'docs-desktop.png') });
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click(); await a11y(page, 'dark documentation accessibility');
+  await page.screenshot({ path: path.join(artifacts, 'docs-dark.png') }); await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await page.setViewportSize({ width: 812, height: 375 }); await fits(page, 'documentation landscape layout'); await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/docs/sdk'); await page.getByRole('heading', {level:1}).waitFor(); await fits(page,'SDK docs responsive layout at 375px'); record('retained SDK documentation loads');
   await page.goto(origin + '/signup'); await page.getByRole('link', { name: 'MUVLK home', exact: true }).click();
   await page.getByRole('heading', { name: /Good things happen/ }).waitFor(); assert.equal(await page.locator('.p-scope').count(), 0);

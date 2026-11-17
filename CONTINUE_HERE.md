@@ -1,4 +1,59 @@
+# Latest checkpoint: graphite website and production admin setup (2026-11-17)
+
+The owner requested a professional, consistent redesign of the entire existing
+website, then explicitly rejected blue. Implemented warm white, charcoal and
+graphite, local Geist fonts, shared light/dark tokens and the existing solid
+MUVLK M mark. Rooms/chat, developer overview, docs/status and email/password
+developer/admin pages remain in place. Portal CSS stays scoped and maps to
+the same product palette. Icons, forms, tables, dialogs, navigation, room
+admission and mobile reading/layout were refined.
+
+Validation: production build .next-design, 67 production-browser checks,
+and 24 focused administrator/authentication/configuration tests passed.
+Evidence: artifacts/portal-browser-ouOo9C/result.json and screenshots.
+Checks include light/dark homepage, signup, admin/developer and docs, public
+room admission, mobile/landscape layouts, accessibility, admin dialogs,
+plan/key permissions and persisted sessions. The native QR dialog is refined;
+its existing room button remains commented out. Live signaling/media and
+live Supabase are not validated by this suite.
+
+The owner reported missing server admin hash. setup-supabase.mjs now persists
+the initial admin hash in the encrypted billing portal record in the existing
+transaction, never replacing a configured hash. A fixture verifies admin
+login without an environment hash after bootstrap. Shared defaults are in
+portalDefaults.mjs.
+
+npm.cmd run finalize:production is prepared. It needs VERCEL_TOKEN privately
+in ignored .env.local (and VERCEL_TEAM_ID if needed). It resolves the authorized
+muvlk.vercel.app project, checks the GitHub repository, privately recovers the
+original storage key, verifies Supabase and admin bootstrap before updating
+production variables, pushes without force, deploys the exact commit, and
+checks the READY deployment owns the live alias. Live Vercel API execution
+has not occurred; helper tests and syntax checks passed.
+
+Local read-only check: admin hash and database URL are present; VERCEL_TOKEN
+and original MUVLK_STORAGE_SECRET are absent. Async clarification requests
+a privately saved token or accessible production env export. Never reset
+existing encrypted state or generate a replacement encryption key.
+
+Computer-use inventory worked, but Chrome access was stopped by automatic
+approval because the current browser URL could not be verified as allowed.
+No browser inputs or Vercel changes occurred. Do not continue browser inputs
+during this turn. Shell networking was previously denied; normal user terminal
+can connect/push. Protected credential files must not be bypassed.
+
+Preserve unrelated private bot documentation edits. Credentials and private
+runtime/configuration files remain untracked.
+
 # Latest checkpoint: email/password developer platform (2026-11-17)
+
+Latest publication: the owner successfully pushed the restoration commit
+b6402cd to main (d590d30 -> b6402cd). Both local HEAD and origin/main match
+b6402cd. Original website restoration is now published; email/password developer
+and administrator routes remain in this revision. Requests to the commit-status
+API and muvlk.vercel.app still fail to connect from this agent session, so Vercel
+production deployment and live rendering are unverified. Database setup remains
+blocked by the missing original storage secret, as recorded below.
 
 Latest scope correction: the owner wanted only the developer account area
 changed; the original MUVLK communication website must remain. The developer-

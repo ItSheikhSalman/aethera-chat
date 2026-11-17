@@ -4,8 +4,9 @@ import pg from 'pg';
 import { databaseOptions } from '../src/lib/server/postgresState.js';
 import { sealStore, openStore } from '../src/lib/server/storeEnvelope.js';
 import { STATE_DEFAULTS, PORTAL_STORES, validateState } from '../src/lib/server/stateSchema.js';
+import { bootstrapAdministrator } from '../src/lib/server/portalDefaults.mjs';
 
-// Existing encrypted records are verified and never overwritten by setup.
+// Verify encrypted records; add only missing state and the initial admin hash.
 let pool;
 let client;
 try {
@@ -19,12 +20,17 @@ try {
   if (marker.rowCount && marker.rows[0].version !== 1) throw new Error('Unsupported existing schema version.');
   for (const name of PORTAL_STORES) {
     const result = await client.query('SELECT envelope FROM muvlk_state.records WHERE name = $1 FOR UPDATE', [name]);
-    if (result.rowCount) validateState(name, openStore(name, result.rows[0].envelope));
-    else await client.query('INSERT INTO muvlk_state.records (name, revision, envelope) VALUES ($1, 1, $2)', [name, sealStore(name, STATE_DEFAULTS[name])]);
+    const data = result.rowCount ? openStore(name, result.rows[0].envelope) : structuredClone(STATE_DEFAULTS[name]);
+    validateState(name, data);
+    const changed = name === 'billing' && process.env.MUVLK_ADMIN_PASSWORD_HASH
+      ? bootstrapAdministrator(data, process.env.MUVLK_ADMIN_PASSWORD_HASH) : false;
+    validateState(name, data);
+    if (!result.rowCount) await client.query('INSERT INTO muvlk_state.records (name, revision, envelope) VALUES ($1, 1, $2)', [name, sealStore(name, data)]);
+    else if (changed) await client.query('UPDATE muvlk_state.records SET revision = revision + 1, envelope = $2 WHERE name = $1', [name, sealStore(name, data)]);
   }
   await client.query("INSERT INTO muvlk_state.checkpoint (id, version, source_digest) VALUES (1, 1, 'developer-portal-v1') ON CONFLICT (id) DO NOTHING");
   await client.query('COMMIT');
-  console.log('Supabase developer storage is ready. Existing records were preserved.');
+  console.log('Supabase developer storage is ready. Initial admin access is stored encrypted; existing accounts and configured admin credentials were preserved.');
 } catch (error) {
   if (client) await client.query('ROLLBACK').catch(() => {});
   console.error('Supabase setup did not complete. Verify the connection, TLS certificate, schema privileges and original storage secret.');

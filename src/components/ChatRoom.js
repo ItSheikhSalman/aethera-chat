@@ -188,7 +188,7 @@ function VoiceMessagePlayer({ audioUrl, fileName, fileSize }) {
                   flex: 1,
                   height: `${h}%`,
                   borderRadius: '2px',
-                  background: isPassed ? 'var(--primary-light, #818cf8)' : 'rgba(255,255,255,0.22)',
+                  background: isPassed ? 'var(--primary-light, var(--text-primary))' : 'rgba(255,255,255,0.22)',
                   transition: 'background 0.1s linear',
                 }}
               />
@@ -392,8 +392,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       label: 'Anonymous Secret-Verified',
       short: 'Anonymous',
       color: 'var(--info)',
-      bg: 'rgba(56, 189, 248, 0.12)',
-      border: 'rgba(56, 189, 248, 0.35)',
+      bg: 'var(--primary-glow-strong)',
+      border: 'var(--border-medium)',
       detail: 'Session authenticated by the shared room secret. No persistent identity was presented.',
     },
     VERIFIED_PERSISTENT_IDENTITY: {
@@ -408,8 +408,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       label: 'Manually SAS Verified',
       short: 'SAS Verified',
       color: 'var(--primary-light)',
-      bg: 'rgba(167, 139, 250, 0.12)',
-      border: 'rgba(167, 139, 250, 0.35)',
+      bg: 'var(--primary-glow-strong)',
+      border: 'var(--border-medium)',
       detail: 'You compared fingerprints out of band. This is the strongest available assurance.',
     },
     UNVERIFIED_LEGACY: {
@@ -2484,7 +2484,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 <div className="members-popover" onClick={e => e.stopPropagation()}>
                   <div className="members-popover-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <UsersIcon size={16} style={{ color: 'var(--primary-light, #818cf8)' }} />
+                      <UsersIcon size={16} style={{ color: 'var(--primary-light, var(--text-primary))' }} />
                       <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text-primary)' }}>Room Participants</span>
                     </div>
                     <span className="members-popover-count">{peers.length + 1} online</span>
@@ -2502,7 +2502,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 6 }}>
                           <span className="truncate">{currentDisplayName}</span>
-                          <span style={{ fontSize: 10, color: 'var(--primary-light)', background: 'rgba(99, 102, 241, 0.15)', padding: '1px 6px', borderRadius: 4 }}>You</span>
+                          <span style={{ fontSize: 10, color: 'var(--primary-light)', background: 'var(--primary-glow-strong)', padding: '1px 6px', borderRadius: 4 }}>You</span>
                           {isHost && (
                             <span style={{ fontSize: 10, color: 'var(--warning)', background: 'rgba(245, 158, 11, 0.15)', padding: '1px 6px', borderRadius: 4, display: 'flex', alignItems: 'center', gap: 2 }}>
                               <CrownIcon size={10} /> Host
@@ -2634,7 +2634,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <div className="radar-hero-wrap">
                 <div className="radar-stage">
                   <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(239, 68, 68, 0.35)' }} />
-                  <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.25), rgba(185, 28, 28, 0.45))', borderColor: 'rgba(239, 68, 68, 0.7)' }}>
+                  <div className="radar-center-bubble" style={{ background: 'var(--danger-soft)', borderColor: 'rgba(239, 68, 68, 0.7)' }}>
                     <ProductIcon name="warning" size={26} />
                   </div>
                 </div>
@@ -2663,7 +2663,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <div className="radar-hero-wrap">
                 <div className="radar-stage">
                   <div className="radar-ring radar-ring-2" style={{ borderColor: 'rgba(245, 158, 11, 0.4)' }} />
-                  <div className="radar-center-bubble" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.42))', borderColor: 'rgba(245, 158, 11, 0.7)' }}>
+                  <div className="radar-center-bubble" style={{ background: 'var(--warning-soft)', borderColor: 'rgba(245, 158, 11, 0.7)' }}>
                     <ProductIcon name="key" size={26} />
                   </div>
                 </div>
@@ -2759,7 +2759,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
               {/* Message Editing Banner */}
               {editingMsgId && (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 14px', background: 'rgba(99, 102, 241, 0.15)', border: '1px solid rgba(99, 102, 241, 0.3)', borderRadius: '8px', margin: '0 0 6px 0', fontSize: '12px', color: 'var(--primary-light)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 14px', background: 'var(--primary-glow-strong)', border: '1px solid var(--border-medium)', borderRadius: '8px', margin: '0 0 6px 0', fontSize: '12px', color: 'var(--primary-light)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                     <EditIcon size={14} /> Editing message...
                   </span>
@@ -2827,7 +2827,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                         <path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 11-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 002.5 2.5z"></path>
                       </svg>
                       {burnTimer > 0 && (
-                        <span style={{ position: 'absolute', top: -4, right: -4, background: '#ef4444', color: '#fff', fontSize: '9px', fontWeight: 'bold', padding: '1px 3px', borderRadius: '4px' }}>
+                        <span style={{ position: 'absolute', top: -4, right: -4, background: 'var(--danger)', color: '#fff', fontSize: '9px', fontWeight: 'bold', padding: '1px 3px', borderRadius: '4px' }}>
                           {burnTimer >= 3600 ? `${burnTimer/3600}h` : burnTimer >= 60 ? `${burnTimer/60}m` : `${burnTimer}s`}
                         </span>
                       )}
@@ -2993,7 +2993,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 style={{
                   padding: '4px 14px',
                   borderRadius: 9999,
-                  background: soundEnabled ? '#6366f1' : 'var(--bg-glass)',
+                  background: soundEnabled ? 'var(--primary)' : 'var(--bg-glass)',
                   color: 'var(--text-primary)',
                   fontSize: 12,
                   fontWeight: 700,
@@ -3006,7 +3006,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             </div>
 
             {/* Maximum Encryption — opt-in per-frame media E2EE */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(139, 92, 246, 0.06)', borderRadius: 12, border: '1px solid rgba(139, 92, 246, 0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--primary-glow-strong)', borderRadius: 12, border: '1px solid var(--primary-glow-strong)' }}>
               <div style={{ paddingRight: 12 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>Additional call encryption</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
@@ -3032,7 +3032,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 style={{
                   padding: '4px 14px',
                   borderRadius: 9999,
-                  background: mediaE2EEEnabled ? '#8b5cf6' : 'var(--bg-glass)',
+                  background: mediaE2EEEnabled ? 'var(--primary)' : 'var(--bg-glass)',
                   color: 'var(--text-primary)',
                   fontSize: 12,
                   fontWeight: 700,
@@ -3066,8 +3066,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                     style={{
                       padding: '8px 4px',
                       borderRadius: 10,
-                      border: videoQuality === q.id ? '1.5px solid #6366f1' : '1px solid var(--border-subtle)',
-                      background: videoQuality === q.id ? 'rgba(99, 102, 241, 0.22)' : 'var(--bg-glass)',
+                      border: videoQuality === q.id ? '1.5px solid var(--primary)' : '1px solid var(--border-subtle)',
+                      background: videoQuality === q.id ? 'var(--primary-glow-strong)' : 'var(--bg-glass)',
                       color: videoQuality === q.id ? 'var(--primary-light)' : 'var(--text-secondary)',
                       cursor: 'pointer',
                       display: 'flex',
@@ -3092,7 +3092,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <ShieldCheckIcon size={20} style={{ color: 'var(--accent)' }} />
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'rgba(56, 189, 248, 0.05)', borderRadius: 12, border: '1px solid rgba(56, 189, 248, 0.2)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', background: 'var(--primary-glow-strong)', borderRadius: 12, border: '1px solid var(--primary-glow-strong)' }}>
               <div>
                 <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--info)' }}>Post-quantum key exchange</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>ML-KEM-768 / ML-KEM-1024 by negotiated suite</div>
@@ -3104,14 +3104,14 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                   gap: 6,
                   padding: '5px 12px',
                   borderRadius: 9999,
-                  background: 'rgba(56, 189, 248, 0.12)',
-                  border: '1px solid rgba(56, 189, 248, 0.35)',
+                  background: 'var(--primary-glow-strong)',
+                  border: '1px solid var(--border-medium)',
                   color: 'var(--info)',
                   fontSize: 11.5,
                   fontWeight: 700,
                 }}
               >
-                <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 6px #38bdf8' }} />
+                <span style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--text-muted)', boxShadow: 'none' }} />
                 Active
               </span>
             </div>
@@ -3190,7 +3190,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {isHost && lobbyGuests.length > 0 && (
         <div className="modal-overlay" style={{ zIndex: 10600 }}>
           <div className="admission-dialog" role="dialog" aria-modal="true" aria-label="Join requests" onClick={e => e.stopPropagation()} style={{
-            width: '100%', maxWidth: '400px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
+            width: '100%', maxWidth: '400px', background: 'var(--bg-card)',
             borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
             padding: '24px', display: 'flex', flexDirection: 'column', gap: 16
           }}>
@@ -3209,7 +3209,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 background: 'var(--bg-glass)', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 14
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-                  <div className="avatar" style={{ width: 36, height: 36, fontSize: 14, background: '#4f46e5', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>
+                  <div className="avatar" style={{ width: 36, height: 36, fontSize: 14, background: 'var(--primary)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 700 }}>
                     {(guest.username || '?')[0].toUpperCase()}
                   </div>
                   <div>
@@ -3244,7 +3244,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       {!isHost && waitingForApproval && (
         <div className="modal-overlay" style={{ zIndex: 10600 }}>
           <div className="admission-dialog" role="dialog" aria-modal="true" aria-label="Waiting for approval" onClick={e => e.stopPropagation()} style={{
-            width: '100%', maxWidth: '380px', background: 'linear-gradient(180deg, rgba(21, 21, 35, 0.98) 0%, rgba(13, 13, 22, 0.99) 100%)',
+            width: '100%', maxWidth: '380px', background: 'var(--bg-card)',
             borderRadius: '20px', border: '1px solid rgba(251, 191, 36, 0.3)', boxShadow: '0 24px 64px rgba(0,0,0,0.7), 0 0 30px rgba(251, 191, 36, 0.1)',
             padding: '32px 24px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, textAlign: 'center'
           }}>
@@ -3386,7 +3386,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
                   {/* P0: Safety Number verification panel */}
                   {Object.keys(peerSafetyNumbers).length > 0 && (
-                    <div style={{ marginTop: 12, background: 'var(--bg-deep)', border: '1px solid rgba(167, 139, 250, 0.25)', borderRadius: 12, padding: 16 }}>
+                    <div style={{ marginTop: 12, background: 'var(--bg-deep)', border: '1px solid var(--border-medium)', borderRadius: 12, padding: 16 }}>
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--primary-light)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>
                         Safety Number Verification
                       </div>

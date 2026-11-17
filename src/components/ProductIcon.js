@@ -1,5 +1,6 @@
 export default function ProductIcon({ name, size = 20, ...props }) {
   const paths = {
+    settings: <><path d="M4 7h16M4 17h16" /><circle cx="9" cy="7" r="3" fill="var(--bg-card)" /><circle cx="15" cy="17" r="3" fill="var(--bg-card)" /></>,
     arrow: <><path d="M7 17 17 7M7 7h10v10" /></>,
     chevron: <path d="m9 5 7 7-7 7" />,
     plus: <path d="M12 5v14M5 12h14" />,

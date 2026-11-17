@@ -2,6 +2,8 @@ import './globals.css';
 import './product.css';
 import './developer.css';
 import './workspace.css';
+import './design-system.css';
+import './design.css';
 import { headers } from 'next/headers';
 
 // MZ-P2-005 (static-route CSP hydration): force per-request (dynamic) rendering
@@ -43,7 +45,7 @@ export const viewport = {
   initialScale: 1,
   // maximumScale/userScalable intentionally left unset so users can pinch-zoom
   // (WCAG 2.1 SC 1.4.4 — never disable zoom). Do not re-add them.
-  themeColor: '#ffffff',
+  themeColor: '#fafaf9',
   viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
 };
@@ -59,7 +61,7 @@ export default async function RootLayout({ children }) {
   // Use an explicit saved choice, otherwise the light product theme.
   // so [data-theme] is correct before any CSS is applied. Mirrors the runtime
   // logic in components/ThemeToggle.js.
-  const themeInit = `(function(){try{var t=localStorage.getItem('muvlk-theme');if(t!=='light'&&t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#171b24');}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
+  const themeInit = `(function(){try{var t=localStorage.getItem('muvlk-theme');if(t!=='light'&&t!=='dark')t='light';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#fafaf9':'#191918');}catch(e){document.documentElement.setAttribute('data-theme','light');}})();`;
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -70,7 +72,7 @@ export default async function RootLayout({ children }) {
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="theme-color" content="#fafaf9" />
         <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInit }} />
       </head>
       <body>

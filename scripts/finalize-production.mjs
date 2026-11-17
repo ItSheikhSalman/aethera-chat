@@ -1,0 +1,120 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { configWithValues } from './connect-supabase.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const domain = 'muvlk.vercel.app';
+const safe = message => Object.assign(new Error(message), { safe: true });
+const names = ['MUVLK_STATE_BACKEND', 'MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_POOL_MAX', 'MUVLK_STORAGE_SECRET', 'SESSION_SECRET', 'MUVLK_ADMIN_PASSWORD_HASH', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
+
+export function productionValues(local, deployed = {}) {
+  const values = Object.fromEntries(names.filter(name => local[name]).map(name => [name, local[name]]));
+  // The existing deployment owns the encryption key; never invent a replacement.
+  values.MUVLK_STORAGE_SECRET = local.MUVLK_STORAGE_SECRET || deployed.MUVLK_STORAGE_SECRET || deployed.SESSION_SECRET;
+  values.SESSION_SECRET = local.SESSION_SECRET || deployed.SESSION_SECRET || values.MUVLK_STORAGE_SECRET;
+  if (!values.MUVLK_STORAGE_SECRET || values.MUVLK_STORAGE_SECRET.length < 32) throw safe('The original storage secret is missing from local and Vercel production configuration. Existing data is unchanged.');
+  if (!/^scrypt[:$][a-f0-9]{32}[:$][a-f0-9]{128}$/.test(values.MUVLK_ADMIN_PASSWORD_HASH || '')) throw safe('Run npm.cmd run setup:admin to save the private administrator hash first.');
+  if (!values.MUVLK_STATE_DATABASE_URL) throw safe('The private Supabase connection is missing.');
+  values.MUVLK_STATE_BACKEND = 'postgres';
+  values.MUVLK_STATE_POOL_MAX = '1';
+  return values;
+}
+
+async function main() {
+  process.chdir(root);
+  if (spawnSync('git', ['check-ignore', '--quiet', '--no-index', '--', '.env.local'], { cwd: root, windowsHide: true }).status !== 0) throw safe('Private configuration must be Git-ignored.');
+  process.loadEnvFile('.env.local');
+  if (process.argv.includes('--check-config')) {
+    console.log(JSON.stringify({ productionTarget: 'https://' + domain, vercelTokenAvailable: Boolean(process.env.VERCEL_TOKEN), originalStorageSecretAvailable: Boolean(process.env.MUVLK_STORAGE_SECRET), administratorHashConfigured: /^scrypt[:$][a-f0-9]{32}[:$][a-f0-9]{128}$/.test(process.env.MUVLK_ADMIN_PASSWORD_HASH || ''), databaseConnectionConfigured: Boolean(process.env.MUVLK_STATE_DATABASE_URL), networkUsed: false }, null, 2));
+    return;
+  }
+  const token = process.env.VERCEL_TOKEN;
+  if (!token) throw safe('Vercel access is required. Add VERCEL_TOKEN privately to ignored .env.local, then rerun npm.cmd run finalize:production. Do not paste the token in chat.');
+  let team = process.env.VERCEL_TEAM_ID;
+  try { const linked = JSON.parse(await fs.readFile('.vercel/project.json', 'utf8')); if (!team && linked.orgId?.startsWith('team_')) team = linked.orgId; } catch (error) { if (error.code !== 'ENOENT') throw safe('Existing Vercel project metadata could not be read.'); }
+  const api = async (endpoint, options = {}) => {
+    const url = new URL(endpoint, 'https://api.vercel.com');
+    if (url.origin !== 'https://api.vercel.com') throw safe('Unexpected deployment API origin.');
+    if (team) url.searchParams.set('teamId', team);
+    let response;
+    try { response = await fetch(url, { ...options, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(30000) }); }
+    catch { throw safe('Vercel networking is unavailable in this terminal. No deployment completion is claimed.'); }
+    if (!response.ok) throw safe('Vercel rejected the configuration request (HTTP ' + response.status + '). Check token access to the existing MUVLK project.');
+    return response.json();
+  };
+  console.log('Resolving the existing production project for ' + domain + '...');
+  const alias = await api('/v4/aliases/' + domain);
+  if (alias.alias !== domain) throw safe('The returned alias does not match the authorized production website.');
+  if (!team && (alias.teamId || alias.team?.id)) team = alias.teamId || alias.team.id;
+  let projectId = alias.projectId;
+  if (!projectId && alias.deployment?.id) projectId = (await api('/v13/deployments/' + alias.deployment.id)).projectId;
+  if (!projectId) throw safe('The production project could not be identified. No settings changed.');
+  const project = await api('/v9/projects/' + projectId);
+  if (!project.link || project.link.type !== 'github' || project.link.repo !== 'aethera-chat' || project.link.org?.toLowerCase() !== 'itsheikhsalman') throw safe('The production project is not linked to the authorized GitHub repository. No settings changed.');
+  const envs = (await api('/v9/projects/' + projectId + '/env?decrypt=true')).envs || [];
+  const deployed = {};
+  for (const entry of envs) {
+    if (!entry.target?.includes('production') || entry.gitBranch || !names.includes(entry.key)) continue;
+    // Fetch decrypted values individually where the listing omits secret values.
+    const value = typeof entry.value === 'string' ? entry.value : (await api('/v1/projects/' + projectId + '/env/' + entry.id + '?decrypt=true')).value;
+    if (typeof value === 'string') deployed[entry.key] = value;
+  }
+  const values = productionValues(process.env, deployed);
+  if (process.env.MUVLK_STATE_DATABASE_CA_FILE && !values.MUVLK_STATE_DATABASE_CA_PEM_BASE64) values.MUVLK_STATE_DATABASE_CA_PEM_BASE64 = (await fs.readFile(process.env.MUVLK_STATE_DATABASE_CA_FILE)).toString('base64');
+  const target = path.join(root, '.env.local');
+  const stat = await fs.lstat(target);
+  if (!stat.isFile() || stat.isSymbolicLink()) throw safe('The private environment must be a regular file.');
+  // Saving the recovered key before setup makes retries safe even if networking stops.
+  const localValues = { ...values };
+  if (process.env.MUVLK_STATE_DATABASE_CA_FILE) delete localValues.MUVLK_STATE_DATABASE_CA_PEM_BASE64;
+  await fs.writeFile(target, configWithValues(await fs.readFile(target, 'utf8'), localValues), { mode: 0o600 });
+  console.log('Original storage key recovered privately. Verifying Supabase before publishing...');
+  const run = (args, message, command = process.execPath) => {
+    const result = spawnSync(command, args, { cwd: root, windowsHide: true, stdio: 'inherit' });
+    if (result.status !== 0) throw safe(message);
+  };
+  run(['--env-file=.env.local', 'scripts/connect-supabase.mjs'], 'Supabase setup failed. Production settings, Git push and deployment were stopped.');
+  // Connection setup may select the verified session pooler; publish that endpoint.
+  const verifiedConfig = await fs.readFile(target, 'utf8');
+  for (const name of names) {
+    const match = new RegExp('^' + name + "='([^'\\r\\n]*)'$", 'm').exec(verifiedConfig);
+    if (match) values[name] = match[1];
+  }
+  run(['fetch', '--no-tags', 'origin', 'main'], 'Git fetch failed. Publication stopped.', 'git');
+  run(['merge-base', '--is-ancestor', 'origin/main', 'HEAD'], 'Main contains changes not in this branch. Publication stopped; no force push was attempted.', 'git');
+  const revision = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, windowsHide: true, encoding: 'utf8' });
+  if (revision.status !== 0 || !/^[a-f0-9]{40}$/.test(revision.stdout.trim())) throw safe('The release commit could not be verified. Publication stopped.');
+  const commit = revision.stdout.trim();
+  console.log('Applying verified server-only production configuration...');
+  const entries = Object.entries(values).map(([key, value]) => ({ key, value, type: 'encrypted', target: ['production'] }));
+  // A local certificate path cannot be used by Vercel, and must not conflict with PEM.
+  if (values.MUVLK_STATE_DATABASE_CA_PEM_BASE64 && envs.some(entry => entry.key === 'MUVLK_STATE_DATABASE_CA_FILE' && entry.target?.includes('production'))) entries.push({ key: 'MUVLK_STATE_DATABASE_CA_FILE', value: '', type: 'plain', target: ['production'] });
+  const applied = await api('/v10/projects/' + projectId + '/env?upsert=true', { method: 'POST', body: JSON.stringify(entries) });
+  if (applied.error || applied.errors?.length) throw safe('Vercel could not save every production setting. Git push and deployment stopped.');
+  run(['push', 'origin', 'HEAD:main'], 'Main push failed. Production configuration was saved, but deployment has not completed.', 'git');
+  console.log('Main published. Starting the production deployment...');
+  const deployment = await api('/v13/deployments', { method: 'POST', body: JSON.stringify({ name: project.name, project: projectId, target: 'production', gitSource: { type: 'github', repoId: project.link.repoId, ref: commit } }) });
+  if (!deployment.id) throw safe('Production deployment did not return an identifier. Check the Vercel dashboard.');
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const state = await api('/v13/deployments/' + deployment.id);
+    if (state.readyState === 'READY') {
+      const live = await api('/v4/aliases/' + domain);
+      if ((live.deployment?.id || live.deploymentId) !== deployment.id) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        continue;
+      }
+      console.log('Supabase and admin setup completed; production deployment is READY: https://' + domain);
+      console.log('Open /admin and sign in with the configured administrator password.');
+      return;
+    }
+    if (['ERROR', 'CANCELED'].includes(state.readyState)) throw safe('Vercel production deployment did not complete. Check its build log; no successful deployment is claimed.');
+    await new Promise(resolve => setTimeout(resolve, 3000));
+  }
+  throw safe('Deployment is still pending. Check the Vercel dashboard before testing.');
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(error => { console.error(error.safe ? error.message : 'Production setup stopped. Private configuration and existing data were preserved; no credentials were printed.'); process.exitCode = 1; });
+}

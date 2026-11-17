@@ -12,7 +12,7 @@ process.env.MUVLK_DATA_DIR = fixture;
 process.env.MUVLK_STORAGE_SECRET = crypto.randomBytes(32).toString('hex');
 process.env.SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 const p = await import('../src/lib/server/portal.mjs');
-const { readStore, stateBackend } = await import('../src/lib/server/sharedStore.js');
+const { readStore, updateStore, stateBackend } = await import('../src/lib/server/sharedStore.js');
 const { validateState } = await import('../src/lib/server/stateSchema.js');
 const { portalRequest } = await import('../src/lib/server/portalHttp.js');
 const { NextRequest } = await import('next/server.js');
@@ -40,6 +40,14 @@ test('email signup normalizes identity and never grants a plan or admin authorit
   await assert.rejects(p.getAdminDashboard(alice.token), { status: 401 });
 });
 test('admin credentials are hashed and separate from developer sessions', async () => {
+  const { bootstrapAdministrator } = await import('../src/lib/server/portalDefaults.mjs');
+  const configured = process.env.MUVLK_ADMIN_PASSWORD_HASH;
+  await updateStore('billing', {}, data => bootstrapAdministrator(data, configured));
+  delete process.env.MUVLK_ADMIN_PASSWORD_HASH;
+  const persisted = await p.login({ password: adminPassword }, 'persisted-admin-fixture', true);
+  assert.equal((await p.getAdminDashboard(persisted.token)).users.length, 2);
+  await p.logout(persisted.token, true);
+  process.env.MUVLK_ADMIN_PASSWORD_HASH = configured;
   await assert.rejects(p.login({ password: 'wrong-password' }, 'admin-fixture', true), { status: 401 });
   admin = await p.login({ password: adminPassword }, 'admin-fixture', true);
   assert.equal((await p.getAdminDashboard(admin.token)).users.length, 2);

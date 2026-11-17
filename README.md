@@ -7,6 +7,11 @@ signup and login, admin-managed plans and scoped API access. Administration
 lives at /admin and uses a separate password and session. Portal styles are
 contained within the account routes and do not replace the public website.
 
+The entire site shares a graphite and warm-white color system, local Geist fonts,
+the MUVLK mark, and consistent light/dark controls. Semantic colors are reserved
+for success, errors and warnings. Room, account, admin, docs and status surfaces
+keep their existing product flows.
+
 Production target: https://muvlk.vercel.app. Local configuration does not update
 Vercel automatically; production must use the same verified Supabase connection,
 original storage secret and server-side admin hash before redeploying.
@@ -15,16 +20,30 @@ original storage secret and server-side admin hash before redeploying.
 
 1. Set the Supabase connection and persistent storage secret in ignored .env.local, using .env.example as the reference. Preserve the original storage secret when connecting existing records.
 2. Run npm run setup:admin to configure the admin password. The requested password is already hashed in this workspace's ignored .env.local.
-3. If the Supabase records are not initialized, run npm run setup:supabase with the database schema owner's connection. It adds only missing developer records and verifies existing encrypted records without replacing them. Then use a restricted runtime database login for the website.
+3. Run npm run setup:supabase with the database schema owner's connection. It adds missing developer records, verifies existing encrypted records, and stores the initial administrator hash encrypted in Supabase. Rerunning it preserves configured admin credentials and existing account data. Then use a restricted runtime database login for the website.
 4. Run npm run dev. For production, npm run build then npm start. Set the same server environment in your host.
 
 On Windows PowerShell, use npm.cmd if the npm.ps1 shim is blocked by execution policy.
 
 `npm.cmd run connect:supabase` connects using verified TLS, checks the configured
-region's session poolers when appropriate, and initializes only missing state.
+region's session poolers when appropriate, and initializes missing state and the
+initial encrypted admin hash.
 It creates and saves a persistent secret only when no encrypted records exist.
 An existing database requires its original secret. Verified connection settings
 are saved in ignored `.env.local`; administrator settings are preserved.
+
+For the existing production website, `npm.cmd run finalize:production` can recover
+the original storage key from Vercel, verify Supabase, persist initial admin
+access, set server-only production variables, push the current commit to main
+without force, and deploy that exact commit. It requires `VERCEL_TOKEN` in ignored
+`.env.local` with access to the existing project (and `VERCEL_TEAM_ID` if needed).
+The project is resolved from `muvlk.vercel.app` and its GitHub repository is checked
+before settings are written. No credentials are printed. Database failure stops
+the production update and push; missing encryption keys never trigger a reset.
+The live alias must point to the READY deployment before completion is reported.
+Use `node scripts/finalize-production.mjs --check-config` for a local, read-only
+configuration summary. A missing admin hash is a server configuration issue;
+changing the public website or adding a default password does not fix it.
 Run this in a terminal with database networking available. It also writes a
 credential-free readiness result to `artifacts/supabase-finalize-result.json`.
 

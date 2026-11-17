@@ -45,13 +45,13 @@ function RoomHome() {
   return <div className="room-home" data-ready={ready}><a className="site-skip" href="#main-content">Skip to content</a><AppNav/>
     <main id="main-content" tabIndex={-1} className="home-main">
       <section className="home-hero">
-        <div className="home-introduction"><div className="home-eyebrow"><span/>CONVERSATIONS WITHOUT THE COMPLICATIONS</div><h1>Good things happen<br/>when you <span>connect.</span></h1><p>Meet face to face. Share an idea. Get everyone on the same page. Your private room brings it all together.</p>
+        <div className="home-introduction"><div className="home-eyebrow"><span/>Conversations without the complications</div><h1>Good things happen<br/>when you <span>connect.</span></h1><p>Meet face to face. Share an idea. Get everyone on the same page. Your private room brings it all together.</p>
           <div className="hero-capabilities"><span><ProductIcon name="video" size={18}/>Video & voice</span><span><ProductIcon name="message" size={18}/>Private chat</span><span><ProductIcon name="screen" size={18}/>Screen sharing</span></div>
           <div className="hero-assurance"><div className="assurance-icon"><ProductIcon name="shield" size={22}/></div><div><strong>A conversation, not an account.</strong><p>No signup for participants. Session messaging by default; optional archives use developer-owned storage.</p></div></div>
           <Link className="home-guide-link" href="/docs">See how Muvlk works<ProductIcon name="arrow" size={15}/></Link>
         </div>
         <section className="room-launch mv-hero-dock" id="start" aria-label="Open a private room">
-          <div className="room-launch-top"><div className="room-launch-icon"><ProductIcon name="video" size={23}/></div><span>YOUR SPACE TO CONNECT</span></div>
+          <div className="room-launch-top"><div className="room-launch-icon"><ProductIcon name="video" size={23}/></div><span>Your space to connect</span></div>
           <h2>{mode==='create'?'Start something together.':'Join the conversation.'}</h2><p>{mode==='create'?'A name, a room, and you are ready.':'Use the code or link shared by your host.'}</p>
           <div className="room-mode-tabs" role="tablist" aria-label="Room action"><button id="create-room-tab" type="button" role="tab" tabIndex={mode==='create'?0:-1} aria-selected={mode==='create'} aria-controls="room-form" disabled={busy} onKeyDown={roomTabKey} onClick={()=>{setMode('create');setError('');}}><ProductIcon name="plus" size={16}/>Create a room</button><button id="join-room-tab" type="button" role="tab" tabIndex={mode==='join'?0:-1} aria-selected={mode==='join'} aria-controls="room-form" disabled={busy} onKeyDown={roomTabKey} onClick={()=>{setMode('join');setError('');}}><ProductIcon name="users" size={16}/>Join a room</button></div>
           <form id="room-form" role="tabpanel" aria-labelledby={mode+'-room-tab'} onSubmit={enterRoom}>
@@ -67,7 +67,7 @@ function RoomHome() {
         </section>
       </section>
       <section className="home-feature-row" aria-label="Room features">{[['video','Be there, from anywhere.','Switch between chat, audio and video without leaving the room.'],['screen','Show what you mean.','Share a screen or send a file while the conversation keeps going.'],['shield','Make the room yours.','Choose a password, manage admission and lock new joins.']].map(([icon,heading,description])=><article key={heading}><div className="feature-icon"><ProductIcon name={icon} size={22}/></div><h2>{heading}</h2><p>{description}</p></article>)}</section>
-      <section className="home-developer-banner"><div><span className="home-eyebrow">BUILT FOR YOUR NEXT BUILD</span><h2>Your application. Our room.</h2><p>Choose ready-made rooms, the direct TypeScript SDK, or an isolated text interface.</p></div><Link href="/developers" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
+      <section className="home-developer-banner"><div><span className="home-eyebrow">For your next build</span><h2>Your application. Our room.</h2><p>Choose ready-made rooms, the direct TypeScript SDK, or an isolated text interface.</p></div><Link href="/developers" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
     </main><footer className="home-footer"><Link href="/" className="product-wordmark"><MuvlkLogo size={24}/>muvlk</Link><span>Bring your people together.</span><nav aria-label="Footer"><Link href="/docs">Documentation</Link><Link href="/developers">Developers</Link><Link href="/status">Service status</Link></nav></footer>
   </div>;
 }
