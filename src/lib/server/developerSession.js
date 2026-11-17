@@ -1,8 +1,7 @@
-import { verifySession, SESSION_COOKIE } from './session.js';
+import { getDashboard, PORTAL_COOKIE } from './portal.mjs';
 export async function developerSession(request) {
   try {
-    const session = (await verifySession(request.cookies.get(SESSION_COOKIE)?.value));
-    return session?.authMethod === 'whatsapp' && session.phone && session.email === session.phone + '@whatsapp.muvlk.io' ? session : null;
+    return (await getDashboard(request.cookies.get(PORTAL_COOKIE)?.value)).user;
   } catch (error) { if (error?.name === 'StateUnavailable') throw error; return null; }
 }
 export function requestOrigin(request) {

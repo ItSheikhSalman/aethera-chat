@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
-import { botSetting } from './botSettings.js';
 
 export function serverKey(purpose) {
   const configured = purpose === 'storage' ? process.env.MUVLK_STORAGE_SECRET : '';
-  let root = configured || botSetting('SESSION_SECRET', 'sessionSecret');
+  let root = configured || process.env.SESSION_SECRET;
   if (!root || root.length < 32) {
     if (process.env.NODE_ENV === 'production' || purpose === 'storage') throw new Error('A persistent server secret of at least 32 characters is required.');
     root = globalThis.__muvlkDevelopmentSessionKey ||= crypto.randomBytes(32).toString('hex');

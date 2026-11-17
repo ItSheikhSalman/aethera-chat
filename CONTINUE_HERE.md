@@ -1,3 +1,98 @@
+# Latest checkpoint: email/password developer platform (2026-11-17)
+
+The user's latest request supersedes the WhatsApp/owner workflow below: remove
+the complicated bot flow, use email/password signup/login, provide a password-
+protected admin panel with users, plans and API-key controls, and store all data
+in Supabase. The user repeatedly said chlo to continue this task.
+
+Implemented /signup, /login, /developer and /admin. The requested administrator
+password is configured as a salted, environment-safe scrypt hash in ignored
+.env.local; never put the password or its hash in public code or this note.
+Admin manages plan prices/currency/interval, key quotas, per-account request
+limits, API scopes, expiry, account suspension/API disable, user deletion, plan
+requests and key issuance/revocation. Password changes revoke sessions.
+
+Supabase PostgreSQL is mandatory by default; there is no application fallback
+to files. Durable encrypted state uses the existing muvlk_state.records billing
+envelope's portal field; room records reuse the existing schema.
+setup:supabase creates/verifies only missing developer records and preserves
+existing encrypted data. It needs the schema owner; normal runtime needs only
+SELECT/UPDATE privileges. See README.md and .env.example.
+
+The user supplied the Supabase direct database connection and explicitly named
+https://muvlk.vercel.app as the production website to fix and remember. Store no
+credentials in this note. The supplied URL is now saved only in ignored
+.env.local, with PostgreSQL selected and the trusted bundled Supabase CA. The
+existing admin hash is preserved. The original storage secret remains missing.
+
+Live Supabase is still UNVERIFIED. Its direct endpoint resolves to IPv6 only;
+this host returns ENETUNREACH. AWS public IP-range metadata identifies eu-west-1.
+The region's aws-0 and aws-1 Supabase session pooler connection attempts both
+return EACCES before authentication. Neither pooler identity is confirmed, so
+neither is saved as the runtime connection. Protected private configuration
+remains inaccessible. Do not overwrite encrypted records, generate a replacement
+key for existing data, bypass access controls or claim a completed deployment.
+No database write, cloud setting change, Git publication or message occurred.
+
+Vercel API HTTPS is reachable through the approved curl command, but the public
+production status request could not connect to muvlk.vercel.app on port 443.
+The installed Vercel command is only a stale shim (its vc.js module is absent).
+An isolated npm exec attempt to restore the CLI failed with EACCES while fetching
+the Vercel package from npm. No Vercel login or linked .vercel project was found
+in the checked standard locations; provider access is not verified. Do not use
+an elevated/alternative route to bypass these denied network operations. The
+user's production target is also recorded in README.md.
+
+Removed 175 obsolete tracked WhatsApp/owner/billing/OTP files and 71 unused root
+dependency packages. Existing private runtime state/backups are preserved. Keep
+the three pre-existing activation note/report changes untouched. SDK, signaling,
+crypto, room UI and optional storage integrations remain. Former phone-based
+accounts/keys are preserved in legacy state and are not silently imported.
+
+Verification: 14 isolated portal/security/concurrency tests; 71 retained signaling
+tests; production build; 31 production-browser checks including email signup, admin
+login, plan approval/CRUD, key usage, room create/read/delete, mobile/desktop,
+keyboard/focus, accessibility and durable sessions across an owned restart.
+Latest browser evidence: artifacts/portal-browser-vWXSIR/result.json and screenshots.
+These use dummy principals and encrypted local fixtures, not live Supabase.
+Initial browser failures and their fixes are preserved under earlier
+artifacts/portal-browser-* directories.
+
+Continuation rechecked the inherited environment and accessible .env.local and
+.env.production without exposing secret values: no database URL or storage
+secret is configured; the local admin hash is present. The read-only account
+storage readiness check returned StateUnavailable, as expected. Reviewed the
+latest saved desktop and mobile screenshots; completed suites were not rerun.
+No database setup, provider action or application source change was made in this
+continuation. The accessible configuration-path question remains unanswered.
+
+Next: resolve database network access and verify the project's actual IPv4
+pooler if needed; inspect existing state and obtain its original storage secret
+(generate a persistent new secret only for a verified empty store). Then run
+nondestructive schema readiness/setup and verify the real application flow.
+Update the existing muvlk Vercel project's production environment and deploy
+the email/password platform to the user's stated production target when access
+and database readiness are verified. Preserve existing cloud settings and data.
+The current /admin URL requires both the configured admin hash and working
+Supabase storage.
+
+The user now explicitly requests that the agent finish setup and push the
+email/password platform so they can test it. This authorizes publishing the
+task changes; keep the three unrelated private activation notes/reports out of
+the task commit. A read-only GitHub remote check failed to connect on port 443,
+so remote branch state and push remain unverified.
+
+Added npm run connect:supabase: a verified-TLS, same-project connection helper
+that inspects encrypted state before choosing a key. New secrets are generated
+only for a database with no encrypted records. Existing records require their
+original key. It saves credentials only in ignored .env.local, preserves admin
+configuration, runs the nondestructive initializer and checks real readiness.
+It stops on networking permission denial; it does not bypass this session's
+restrictions or deploy automatically. Four focused helper tests pass. No live
+database connection, schema creation or deployment is claimed by those tests.
+
+---
+
 # Chat and video work: continuation memory
 
 ## Latest checkpoint: owner opts out of GitHub Actions

@@ -23,7 +23,7 @@ export const POST = withStateErrors(async (request) => {
     (await rateLimitRoom('write:' + client, 30));
     if (body.action === 'join') return json(await joinDirectoryRoom({ roomId: body.roomId, password: body.password, client }));
     if (body.action === 'manage') return json(await manageDirectoryRoom(body.roomId, body.token, body));
-    return json(await registerRoom(body), 201);
+    return json({ error: 'Create rooms through /api/v1/rooms using an active developer API key.' }, 403);
   } catch (error) {
     if (isStateError(error)) throw error;
     return json({ error: error.message }, /Too many/.test(error.message) ? 429 : 400);

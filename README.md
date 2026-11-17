@@ -1,88 +1,54 @@
-# MUVLK
+# MUVLK Developer Platform
 
-MUVLK (package name: `securevault-chat`) provides peer-to-peer encrypted chat and video/audio
-calls, a developer workspace, and a standalone WhatsApp bot. Messages, files and media travel
-between browsers using WebRTC. A signaling server helps peers connect; coturn provides a relay
-when a direct path cannot be formed. Room access, OTPs, account billing, hashed API keys and
-session revocations use encrypted local files for development and the shared PostgreSQL
-backend on hosted deployments.
+A Next.js 15 / React 18 website for developer accounts, admin-managed plans and scoped API access. Users sign up and log in with email and password. Administration lives at /admin and uses a separate password and session.
 
-- **Tech stack:** Next.js 15.5.28 (App Router), React 18.3.1, native WebRTC, a standalone Node.js
-  WebSocket signaling server, and a coturn TURN/STUN relay.
-- **Cryptography:** hybrid post-quantum key establishment (X25519 + ML-KEM-768/1024, depending on the suite) via the
-  [`@noble`](https://github.com/paulmillr/noble-curves) libraries, a continuous hybrid message
-  ratchet, XChaCha20-Poly1305 for messages, and AES-256-GCM for files and per-frame media E2EE.
+Production target: https://muvlk.vercel.app. Local configuration does not update
+Vercel automatically; production must use the same verified Supabase connection,
+original storage secret and server-side admin hash before redeploying.
 
-> This project performs its own internal testing only. Statements about security posture are
-> self-assessments, not third-party certifications, and no independent audit has been completed.
+## Run
 
-## Key features
+1. Set the Supabase connection and persistent storage secret in ignored .env.local, using .env.example as the reference. Preserve the original storage secret when connecting existing records.
+2. Run npm run setup:admin to configure the admin password. The requested password is already hashed in this workspace's ignored .env.local.
+3. If the Supabase records are not initialized, run npm run setup:supabase with the database schema owner's connection. It adds only missing developer records and verifies existing encrypted records without replacing them. Then use a restricted runtime database login for the website.
+4. Run npm run dev. For production, npm run build then npm start. Set the same server environment in your host.
 
-- End-to-end encrypted text chat, file transfer, and audio/video calls
-- Per-frame media encryption over WebRTC (where the browser supports Insertable Streams)
-- Screen sharing during calls
-- Connection modes: Direct P2P, Relay-Only (hides your IP behind TURN, fails closed), LAN-Only
-- Join by room code or invite, with passwords enforced on both paths
-- Optional host approval (off by default), room locking and signed host moderation
-- QR invites; legacy capability rooms also support invite rotation
-- Disappearing / burn-after-read messages
-- Call verification via a Short Authentication String (SAS)
-- REST room API with authenticated developer keys and limited community provisioning
-- WhatsApp number/OTP developer login, payment receipts and administrator plan approval
-- Separate admin-only WhatsApp control panel in `services/whatsapp-bot`
-- Embeddable via iframe
+On Windows PowerShell, use npm.cmd if the npm.ps1 shim is blocked by execution policy.
 
-## Local Development quick start
+`npm.cmd run connect:supabase` connects using verified TLS, checks the configured
+region's session poolers when appropriate, and initializes only missing state.
+It creates and saves a persistent secret only when no encrypted records exist.
+An existing database requires its original secret. Verified connection settings
+are saved in ignored `.env.local`; administrator settings are preserved.
+Run this in a terminal with database networking available. It also writes a
+credential-free readiness result to `artifacts/supabase-finalize-result.json`.
 
-The canonical checkout on this workstation is `D:\MuvlkSecrets\muvlk-call-ui`.
-See [workspace layout and recovered history](docs/PROJECT_CONSOLIDATION.md) for
-module locations, local configuration and the protected consolidation archives.
+## Features
 
-Install Node.js 22 or 24 LTS, open a terminal in this folder, and run:
+- /signup and /login: name/email/password signup and email/password login
+- /developer: assigned plan, expiry, API limits, scoped keys, plan requests and password change
+- /admin: searchable users, assign/remove plans, suspend accounts, disable API access, set expiry, delete users, create/edit/disable/delete plans, approve/reject requests, issue/revoke user keys, activity log and admin password change
+- /docs: account setup and API integration examples
+- /api/v1/account and /api/v1/rooms: authenticated and permission-checked developer APIs
 
-```bash
-npm run dev
-```
+Prices, billing interval, key quotas, request limits and API permissions are editable in the admin panel. Plan requests require administrator approval; no automated payment collection is configured. Plan and permission changes, suspension, expiry and key revocation are checked on each API request. Plan rate limits are shared across all keys for an account. Reducing the key quota disables excess keys, starting with older keys; revoke unused keys or increase the limit to restore access.
 
-The first run installs missing website, signaling and bot dependencies from their lockfiles;
-internet access is needed for that installation. Later runs use the installed packages.
-The launcher creates local settings once and starts all three services. Open the website
-and WhatsApp panel URLs printed in the terminal (normally ports 3000 and 3001).
-Occupied ports are handled automatically without stopping other projects.
+## Supabase persistence
 
-The local bot panel password is in `.local/bot/admin-password.txt`; the terminal
-prints its location. Configure your number and scan WhatsApp there. A fresh source copy
-contains no logged-in WhatsApp account, provider keys, real payment details or production data.
-WhatsApp requires internet and a real phone scan; relay-only calls require configured TURN.
-Ctrl+C stops this launcher's services. `npm run dev -- --check` runs the local HTTP startup
-checks and exits. See [portable setup](docs/PORTABLE_LOCAL_SETUP.md).
+All account state (users, salted password hashes, plans, requests, API-key hashes, sessions, attempt budgets and admin audit entries) is durably encrypted in the Supabase PostgreSQL muvlk_state.records billing envelope under its portal field. Room state uses the existing rooms and room_limits records. Row locks serialize writes across website replicas; only committed changes are returned.
 
-Local settings, encrypted account data and WhatsApp auth stay under `.local/`.
-Older `data/` or bot settings folders are not imported automatically.
+The schema is private to the backend. Never expose the storage secret, database URL or admin password hash through NEXT_PUBLIC variables or a browser Supabase client. Direct PostgreSQL TLS verifies the database hostname and certificate. Backend login needs USAGE on muvlk_state, SELECT on checkpoint and SELECT/UPDATE on records. The setup command additionally needs schema/table creation and INSERT permissions.
 
-### Scripts
+There is no application fallback to local files. File storage is enabled only for isolated test fixtures. If Supabase is unavailable, the account API fails with 503. Existing encrypted legacy records and private backups are preserved; former phone-based identities and API keys are not silently imported into new email accounts.
 
-| Script | Command | Purpose |
-|--------|---------|---------|
-| `npm run dev` | `node scripts/dev-full.mjs` | Installs missing dependencies and runs website, signaling and local bot |
-| `npm run signaling` | `node services/signaling-server/server.js` | Runs the signaling server on its own |
-| `npm run bot` | `node services/whatsapp-bot/server.mjs` | Standalone bot and admin panel on :3001 |
-| `npm run build` | `next build` | Production build |
-| `npm start` | `next start` | Serve the production build |
-| `npm run test:security` | crypto V3 suite | Cryptographic protocol tests |
-| `npm run test:transport` | transport suite | Transport / WebRTC signaling tests |
-| `npm run test:admission` | admission + rotation suite | Host-approval and secret-rotation tests |
+The old WhatsApp service, pairing/owner setup, OTP endpoints, bot billing, bot scripts and their dependencies have been removed. The communication SDK, signaling service, cryptography, room UI and storage adapters remain available for actual developer integrations. Historical private activation notes are retained as existing user work.
 
-Running `next dev` alone (`npm run dev:next`) starts only the frontend; without a signaling server
-peers cannot rendezvous.
+## Checks
 
-## Documentation
+- npm run test:portal: isolated authentication, authorization, plan, quota, lifecycle, encrypted persistence and HTTP checks
+- node --test scripts/test-supabase-connection.mjs: same-project connection selection and existing-secret/configuration protection
+- npm run build: production build
+- npm run test:portal:browser: production browser signup/admin/approval/keys, persistence, responsive layouts, keyboard focus and accessibility checks; uses dummy data only
+- npm run test:integration: retained signaling integration checks
 
-| Document | What's inside |
-|----------|---------------|
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Using MUVLK: rooms, connection modes, invites, calls, privacy features |
-| [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md) | Embedding MUVLK, creating rooms via the API, linking users |
-| [docs/API.md](docs/API.md) | Full REST reference for `/api/v1/rooms` |
-| [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) | Deploying the frontend, signaling server, and coturn; environment variables |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How it works: WebRTC, signaling, Protocol V3 crypto, media E2EE |
-| [docs/SECURITY.md](docs/SECURITY.md) | Security model and threat model |
+Browser tests require the production build and an installed Edge or Chromium browser. Live Supabase verification requires an accessible configured database connection; local fixtures do not establish a production database connection.

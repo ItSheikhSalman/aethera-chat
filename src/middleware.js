@@ -69,7 +69,7 @@ export function middleware(request) {
   const pathname = request.nextUrl.pathname;
   const isIntegration = /^\/api\/v1\/integration(\/|$)/.test(pathname);
   const protocol = process.env.TRUST_PROXY === '1' ? request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() || request.nextUrl.protocol.replace(':', '') : request.nextUrl.protocol.replace(':', '');
-  if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|checkout|owner)(\/|$)/.test(pathname)) {
+  if (isProd && protocol !== 'https' && !['localhost', '127.0.0.1', '[::1]'].includes(request.nextUrl.hostname) && /^\/(api|chat|j|developer|console|admin|login|signup)(\/|$)/.test(pathname)) {
     const message = 'HTTPS is required for private sessions and API credentials.';
     return NextResponse.json(isIntegration ? { success: false, error: { code: 'secure_transport_required', message } } : { error: message }, { status: 426, headers: { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } });
   }
@@ -78,9 +78,10 @@ export function middleware(request) {
   if (pathname.startsWith('/api/')) {
     const ip = clientIp(request);
     // Stricter budget for state-changing / credential-issuing endpoints.
-    const isAuth = /^\/api\/auth\//.test(pathname);
+    const isAuth = /^\/api\/(auth|portal\/(signup|login|admin\/login))(\/|$)/.test(pathname);
     const isSensitive = isAuth || /^\/api\/(v1\/keys|v1\/billing\/(checkout|submit|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
-    const max = isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
+    const isPlanApi = /^\/api\/v1\/(account|rooms)(\/|$)/.test(pathname);
+    const max = isPlanApi ? 10000 : isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
     const rl = rateLimit(`${ip}:${isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
     if (!rl.ok) {
       const message = 'Rate limit exceeded - slow down and retry shortly.';
@@ -163,10 +164,10 @@ export function middleware(request) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', cspDirectives);
-  if (/^\/(chat|j|api|developer|console|checkout|owner)(\/|$)/.test(pathname)) {
+  if (/^\/(chat|j|api|developer|console|admin|login|signup)(\/|$)/.test(pathname)) {
     response.headers.set('Cache-Control', 'no-store, max-age=0');
     response.headers.set('Pragma', 'no-cache');
-    if (/^\/(owner|api\/owner)(\/|$)/.test(pathname)) response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    if (/^\/(admin|api\/portal\/admin)(\/|$)/.test(pathname)) response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
   }
 
   // Additional security headers (P1 browser hardening)

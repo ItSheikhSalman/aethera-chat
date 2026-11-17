@@ -3,8 +3,9 @@ import * as files from './store.js';
 import { readPostgresStore, mutatePostgresStore, postgresTransaction, StateUnavailable } from './postgresState.js';
 
 export function stateBackend() {
-  const backend = process.env.MUVLK_STATE_BACKEND || 'file';
-  if (!['file', 'postgres'].includes(backend) || ((process.env.VERCEL || process.env.RENDER) && backend !== 'postgres')) throw new StateUnavailable();
+  const backend = process.env.MUVLK_STATE_BACKEND || 'postgres';
+  const isolatedTest = !process.env.VERCEL && !process.env.RENDER && (process.env.NODE_ENV === 'test' || process.env.MUVLK_PORTAL_TEST_MODE === '1');
+  if (!['file', 'postgres'].includes(backend) || (backend === 'file' && !isolatedTest)) throw new StateUnavailable();
   return backend;
 }
 export async function readStore(name, fallback = {}) {

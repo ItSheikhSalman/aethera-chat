@@ -84,7 +84,7 @@ Never put application secrets, database passwords or cursor keys in frontend bun
 
 ## Accounts and billing
 
-Existing [developer sign-in](/developer) uses an eight-digit WhatsApp OTP, bound to the verified number and valid for ten minutes. The backend issues an encrypted HttpOnly session cookie. The [console](/console) manages room API keys and plan payments. A paid active entitlement controls key issuance. Keys are shown once, listed masked, and can be revoked.
+Create a [developer account](/signup) with email and password, then [log in](/login). Passwords are salted scrypt hashes. Opaque HttpOnly session cookies use server-side session records. The [console](/developer) manages API keys and plan requests. Administrators assign or approve plans in /admin; requests alone never grant access. Keys are shown once, listed masked, and can be revoked.
 
 Plans are loaded from the existing billing API. The website submits a payment transaction ID; the configured administrator reviews the corresponding notification and approves it. No integration application registration or SDK entitlement is implied by room API billing. No billing rules have been changed for this portal.
 
@@ -110,7 +110,7 @@ Revocation closes cooperating clients but cannot erase copies. History access mu
 `,
   rooms: `## Standard room API
 
-This API provisions the existing Muvlk UI and V3 rooms. It does not issue scoped SDK participant grants. Use a console room API key from your backend in Authorization: Bearer or x-api-key. Omitting a key creates a rate-limited community room; an invalid supplied key fails with 401.
+This API provisions the existing Muvlk UI and V3 rooms. It does not issue scoped SDK participant grants. Use a console room API key from your backend in Authorization: Bearer or x-api-key. Every standard room API request requires an active developer key and the relevant rooms:create, rooms:read or rooms:delete permission. Missing or inactive keys fail with 401.
 
 ## Create a room
 
@@ -164,7 +164,7 @@ GET /api/v1/rooms?roomId=ABC234 needs no key and returns {exists:true,roomId,met
 
 DELETE /api/v1/rooms?roomId=ABC234 requires x-manage-token. Success is {success:true,message:"Room closed to new participants."}; invalid management access returns 403. Directory deletion blocks new joins; it does not forcibly terminate all existing peer connections.
 
-OPTIONS returns 204 for the supported room API methods. Creation limits are 20 community requests/minute or 60 per key in the directory limiter, plus middleware limits. Errors use {error:string}: 400 invalid input, 401 invalid key, 403 management denial, 404 absent room, 429 rate limit. Do not assume a Retry-After header is always present on legacy room errors.
+OPTIONS returns 204 for the supported room API methods. Request limits are assigned by the administrator through the plan and shared across every key on the account, plus platform middleware limits. Errors use {error:string}: 400 invalid input, 401 invalid key, 403 management denial, 404 absent room, 429 rate limit. Do not assume a Retry-After header is always present on legacy room errors.
 
 ## Existing UI room endpoints
 

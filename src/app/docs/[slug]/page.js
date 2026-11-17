@@ -1,13 +1,8 @@
-import { notFound } from 'next/navigation';
-import { pages } from '@/lib/docs/navigation.mjs';
-import DocPage from '@/components/docs/DocPage';
-export async function generateMetadata({ params }) {
-  const { slug } = await params, page = pages.find(p => p.slug === slug);
-  if (!page || slug === 'overview') return { title: 'Documentation not found | Muvlk' };
-  return { title: `${page.title} | Muvlk docs`, description: page.description, alternates: { canonical: page.href }, openGraph: { title: `${page.title} | Muvlk docs`, description: page.description, url: page.href } };
-}
-export default async function DocumentationPage({ params }) {
-  const { slug } = await params;
-  if (slug === 'overview' || !pages.some(page => page.slug === slug)) notFound();
-  return <DocPage slug={slug}/>;
-}
+import { notFound, redirect } from 'next/navigation';
+import Link from 'next/link';
+import { Header } from '@/components/portal/Portal';
+import Markdown from '@/components/docs/Markdown';
+import { parseMarkdown } from '@/lib/docs/markdown.mjs';
+import content from '@/lib/docs/generated.json';
+export async function generateMetadata({ params }) { const { slug } = await params; return { title: (content[slug]?.title || 'Documentation') + ' | MUVLK' }; }
+export default async function DocumentationPage({ params }) { const { slug } = await params; if (['authentication','rooms','overview','getting-started'].includes(slug)) redirect('/docs'); const page=content[slug]; if (!page) notFound(); return <><Header /><main id="main-content" className="p-docs p-reference"><Link href="/docs">Back to integration docs</Link><h1>{page.title}</h1><p>{page.description}</p><Markdown blocks={parseMarkdown(page.markdown)} /></main></>; }

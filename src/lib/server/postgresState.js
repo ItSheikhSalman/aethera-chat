@@ -4,7 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { checkServerIdentity } from 'node:tls';
 import { X509Certificate } from 'node:crypto';
 import { openStore, sealStore } from './storeEnvelope.js';
-import { validateState, STATE_DEFAULTS } from './stateSchema.js';
+import { validateState, STATE_DEFAULTS, PORTAL_STORES } from './stateSchema.js';
 
 const context = new AsyncLocalStorage();
 let pool;
@@ -94,8 +94,8 @@ async function readRows(sql, values) {
 
 export async function checkStateReadiness() {
   try {
-    const result = await readRows('SELECT name, envelope FROM muvlk_state.records WHERE name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [Object.keys(STATE_DEFAULTS)]);
-    if (result.rowCount !== Object.keys(STATE_DEFAULTS).length) throw new StateUnavailable();
+    const result = await readRows('SELECT name, envelope FROM muvlk_state.records WHERE name = ANY($1::text[]) AND EXISTS (SELECT 1 FROM muvlk_state.checkpoint WHERE id = 1 AND version = 1)', [PORTAL_STORES]);
+    if (result.rowCount !== PORTAL_STORES.length) throw new StateUnavailable();
     for (const row of result.rows) decode(row.name, row);
   } catch { throw new StateUnavailable(); }
 }

@@ -1,3 +1,4 @@
+export const PORTAL_STORES = ['billing', 'rooms', 'room_limits'];
 export const STATE_DEFAULTS = Object.freeze({
   billing: { orders: [], subscriptions: {}, audit: [], whatsappNotifications: [] },
   api_keys: { keys: [] },
@@ -21,6 +22,16 @@ export function validateState(name, data) {
     if (Array.isArray(example) ? !Array.isArray(data[key]) : !data[key] || typeof data[key] !== 'object' || Array.isArray(data[key])) throw new Error('Invalid state record.');
   }
   if (name === 'billing') {
+    if (data.portal !== undefined) {
+      const p = data.portal;
+      if (!p || p.version !== 1 || !['users', 'keys', 'plans', 'requests', 'audit'].every(key => Array.isArray(p[key])) || !p.sessions || !p.limits) invalid();
+      for (const u of p.users) {
+        if (!u || typeof u.id !== 'string' || typeof u.email !== 'string' || !['active', 'suspended'].includes(u.status) || typeof u.apiEnabled !== 'boolean' || !/^scrypt[:$][a-f0-9]{32}[:$][a-f0-9]{128}$/.test(u.passwordHash || '')) invalid();
+        if (u.planExpiresAt !== null && !Number.isFinite(Date.parse(u.planExpiresAt))) invalid();
+      }
+      for (const plan of p.plans) if (!plan || typeof plan.active !== 'boolean' || !Number.isSafeInteger(plan.apiKeyQuota) || plan.apiKeyQuota < 0 || !Number.isSafeInteger(plan.rateLimit) || plan.rateLimit < 1 || !Array.isArray(plan.scopes)) invalid();
+      for (const key of p.keys) if (!key || typeof key.active !== 'boolean' || !/^[a-f0-9]{64}$/.test(key.hash || '') || !Array.isArray(key.scopes)) invalid();
+    }
     for (const sub of Object.values(data.subscriptions)) {
       if (!sub || typeof sub !== 'object' || typeof sub.status !== 'string') invalid();
       // Legacy provider subscriptions omitted expiresAt; malformed present values must not grant perpetual access.
