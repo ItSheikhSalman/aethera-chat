@@ -1,4 +1,37 @@
+# Latest checkpoint: verified Vercel secret recovery fix (2026-11-17)
+
+The owner supplied Vercel access and ran finalize:production in their normal
+terminal. Vercel project resolution succeeded, but database decryption failed.
+No database setup, production variable writes, main push or deployment occurred.
+The prior script incorrectly accepted encrypted list-API values as plaintext
+secrets and cached them in ignored .env.local. Metadata confirms long cached
+values; no secret values were printed or put in tracked files.
+
+Fixed recovery: always retrieve the two production roots through the individual
+environment endpoint with decrypt=true, verify matching variable keys, inspect
+the database read-only with verified TLS, and try only configured local/remote
+roots against every existing encrypted record. Save only a verified root via
+atomic replacement. Override stale inherited values for the setup subprocess.
+Do not clear the database or generate replacement roots. Retries can replace
+bad cached candidates automatically only after actual decryption succeeds.
+
+10 focused production-recovery and Supabase-helper tests passed; CLI syntax
+checks passed. Includes encrypted list responses, mismatched variable names,
+cached bad roots, SESSION_SECRET fallback and untouched ciphertext on failure.
+No web source changed, so the earlier production build/browser proof stands.
+
+An authorized read-only Vercel request from this agent terminal returned EACCES.
+Network operations must run in the normal user terminal. User should rerun
+npm.cmd run finalize:production after this fix; no .env edits are required.
+Credentials are already present privately in ignored .env.local. Do not echo
+credentials from the user message, and do not bypass denied credential files.
+
 # Latest checkpoint: graphite website and production admin setup (2026-11-17)
+
+Release commit: e7deb31, on feature/private-admin-bot-activation. Staged source
+audit passed for 33 files. Normal main push failed because this terminal cannot
+connect to github.com:443. No force push or live deployment occurred. The
+production setup command includes a normal main push after verification.
 
 The owner requested a professional, consistent redesign of the entire existing
 website, then explicitly rejected blue. Implemented warm white, charcoal and

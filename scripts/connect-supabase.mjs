@@ -84,18 +84,12 @@ async function inspect(candidate) {
   } finally { await client.end().catch(() => {}); }
 }
 
-export async function main() {
-  process.chdir(root);
-  process.loadEnvFile('.env.local');
-  const candidates = connectionCandidates(process.env);
-  if (process.argv.includes('--check-config')) {
-    console.log(JSON.stringify({ production: 'https://muvlk.vercel.app', endpoints: candidates.map(env => ({ host: new URL(env.MUVLK_STATE_DATABASE_URL).hostname, mode: env.MUVLK_STATE_DATABASE_MODE || 'direct', verifiedTLSRequired: true })) }, null, 2));
-    return;
-  }
+export async function inspectDatabaseState(env, onEndpoint = () => {}) {
+  const candidates = connectionCandidates(env);
   let selected, records;
   for (const candidate of candidates) {
     const host = new URL(candidate.MUVLK_STATE_DATABASE_URL).hostname;
-    console.log(`Checking ${host} with verified TLS...`);
+    onEndpoint(host);
     try { records = await inspect(candidate); selected = candidate; break; }
     catch (error) {
       if (error.safe) throw error;
@@ -106,6 +100,17 @@ export async function main() {
     }
   }
   if (!selected) throw unavailable('No configured Supabase endpoint connected. Save the project Session pooler connection in .env.local and retry.');
+  return { selected, records };
+}
+
+export async function main() {
+  process.chdir(root);
+  process.loadEnvFile('.env.local');
+  if (process.argv.includes('--check-config')) {
+    console.log(JSON.stringify({ production: 'https://muvlk.vercel.app', endpoints: connectionCandidates(process.env).map(env => ({ host: new URL(env.MUVLK_STATE_DATABASE_URL).hostname, mode: env.MUVLK_STATE_DATABASE_MODE || 'direct', verifiedTLSRequired: true })) }, null, 2));
+    return;
+  }
+  const { selected, records } = await inspectDatabaseState(process.env, host => console.log(`Checking ${host} with verified TLS...`));
   const secret = storageSecretFor(records, selected.MUVLK_STORAGE_SECRET || selected.SESSION_SECRET);
   const sessionSecret = selected.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
   if (sessionSecret.length < 32) throw unavailable('SESSION_SECRET must contain at least 32 characters.');

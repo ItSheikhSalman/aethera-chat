@@ -1,13 +1,35 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { configWithValues } from './connect-supabase.mjs';
+import { configWithValues, inspectDatabaseState, storageSecretFor } from './connect-supabase.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const domain = 'muvlk.vercel.app';
 const safe = message => Object.assign(new Error(message), { safe: true });
 const names = ['MUVLK_STATE_BACKEND', 'MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_POOL_MAX', 'MUVLK_STORAGE_SECRET', 'SESSION_SECRET', 'MUVLK_ADMIN_PASSWORD_HASH', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
+
+export async function retrieveProductionSecrets(envs, api) {
+  const deployed = {};
+  for (const entry of envs) {
+    if (!entry.target?.includes('production') || entry.gitBranch || !['MUVLK_STORAGE_SECRET', 'SESSION_SECRET'].includes(entry.key)) continue;
+    // The list endpoint returns encrypted values even when decrypt=true is supplied.
+    // Only the individual environment endpoint returns the decrypted secret.
+    const item = await api(entry.id);
+    if (typeof item.value !== 'string' || item.key !== entry.key) throw safe('Vercel did not return the decrypted server secret. No configuration was changed.');
+    deployed[entry.key] = item.value;
+  }
+  return deployed;
+}
+
+export function verifiedStorageSecret(records, local, deployed) {
+  const candidates = [...new Set([local.MUVLK_STORAGE_SECRET, deployed.MUVLK_STORAGE_SECRET, deployed.SESSION_SECRET, local.SESSION_SECRET].filter(value => typeof value === 'string' && value.length >= 32))];
+  for (const value of candidates) {
+    try { return storageSecretFor(records, value); } catch { /* Try only explicitly configured roots; never invent a key. */ }
+  }
+  throw safe('None of the decrypted production or local keys unlocks the existing records. Original keys are required; database and private configuration are unchanged.');
+}
 
 export function productionValues(local, deployed = {}) {
   const values = Object.fromEntries(names.filter(name => local[name]).map(name => [name, local[name]]));
@@ -27,7 +49,7 @@ async function main() {
   if (spawnSync('git', ['check-ignore', '--quiet', '--no-index', '--', '.env.local'], { cwd: root, windowsHide: true }).status !== 0) throw safe('Private configuration must be Git-ignored.');
   process.loadEnvFile('.env.local');
   if (process.argv.includes('--check-config')) {
-    console.log(JSON.stringify({ productionTarget: 'https://' + domain, vercelTokenAvailable: Boolean(process.env.VERCEL_TOKEN), originalStorageSecretAvailable: Boolean(process.env.MUVLK_STORAGE_SECRET), administratorHashConfigured: /^scrypt[:$][a-f0-9]{32}[:$][a-f0-9]{128}$/.test(process.env.MUVLK_ADMIN_PASSWORD_HASH || ''), databaseConnectionConfigured: Boolean(process.env.MUVLK_STATE_DATABASE_URL), networkUsed: false }, null, 2));
+    console.log(JSON.stringify({ productionTarget: 'https://' + domain, vercelTokenAvailable: Boolean(process.env.VERCEL_TOKEN), storageKeyCandidatePresent: Boolean(process.env.MUVLK_STORAGE_SECRET), storageKeyVerified: false, administratorHashConfigured: /^scrypt[:$][a-f0-9]{32}[:$][a-f0-9]{128}$/.test(process.env.MUVLK_ADMIN_PASSWORD_HASH || ''), databaseConnectionConfigured: Boolean(process.env.MUVLK_STATE_DATABASE_URL), networkUsed: false }, null, 2));
     return;
   }
   const token = process.env.VERCEL_TOKEN;
@@ -53,29 +75,33 @@ async function main() {
   if (!projectId) throw safe('The production project could not be identified. No settings changed.');
   const project = await api('/v9/projects/' + projectId);
   if (!project.link || project.link.type !== 'github' || project.link.repo !== 'aethera-chat' || project.link.org?.toLowerCase() !== 'itsheikhsalman') throw safe('The production project is not linked to the authorized GitHub repository. No settings changed.');
-  const envs = (await api('/v9/projects/' + projectId + '/env?decrypt=true')).envs || [];
-  const deployed = {};
-  for (const entry of envs) {
-    if (!entry.target?.includes('production') || entry.gitBranch || !names.includes(entry.key)) continue;
-    // Fetch decrypted values individually where the listing omits secret values.
-    const value = typeof entry.value === 'string' ? entry.value : (await api('/v1/projects/' + projectId + '/env/' + entry.id + '?decrypt=true')).value;
-    if (typeof value === 'string') deployed[entry.key] = value;
-  }
-  const values = productionValues(process.env, deployed);
+  const envs = (await api('/v9/projects/' + projectId + '/env')).envs || [];
+  const deployed = await retrieveProductionSecrets(envs, id => api('/v1/projects/' + projectId + '/env/' + encodeURIComponent(id) + '?decrypt=true'));
+  console.log('Production key candidates retrieved privately. Verifying existing Supabase records before saving...');
+  const { selected, records } = await inspectDatabaseState(process.env, host => console.log(`Checking ${host} with verified TLS...`));
+  const secret = verifiedStorageSecret(records, process.env, deployed);
+  const values = productionValues({ ...selected, MUVLK_STORAGE_SECRET: secret, SESSION_SECRET: deployed.SESSION_SECRET || selected.SESSION_SECRET || secret }, deployed);
   if (process.env.MUVLK_STATE_DATABASE_CA_FILE && !values.MUVLK_STATE_DATABASE_CA_PEM_BASE64) values.MUVLK_STATE_DATABASE_CA_PEM_BASE64 = (await fs.readFile(process.env.MUVLK_STATE_DATABASE_CA_FILE)).toString('base64');
   const target = path.join(root, '.env.local');
   const stat = await fs.lstat(target);
   if (!stat.isFile() || stat.isSymbolicLink()) throw safe('The private environment must be a regular file.');
-  // Saving the recovered key before setup makes retries safe even if networking stops.
+  // Save only a key that has successfully opened every existing encrypted record.
   const localValues = { ...values };
   if (process.env.MUVLK_STATE_DATABASE_CA_FILE) delete localValues.MUVLK_STATE_DATABASE_CA_PEM_BASE64;
-  await fs.writeFile(target, configWithValues(await fs.readFile(target, 'utf8'), localValues), { mode: 0o600 });
-  console.log('Original storage key recovered privately. Verifying Supabase before publishing...');
+  const temporary = path.join(root, '.env.production-recovery-' + crypto.randomUUID() + '.local');
+  try {
+    await fs.writeFile(temporary, configWithValues(await fs.readFile(target, 'utf8'), localValues), { flag: 'wx', mode: 0o600 });
+    await fs.rename(temporary, target);
+  } finally { await fs.unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error; }); }
+  console.log('Existing record encryption verified. Completing Supabase and administrator setup...');
   const run = (args, message, command = process.execPath) => {
     const result = spawnSync(command, args, { cwd: root, windowsHide: true, stdio: 'inherit' });
     if (result.status !== 0) throw safe(message);
   };
-  run(['--env-file=.env.local', 'scripts/connect-supabase.mjs'], 'Supabase setup failed. Production settings, Git push and deployment were stopped.');
+  // Strip stale inherited values so the verified environment file is authoritative.
+  const verifiedEnv = { ...process.env, ...localValues };
+  const setup = spawnSync(process.execPath, ['--env-file=.env.local', 'scripts/connect-supabase.mjs'], { cwd: root, env: verifiedEnv, windowsHide: true, stdio: 'inherit' });
+  if (setup.status !== 0) throw safe('Supabase setup failed. Production settings, Git push and deployment were stopped.');
   // Connection setup may select the verified session pooler; publish that endpoint.
   const verifiedConfig = await fs.readFile(target, 'utf8');
   for (const name of names) {
