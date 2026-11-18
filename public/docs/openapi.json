@@ -3,7 +3,7 @@
   "info": {
     "title": "Muvlk Integration Control API",
     "version": "1.0.0",
-    "description": "Optional operator-controlled integration authority. Separate from console room API keys. No deployment inferred. Limits: 16 KiB bodies; 10s request deadline; global 1200/IP 120/app min(configured,240) per minute. Session TTL 1-86400s, default 3600. Grants 1-600s, default 300. Authority is RAM-only."
+    "description": "Optional operator-controlled integration authority. Supports integration-enabled console keys registered for the selected application. No deployment inferred. Limits: 16 KiB bodies; 10s request deadline; global 1200/IP 120/app min(configured,240) per minute. Session TTL 1-86400s, default 3600. Grants 1-600s, default 300. Authority is RAM-only."
   },
   "servers": [
     {
@@ -1480,7 +1480,7 @@
       "applicationSecret": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Server-only random 32-byte secret encoded as 43-character base64url. Not a console API key."
+        "description": "Server-only canonical 32-byte application secret or an integration-enabled console API key whose hash is registered for this app."
       },
       "applicationId": {
         "type": "apiKey",

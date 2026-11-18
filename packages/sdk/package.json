@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "description": "Optional device-authorized encrypted messaging and pluggable history for Muvlk",
+  "engines": { "node": ">=22" },
   "files": [
     "dist",
+    "server",
     "README.md",
     "docs"
   ],
@@ -13,7 +15,8 @@
     ".": {
       "types": "./dist/types/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./server": { "types": "./server/control.d.ts", "import": "./server/control.mjs" }
   },
   "scripts": {
     "build": "node scripts/build.mjs",

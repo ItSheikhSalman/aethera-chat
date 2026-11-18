@@ -1,6 +1,6 @@
 // Explicit public allowlist. Never index the workspace, environment or reports.
 export const guideSources = {
-  quickstart: ['docs/DEVELOPER_QUICKSTART.md'],
+  quickstart: ['docs/DEVELOPER_QUICKSTART.md', 'docs/SDK_APPLICATIONS.md'],
   sdk: ['packages/sdk/docs/API.md'],
   storage: ['packages/sdk/docs/PHASE3_STORAGE.md', 'packages/sdk/docs/HYBRID_SYNC.md', 'packages/sdk/docs/STORAGE_ADAPTER.md', 'packages/storage-server/README.md'],
   recovery: ['packages/sdk/docs/DEVICE_VAULT.md', 'packages/sdk/docs/KEY_RECOVERY.md'],
@@ -21,9 +21,9 @@ Start with a ready-made room, bring your own interface with the SDK, or choose a
 
 ## What is available
 
-The private SDK 0.2.0 implements encrypted text, delivery acknowledgments, live interactions, voice/video, screen sharing, approved attachments and four storage modes. The isolated package 0.1.0 exposes encrypted text with Ephemeral/Local only. Packages are built from this checkout and have not been published.
+The private SDK 0.2.0 implements encrypted text, delivery acknowledgments, live interactions, voice/video, screen sharing, approved attachments and four storage modes. The isolated package 0.1.0 exposes encrypted text with Ephemeral/Local only. The production build prepares versioned SDK/storage npm tarballs and checksums at /downloads/sdk.json. Verify your selected deployment before installing them; bare public npm package names are not the installation path.
 
-The Phase 1 control API is operator-enabled. Console keys provision standard rooms; purchasing a plan does not register an SDK application. [Authentication](/docs/authentication) explains both paths.
+SDK registration is available from Create API key by enabling SDK chat and supplying exact website origins. The key and application are created together; the same backend key authorizes both transports. The Applications area also supports independent application credentials. [Authentication](/docs/authentication) explains both paths.
 
 ## Read before integrating
 
@@ -62,7 +62,7 @@ Standard Muvlk V3 uses hybrid post-quantum primitives. The direct SDK and isolat
 
 ## Prepare the backend
 
-Obtain operator registration, exact origins and least-privilege permissions. Keep application secrets server-side. Implement authenticated user/booking checks, durable approved-device enrollment, a booking-to-session mapping, grant refresh, registry reads and revocation. Browser account IDs and Origin headers are not identity proof.
+Create an integration-enabled API key in the console with exact HTTPS public origins or HTTP loopback development origins and least-privilege permissions. Keep application secrets server-side. Implement authenticated user/booking checks, durable approved-device enrollment, a booking-to-session mapping, grant refresh, registry reads and revocation. Browser account IDs and Origin headers are not identity proof.
 
 For storage, implement separate history authorization and select Ephemeral, Local, External or Hybrid. Local needs an unlocked vault; External/Hybrid need a developer-owned authenticated adapter. Persisting ciphertext alone cannot restore lost device keys.
 
@@ -72,12 +72,12 @@ Use HTTPS/WSS and one long-running signaling authority. The SDK has no default S
 
 The [quickstart](/docs/quickstart) supplies a loopback mock backend to demonstrate the complete first-message flow. Production login, independent origin hosting, real database operation and browser/network coverage are your deployment responsibilities.
 `,
-  authentication: `## Three credentials, three purposes
+  authentication: `## Backend credentials and device grants
 
 | Credential | Holder | Use |
 | --- | --- | --- |
-| Console room API key | Developer backend | Standard /api/v1/rooms provisioning |
-| Integration application secret | Operator-approved backend | /api/v1/integration control API |
+| Console API key | Developer backend | Standard rooms; also SDK control when explicitly registered for an application |
+| Independent application secret | Authorized application backend | Optional separate credential for /api/v1/integration |
 | Participant grant | Intended browser device | Short-lived signaling admission plus Ed25519 possession proof |
 
 Never put application secrets, database passwords or cursor keys in frontend bundles, URLs, logs or public environment variables. Grant tokens are still sensitive; return them only to the authenticated authorized device.
@@ -86,13 +86,13 @@ Never put application secrets, database passwords or cursor keys in frontend bun
 
 Create a [developer account](/signup) with email and password, then [log in](/login). Passwords are salted scrypt hashes. Opaque HttpOnly session cookies use server-side session records. The [console](/developer) manages API keys and plan requests. Administrators assign or approve plans in /admin; requests alone never grant access. Keys are shown once, listed masked, and can be revoked.
 
-Plans are loaded from the existing billing API. The website submits a payment transaction ID; the configured administrator reviews the corresponding notification and approves it. No integration application registration or SDK entitlement is implied by room API billing. No billing rules have been changed for this portal.
+Plan requests are reviewed in the administrator panel. An active assigned plan enables credential creation under its quota. Selecting SDK chat during key creation registers the application in the same transaction; an ordinary room key without registration does not authorize SDK control.
 
-If the bot or payment administrator is not configured, the UI reports that state. Do not send codes, payment details or keys to a documentation search or example.
+The console reports missing operator registry configuration before registration. Keep credentials out of documentation search, browser bundles and logs.
 
-## Operator-controlled application enrollment
+## Console application enrollment
 
-The signaling registry defines appId, credential hashes, exact origins and permissions. There is no public self-service application-registration endpoint. The five ordinary permissions are sessions:create, sessions:read, participants:authorize, participants:revoke and sessions:end. Whole-application revocation requires application:revoke explicitly.
+The authenticated console creates appId, credential hashes and exact origins. A backend-only HTTPS registry feed synchronizes eligible applications to signaling. Registration requires an active authorized account; no unauthenticated registration endpoint exists. The five ordinary permissions are sessions:create, sessions:read, participants:authorize, participants:revoke and sessions:end. Whole-application revocation requires application:revoke explicitly.
 
 Use Authorization: Bearer plus X-Muvlk-Application from your backend. Browser control requests are rejected even if they have a secret. The backend must derive participant/account identity from login and reject unapproved device replacements.
 
@@ -104,7 +104,7 @@ Refresh of the same device replaces its token and closes the old socket. client.
 
 ## Rotation and revocation
 
-Console key rotation uses a newly issued key followed by revocation of the old key. Application credential rotation uses one or two configured hashes with optional expiry and a signaling restart. Restart invalidates all RAM sessions. Credential expiry does not by itself invalidate already-issued grants; use device, participant, session or application revocation.
+Console key rotation uses a newly issued key followed by revocation of the old key. Independent console application secrets rotate in the Applications area; linked API keys rotate by issuing a new integration key and revoking the old one. Managed registry changes revoke affected sessions, normally within 15 seconds. Static operator credentials retain their configured rotation policy. Restart invalidates all RAM sessions. Credential expiry does not by itself invalidate already-issued grants; use device, participant, session or application revocation.
 
 Revocation closes cooperating clients but cannot erase copies. History access must be independently rechecked. Isolated mode additionally requires an independent frame-origin login; the parent launch is not login authority.
 `,
@@ -242,7 +242,7 @@ Replace role-choice login with real authentication, derive membership from trust
 
 This request builder does not send HTTP requests. It accepts no credentials and cannot mutate production. Select a control endpoint and edit its bounded test JSON. The output is a Node.js backend request using environment variables. Supply credentials only in your own test backend and do not log grants or response bodies containing tokens.
 
-For a working end-to-end flow, use the [local quickstart](/docs/quickstart). The [REST reference](/docs/api) supplies exact schemas and permissions. Console room API keys are not valid integration application secrets.
+For a working end-to-end flow, use the [local quickstart](/docs/quickstart). The [REST reference](/docs/api) supplies exact schemas and permissions. Select SDK chat when creating an API key to register that key for its application; ordinary unregistered room API keys cannot authorize SDK control.
 `,
   troubleshooting: `## Authorization fails
 
@@ -276,7 +276,7 @@ No. The static libsodium box protocol is different from standard V3's hybrid cry
 
 ### Does a paid plan register an SDK application?
 
-No. Plans govern existing room API keys. Integration registry approval is operator-controlled.
+An active assigned plan permits SDK registration. Select SDK chat when creating an API key to register the application and credential together. The operator connects the shared registry once; developers can then register their own products without per-application Render settings.
 
 ### Can I recover messages after losing my keys?
 

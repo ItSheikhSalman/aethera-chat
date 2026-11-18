@@ -24,6 +24,7 @@ const { WebSocketServer } = require('ws');
 const { RoomManager } = require('./room.js');
 const { IntegrationAuthority, IntegrationError, isIntegrationRoom, registryFromEnvironment } = require('./integration.js');
 const { createIntegrationHttp, loopback } = require('./integrationHttp.js');
+const { registryConfiguration, startRegistrySync } = require('./integrationRegistry.js');
 const { generateTurnCredentials, TurnCredentialRateLimiter } = require('./turnCredentials.js');
 const {
   validateMessageType,
@@ -62,13 +63,15 @@ if (config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND' || !confi
 }
 
 // ---- Services ----
-const applications = registryFromEnvironment(process.env);
+const registry = process.env.MUVLK_INTEGRATION_ENABLED === '1' ? registryConfiguration(process.env) : null;
+const applications = registry && !process.env.MUVLK_INTEGRATION_APPLICATIONS ? [] : registryFromEnvironment(process.env, Boolean(registry));
 const integration = applications ? new IntegrationAuthority({ applications,
-  limits: { devicesPerSession: Math.min(64, config.maxRoomPeers) }, disconnect: disconnectIntegration }) : null;
-if (integration && process.env.NODE_ENV === 'production' && [...integration.apps.values()].some(app => [...app.origins].some(origin => !origin.startsWith('https:')))) {
-  throw new Error('Integration production origins must use HTTPS.');
-}
+  limits: { devicesPerSession: Math.min(64, config.maxRoomPeers) }, disconnect: disconnectIntegration, allowEmpty: Boolean(registry) }) : null;
 const integrationHttp = createIntegrationHttp(integration, { trustProxy: process.env.TRUST_PROXY === '1', production: process.env.NODE_ENV === 'production' });
+const registrySync = registry ? startRegistrySync(integration, registry, applications) : null;
+if (integration && process.env.NODE_ENV === 'production' && process.env.TRUST_PROXY !== '1') {
+  console.warn('[Integration] TLS proxy forwarding is disabled. Behind Render TLS termination, configure TRUST_PROXY=1.');
+}
 const roomManager = new RoomManager({
   maxPeers: config.maxRoomPeers,
   roomTtlSeconds: config.roomTtlSeconds,
@@ -652,6 +655,7 @@ async function close() {
     stopSelfPing?.();
     clearInterval(heartbeatCleanup);
     if (integrationCleanup) clearInterval(integrationCleanup);
+    await registrySync?.close();
     const httpClosed = new Promise(resolve => httpServer.close(resolve));
     httpServer.closeIdleConnections();
     for (const ws of wss.clients) ws.close(1001, 'Server restarting');

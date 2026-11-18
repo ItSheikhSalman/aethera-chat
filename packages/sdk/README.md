@@ -1,17 +1,22 @@
 # @muvlk/sdk - Phase 4 continuation
 
-**IMPLEMENTED / TESTED:** optional device-authorized encrypted text over existing
+Optional device-authorized encrypted text over existing
 native WebRTC, with ephemeral (default), local, external and hybrid history.
 Persistence requires an explicitly unlocked vault and separate application
 history authorization. See [storage configuration](docs/PHASE3_STORAGE.md).
 Private local package, version 0.2.0. Nothing has been published or deployed.
+The website build now prepares installable SDK and encrypted database adapter
+tarballs with checksums. The console's Applications area registers independent
+products through a managed registry. See [SDK applications](../../docs/SDK_APPLICATIONS.md)
+for installation, backend `@muvlk/sdk/server` authorization and deployment.
 The SDK renders no Muvlk UI and requires no message database.
 
 The Developer Portal is https://muvlk.vercel.app/developers; documentation is https://muvlk.vercel.app/docs. The source-checkout walkthrough is
 [DEVELOPER_QUICKSTART.md](../../docs/DEVELOPER_QUICKSTART.md); the generated
 [SDK reference](../../docs/DEVELOPER_SDK_REFERENCE.md) is checked with
-`npm.cmd run test:docs` at the repository root. Console room API credentials
-are separate from operator-registered integration application credentials.
+`npm.cmd run test:docs` at the repository root. Console keys selected for SDK chat are registered with an application and can
+authorize SDK control as the same backend credential. Ordinary room keys need
+explicit application registration; independent SDK application secrets remain supported.
 
 Phase 4 adds `client.interactions`, `client.media`, `client.attachments`, explicit
 encrypted device backups, cross-tab vault locking and hardened hybrid cursor

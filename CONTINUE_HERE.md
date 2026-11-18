@@ -1,3 +1,69 @@
+# Latest checkpoint: universal SDK onboarding, validation pending (2026-11-18)
+
+Latest user intent: finish integration for every developer, with one API key,
+ready chat embedding and optional ciphertext history in the developer's own DB.
+Repeated continue messages preserve this scope. GharWork is only an example.
+Existing universal SDK/application changes remain uncommitted. Do not overwrite
+them or the unrelated private bot notes, reset encryption roots, or claim that
+the older production release includes the new onboarding source.
+
+Source includes atomic key/application registration, independent applications,
+hashed credentials, exact HTTPS/HTTP-loopback origins, scoped registry sync,
+account/plan policy, linked revocation, Node backend control helper, downloadable
+SDK/storage packages and operator import files. The SDK renders no chat UI;
+the room API supplies a ready iframe. Developer-owned persistent history still
+requires trusted user/device/conversation authorization and a database adapter.
+
+This continuation fixes middleware polling starvation: the authenticated console
+registry now has a separate bounded bucket from ordinary API reads. Portal key
+issuance now uses the stricter write bucket. Added a meaningful regression for
+ordinary read exhaustion, registry availability and the key issuance limit.
+Extended browser acceptance for the single-key configuration and local origin.
+
+Added test-sdk-packages.mjs for offline tarball installation, SHA-256 verification,
+fresh dependency resolution, runtime exports and consuming-project typechecking.
+Added verify:integration as one sequential command for packages, integration,
+portal, SDK/storage tests, production build and browser chat/history/onboarding.
+It stops on failure and records completed checks in an ignored JSON artifact.
+Updated source and generated public documentation with the validation commands.
+
+Actual checks in this continuation: parsed 32 changed JS/JSX/TS sources and six
+JSON artifacts; node syntax checks and git diff --check passed. Private console
+and Render import files exist, their canonical registry secrets match .env.local,
+and Render import settings enable integration and TRUST_PROXY. No values printed.
+These local files do not establish that provider settings were applied.
+
+Fresh build/runtime/browser/package tests were NOT run. SDK esbuild/TypeScript
+dependencies are absent. Required OS-enforced isolated runner is unavailable;
+security-audit SKILL.md forbids executing target code without its sandbox controls.
+Use a disposable source/dependency checkout without private environment files,
+synthetic principals, bounded isolated loopback and the documented verification
+command. Report actual failures/results before release. No commit, push, Render
+redeploy, Vercel release, live developer DB test or live TURN acceptance occurred.
+Finalization refuses a dirty release; preserve/review all work before publication.
+
+# Latest checkpoint: Supabase and production release completed (2026-11-17)
+
+Owner terminal successfully ran finalize:production. Verified original encrypted
+records and TLS, recovered the existing same-project production muvlk_runtime
+connection, and confirmed all required ACLs (missing: []). No permission grants
+or owner membership changes were needed. Encrypted initial administrator setup,
+schema readiness and runtime FOR SHARE/FOR UPDATE/UPDATE checks all succeeded.
+Existing records and configured administrator credentials were preserved.
+
+Verified production server environment was applied. Normal HEAD:main push
+advanced b6402cd -> 4713da8; local origin/main also matches 4713da8. The finalizer
+reported the production deployment READY and verified that muvlk.vercel.app
+points to that deployment. This release includes the preserved original website,
+graphite design, email/password developer area and administrator panel.
+
+No setup blocker remains. User can test https://muvlk.vercel.app/admin with the
+configured administrator password and the signup/login/developer flows. Actual
+post-deployment browser sign-in has not yet been observed; do not confuse the
+successful database/deployment verification with a live browser test. Keep
+credentials private and preserve unrelated private bot notes. Agent networking
+is still restricted; do not repeat unchanged denied network requests.
+
 # Latest checkpoint: targeted runtime permission repair (2026-11-17)
 
 Latest owner-terminal failure is confirmed SQLSTATE 42501 at

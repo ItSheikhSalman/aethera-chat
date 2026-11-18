@@ -3,7 +3,7 @@ export const navigation = [
   { group: 'Start building', pages: [
     ['overview', 'Overview', 'Choose the right Muvlk integration.'],
     ['getting-started', 'Getting started', 'Architecture, prerequisites and trust boundaries.'],
-    ['quickstart', 'Quickstart', 'Run an authorized encrypted conversation locally.'],
+    ['quickstart', 'Quickstart', 'Register your website and connect an authorized encrypted conversation.'],
     ['authentication', 'Authentication', 'Accounts, application secrets and scoped device grants.'],
   ] },
   { group: 'Reference', pages: [

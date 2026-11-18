@@ -4,12 +4,13 @@
 history contract. It supplies PostgreSQL and MongoDB driver implementations and
 an authenticated HTTP boundary. It is not imported by standard Muvlk, which stays
 database-free/session-based. Credentials belong exclusively to the developer's
-backend. Nothing is deployed or published.
+backend. The website build prepares an installable runtime tarball with a SHA-256
+checksum; verify the selected deployment before downloading it.
 
-The package reuses the adjacent SDK's generated history schema validator and
-pinned libsodium dependency. Build `packages/sdk` before importing it and retain
-this private checkout's `packages/sdk` / `packages/storage-server` layout. Package
-extraction/publication is not authorized or prepared. Actual `pg` Pool and
+The packaged runtime bundles the SDK history validator and declares its pinned
+libsodium dependency. Installed tarballs require no sibling source checkout.
+Source builds still use the adjacent SDK and run through `npm run sdk:package`.
+Install the SDK too when using the exported TypeScript storage types. Actual `pg` Pool and
 MongoClient/Db instances are injected; these drivers are not mandatory dependencies
 of the Muvlk website or SDK.
 
@@ -21,7 +22,7 @@ server-only environment configuration. Example:
 
 ```js
 import { Pool } from 'pg';
-import { PostgresEncryptedStorage } from './packages/storage-server/src/index.mjs';
+import { PostgresEncryptedStorage } from '@muvlk/storage-server';
 
 const pool = new Pool({ connectionString: process.env.STORAGE_DATABASE_URL,
   max: 8, connectionTimeoutMillis: 10000, idleTimeoutMillis: 30000,
@@ -58,7 +59,7 @@ cannot satisfy the atomic batch/counter guarantee and must not be used.
 
 ```js
 import { MongoClient } from 'mongodb';
-import { MongoEncryptedStorage } from './packages/storage-server/src/index.mjs';
+import { MongoEncryptedStorage } from '@muvlk/storage-server';
 const client = new MongoClient(process.env.STORAGE_MONGODB_URI, {
   maxPoolSize: 8, serverSelectionTimeoutMS: 10000, connectTimeoutMS: 10000,
   socketTimeoutMS: 10000,
@@ -84,7 +85,7 @@ uses application pruning rather than TTL deletion, which could corrupt counters.
 ## Authenticated HTTP integration
 
 ```js
-import { EncryptedStorageService } from './packages/storage-server/src/index.mjs';
+import { EncryptedStorageService } from '@muvlk/storage-server';
 const service = new EncryptedStorageService({ adapter,
   allowedOrigin: 'https://your-application.example',
   authenticate: request => authenticateTrustedApplicationSession(request),

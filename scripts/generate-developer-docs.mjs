@@ -24,7 +24,7 @@ function publicGuide(text, file) {
 const jsonCode = value => '```json\n' + JSON.stringify(value, null, 2) + '\n```';
 let api = `## Backend-only control API
 
-All paths below are relative to /api/v1/integration on the configured signaling service or Next forwarding origin. Every operation requires Authorization: Bearer APPLICATION_SECRET and X-Muvlk-Application: APP_ID. POST also requires Content-Type: application/json. Console room API keys are incompatible. No browser Origin or fetch-site/destination headers are accepted.
+All paths below are relative to /api/v1/integration on the configured signaling service or Next forwarding origin. Every operation requires Authorization: Bearer APPLICATION_SECRET and X-Muvlk-Application: APP_ID. POST also requires Content-Type: application/json. Use an independent application secret or an integration-enabled console API key registered for the selected application. Ordinary unregistered room API keys do not authorize SDK control. No browser Origin or fetch-site/destination headers are accepted.
 
 No query parameters are supported. GET/DELETE accept no body. All times are Unix milliseconds. Identifiers use 1-64 letters, digits, underscores or hyphens; session IDs are 43 base64url characters. Unknown fields, noncanonical keys, duplicate sensitive headers and invalid UTF-8 fail closed.
 
@@ -32,11 +32,11 @@ No query parameters are supported. GET/DELETE accept no body. All times are Unix
 
 ## Limits, expiry and errors
 
-Bodies: 16 KiB. Body/forwarding deadline: ten seconds. Forwarded response limit: 64 KiB. Authority limits: global 1200, observed IP 120, app min(configured,240) requests per minute. Next middleware adds a separate 120/minute budget. Shared proxy IPs share the authority IP budget. HTTP rate rejection returns 429, with Retry-After: 60 at the authority. These limits are process-local.
+Bodies: 16 KiB. Body/forwarding deadline: ten seconds. Forwarded response limit: 64 KiB. Authority limits: global 1200, observed IP 120, app min(configured,240) requests per minute. Console-managed applications also share their account's SDK budget, capped at 240/minute. Public room API budgeting is separate. Next middleware adds a separate 120/minute budget. Shared proxy IPs share the authority IP budget. HTTP rate rejection returns 429, with Retry-After: 60 at the authority. These limits are process-local.
 
 Sessions default to 3600 seconds (1-86400). Grants default to 300 seconds (1-600), capped by the session. No automatic refresh endpoint exists: authorize the same approved device again. Refresh closes the prior socket. Expired enrolled slots continue consuming capacity until revocation/session termination. Defaults: ten devices/session, 1024 total sessions, 128/app, 8192 tokens, 60-second terminal tombstones.
 
-Application credentials last until configured expiry/revocation; sessions and token hashes exist only in RAM. Restart loses authority. A revoked application must also be disabled in the registry for restart persistence. No self-service registration endpoint exists.
+Application credentials last until configured expiry/revocation; sessions and token hashes exist only in RAM. Restart loses authority. A revoked application must also be disabled in the registry for restart persistence. The authenticated developer console registers SDK applications and integration-enabled keys; unauthenticated registration is not supported.
 
 | HTTP status | Error code |
 | --- | --- |
@@ -56,7 +56,7 @@ for (const e of endpoints) {
   api += `\n## ${e.title}\n\n${e.method} /api/v1/integration${e.path}\n\nPermission: ${e.permission}. ${e.note}\n\nPath parameters: ${[...e.path.matchAll(/\{(\w+)\}/g)].map(x => x[1]).join(', ') || 'none'}. Query parameters: none.\n\n`;
   if (e.body) api += `Request schema (${e.body}):\n\n${jsonCode(schemas[e.body])}\n\nExample request body:\n\n${jsonCode(e.example)}\n\n`;
   const mutationGuard = e.method === 'GET' ? '' : "if (process.env.MUVLK_ALLOW_CONTROL_MUTATIONS !== '1') throw new Error('Explicitly authorize this operation in your selected environment first');\n";
-  api += '```javascript\n' + `// Node.js backend only; credentials come from server-side configuration.\nconst origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';\nif (!process.env.MUVLK_APPLICATION_SECRET || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');\n${mutationGuard}${pathSetup}const response = await fetch(origin.replace(/\\/$/, '') + '/api/v1/integration${requestPath}', {\n  method: '${e.method}', redirect: 'error', signal: AbortSignal.timeout(10000),\n  headers: { Authorization: 'Bearer ' + process.env.MUVLK_APPLICATION_SECRET,\n    'X-Muvlk-Application': process.env.MUVLK_APP_ID${e.body ? ", 'Content-Type': 'application/json'" : ''} },${e.body ? '\n  body: JSON.stringify(' + JSON.stringify(e.example) + '),' : ''}\n});\nconst result = await response.json();\nif (!response.ok || !result.success) throw new Error('Control request rejected');\n// Use result.data only inside your authorized backend response path.\n` + '```\n\n';
+  api += '```javascript\n' + `// Node.js backend only; credentials come from server-side configuration.\nconst origin = process.env.MUVLK_CONTROL_ORIGIN || 'https://muvlk.vercel.app';\nconst credential = process.env.MUVLK_API_KEY || process.env.MUVLK_APPLICATION_SECRET;\nif (!credential || !process.env.MUVLK_APP_ID) throw new Error('Registered application credentials required');\n${mutationGuard}${pathSetup}const response = await fetch(origin.replace(/\\/$/, '') + '/api/v1/integration${requestPath}', {\n  method: '${e.method}', redirect: 'error', signal: AbortSignal.timeout(10000),\n  headers: { Authorization: 'Bearer ' + credential,\n    'X-Muvlk-Application': process.env.MUVLK_APP_ID${e.body ? ", 'Content-Type': 'application/json'" : ''} },${e.body ? '\n  body: JSON.stringify(' + JSON.stringify(e.example) + '),' : ''}\n});\nconst result = await response.json();\nif (!response.ok || !result.success) throw new Error('Control request rejected');\n// Use result.data only inside your authorized backend response path.\n` + '```\n\n';
   api += `${e.status} response schema: {success:true,data:${e.response}}. All relevant common error responses above apply.\n\n${jsonCode({ success: true, data: response })}\n\n`;
 }
 api += '\n## Response schemas\n\n' + ['ApprovedDevice', 'Session', 'Grant', 'Revoked', 'Ended'].map(name => `### ${name}\n\n${jsonCode(schemas[name])}`).join('\n\n');
@@ -91,6 +91,7 @@ for (const name of declarations) {
   const source = (await read(`packages/sdk/dist/types/${name}.d.ts`)).replace(/^\s*(?:#private;|private [^\n]+;)\r?\n/gm, '');
   content.sdk.markdown += `\n### ${name} declarations\n\n\`\`\`typescript\n${source.trim()}\n\`\`\`\n`;
 }
+content.sdk.markdown += '\n\n## Backend control client\n\nImport MuvlkServer from @muvlk/sdk/server on your backend. Use the registered API key or an independent application secret; browser imports are rejected.\n\n```typescript\n' + (await read('packages/sdk/server/control.d.ts')).trim() + '\n```\n';
 const outputs = {
   'src/lib/docs/generated.json': JSON.stringify(content, null, 2) + '\n',
   'public/docs/openapi.json': JSON.stringify(openApi(), null, 2) + '\n',

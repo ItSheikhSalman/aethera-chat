@@ -28,6 +28,11 @@ export async function portalRequest(request, operation) {
     else if (operation === 'keys' && method === 'GET') { const d = await portal.getDashboard(token); data = { keys: d.keys, plan: d.user.planId, quota: d.user.accessActive ? d.user.plan.apiKeyQuota : 0, used: d.user.keyCount }; }
     else if ((operation === 'keys' || operation === 'admin/keys') && method === 'POST') data = await portal.issuePortalKey(token, body, admin);
     else if ((operation === 'keys' || operation === 'admin/keys') && method === 'DELETE') data = await portal.revokePortalKey(token, id, admin);
+    else if (operation === 'applications' && method === 'GET') { const d = await portal.getDashboard(token); data = { applications: d.applications, sdkIntegration: d.sdkIntegration }; }
+    else if ((operation === 'applications' || operation === 'admin/applications') && method === 'POST') data = await portal.createSdkApplication(token, body, admin);
+    else if ((operation === 'applications' || operation === 'admin/applications') && method === 'PATCH') data = await portal.updateSdkApplication(token, id, body, admin);
+    else if ((operation === 'applications/rotate' || operation === 'admin/applications/rotate') && method === 'POST') data = await portal.rotateSdkApplication(token, id, admin);
+    else if ((operation === 'applications' || operation === 'admin/applications') && method === 'DELETE') data = await portal.revokeSdkApplication(token, id, admin);
     else if (operation === 'admin/users' && method === 'PATCH') data = await portal.updateUser(token, id, body);
     else if (operation === 'admin/users' && method === 'DELETE') data = await portal.deleteUser(token, id);
     else if (operation === 'admin/plans' && ['POST', 'PATCH'].includes(method)) data = await portal.savePlan(token, body);

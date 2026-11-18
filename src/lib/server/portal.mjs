@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { readStore, updateStore } from './sharedStore.js';
 import { ensurePortal, SCOPES } from './portalDefaults.mjs';
+import { validSdkBrowserOrigin } from '../sdkOrigins.mjs';
 export { SCOPES } from './portalDefaults.mjs';
 
 const scrypt = promisify(crypto.scrypt);
@@ -110,7 +111,7 @@ function keyView(p, k) {
   return { id: k.id, userId: k.userId, email: user?.email, name: k.name, masked: `${k.prefix}********`, active: k.active, usable: Boolean(k.active && withinQuota && v?.accessActive && k.scopes.some(scope => v.plan.scopes.includes(scope))), scopes: k.scopes, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt };
 }
 function dashboard(p, user) {
-  return { user: userView(p, user), plans: p.plans.filter(x => x.active), keys: p.keys.filter(k => k.userId === user.id).map(k => keyView(p, k)), requests: p.requests.filter(r => r.userId === user.id), scopes: SCOPES };
+  return { user: userView(p, user), plans: p.plans.filter(x => x.active), keys: p.keys.filter(k => k.userId === user.id).map(k => keyView(p, k)), applications: p.applications.filter(a => a.userId === user.id).map(a => applicationView(p, a)), sdkIntegration: integrationConfiguration(), requests: p.requests.filter(r => r.userId === user.id), scopes: SCOPES };
 }
 export async function signup({ name, email, password }, ip = 'local') {
   const mail = emailValue(email), displayName = text(name, 'Name');
@@ -162,7 +163,7 @@ export async function getDashboard(token) {
 }
 export async function getAdminDashboard(token) {
   const p = await readPortal(); requireSession(p, token, 'admin');
-  return { users: p.users.map(u => userView(p, u)), plans: p.plans, keys: p.keys.map(k => keyView(p, k)), requests: p.requests.map(r => ({ ...r, email: p.users.find(u => u.id === r.userId)?.email, planName: p.plans.find(x => x.id === r.planId)?.name })), audit: p.audit, scopes: SCOPES };
+  return { users: p.users.map(u => userView(p, u)), plans: p.plans, keys: p.keys.map(k => keyView(p, k)), applications: p.applications.map(a => applicationView(p, a)), sdkIntegration: integrationConfiguration(), requests: p.requests.map(r => ({ ...r, email: p.users.find(u => u.id === r.userId)?.email, planName: p.plans.find(x => x.id === r.planId)?.name })), audit: p.audit, scopes: SCOPES };
 }
 export async function logout(token, kind = 'user') {
   return mutate(p => { if (credential(p, token, kind)) delete p.sessions[hash(token)]; return { success: true }; });
@@ -211,6 +212,7 @@ export async function deleteUser(token, id) {
     requireSession(p, token, 'admin');
     const u = p.users.find(x => x.id === id); if (!u) fail('User not found.', 404);
     p.users = p.users.filter(x => x.id !== id); p.keys = p.keys.filter(k => k.userId !== id); p.requests = p.requests.filter(r => r.userId !== id);
+    p.applications = p.applications.filter(a => a.userId !== id);
     for (const [sid, s] of Object.entries(p.sessions)) if (s.userId === id) delete p.sessions[sid];
     audit(p, 'user.deleted', u.email); return { success: true };
   });
@@ -263,7 +265,19 @@ export async function issuePortalKey(token, body, admin = false) {
     const raw = `muvlk_sk_${crypto.randomBytes(32).toString('hex')}`;
     const k = { id: crypto.randomUUID(), userId: u.id, hash: hash(raw), prefix: raw.slice(0, 18), name: text(body.name, 'Key name'), scopes, active: true, createdAt: nowISO(), lastUsedAt: null };
     p.keys.unshift(k); if (admin) audit(p, 'key.issued', u.email);
-    return { success: true, apiKey: raw, key: keyView(p, k) };
+    let application;
+    if (body.origins !== undefined) {
+      if (!integrationConfiguration().configured) fail('SDK registration is not configured by the service operator yet.', 503);
+      if (!scopes.includes('rooms:create') || !scopes.includes('rooms:read')) fail('SDK integration needs create and read permissions on this key.', 403);
+      if (p.applications.filter(a => a.active && a.userId === u.id).length >= Math.min(10, view.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
+      p.applications = p.applications.filter(a => a.active);
+      if (p.applications.length >= 64) fail('SDK application capacity reached.', 429);
+      const a = { appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: u.id, keyId: k.id,
+        name: k.name, origins: applicationOrigins(body.origins), maxParticipants: integer(body.maxParticipants ?? 2, 'Device slots per session', 2, 10),
+        secretHash: k.hash, active: true, createdAt: nowISO(), updatedAt: nowISO() };
+      p.applications.push(a); application = applicationView(p, a); audit(p, 'application.created', a.appId);
+    }
+    return { success: true, apiKey: raw, key: keyView(p, k), ...(application ? { application, configuration: integrationConfiguration() } : {}) };
   });
 }
 export async function revokePortalKey(token, id, admin = false) {
@@ -271,7 +285,9 @@ export async function revokePortalKey(token, id, admin = false) {
     const s = requireSession(p, token, admin ? 'admin' : 'user');
     const k = p.keys.find(x => x.id === id && (admin || x.userId === s.user.id));
     if (!k) fail('Key not found.', 404);
-    k.active = false; if (admin) audit(p, 'key.revoked', id); return { success: true };
+    k.active = false;
+    for (const a of p.applications) if (a.keyId === k.id) { a.active = false; a.updatedAt = nowISO(); }
+    if (admin) audit(p, 'key.revoked', id); return { success: true };
   });
 }
 export async function changePassword(token, body, admin = false) {
@@ -306,4 +322,114 @@ export async function verifyPortalKey(raw, scope) {
   });
   if (result.error) fail(result.error, result.status);
   return result;
+}
+
+function registrySecret() {
+  const value = process.env.MUVLK_INTEGRATION_REGISTRY_SECRET || '';
+  return /^[A-Za-z0-9_-]{43}$/.test(value) && Buffer.from(value, 'base64url').toString('base64url') === value ? value : null;
+}
+function integrationConfiguration() {
+  return { configured: process.env.MUVLK_INTEGRATION_ENABLED === '1' && Boolean(registrySecret()),
+    controlOrigin: process.env.MUVLK_INTEGRATION_CONTROL_ORIGIN || 'https://muvlk.onrender.com',
+    signalingUrl: process.env.NEXT_PUBLIC_SIGNALING_URL || 'wss://muvlk.onrender.com/v1',
+    applicationQuotaMaximum: 10, activationDelaySeconds: 15 };
+}
+function applicationView(p, a) {
+  const u = p.users.find(user => user.id === a.userId), access = u && userView(p, u);
+  const withinQuota = access && p.applications.filter(app => app.userId === u.id && app.active)
+    .slice(0, Math.min(10, access.plan?.apiKeyQuota || 0)).some(app => app.appId === a.appId);
+  const key = a.keyId && p.keys.find(k => k.id === a.keyId && k.userId === a.userId);
+  const keyAllowed = !a.keyId || Boolean(key && keyView(p, key).usable && ['rooms:create', 'rooms:read'].every(scope => key.scopes.includes(scope) && access?.plan?.scopes.includes(scope)));
+  const planAllowsSdk = ['rooms:create', 'rooms:read'].every(scope => access?.plan?.scopes.includes(scope));
+  return { appId: a.appId, userId: a.userId, email: u?.email, name: a.name, origins: [...a.origins],
+    keyId: a.keyId || null, maxParticipants: a.maxParticipants, active: a.active, usable: Boolean(a.active && withinQuota && access?.accessActive && planAllowsSdk && keyAllowed),
+    createdAt: a.createdAt, updatedAt: a.updatedAt };
+}
+function applicationOrigins(value) {
+  if (!Array.isArray(value) || !value.length || value.length > 8) fail('Add one to eight exact browser origins.');
+  const origins = value.map(origin => {
+    if (!validSdkBrowserOrigin(origin)) fail('Use exact HTTPS origins or HTTP loopback development origins, without paths, wildcards or trailing slashes.');
+    return origin;
+  });
+  return [...new Set(origins)].sort();
+}
+export async function createSdkApplication(token, body, admin = false) {
+  if (!integrationConfiguration().configured) fail('SDK application registration is not configured by the service operator yet.', 503);
+  const name = text(body.name, 'Application name'), origins = applicationOrigins(body.origins);
+  const maxParticipants = integer(body.maxParticipants ?? 2, 'Device slots per session', 2, 10);
+  return mutate(p => {
+    const s = requireSession(p, token, admin ? 'admin' : 'user');
+    const user = admin ? p.users.find(u => u.id === body.userId) : s.user;
+    if (!user) fail('User not found.', 404);
+    const access = userView(p, user);
+    if (!access.accessActive) fail('An active account and assigned, unexpired plan with API access are required.', 403);
+    if (!['rooms:create', 'rooms:read'].every(scope => access.plan.scopes.includes(scope))) fail('SDK integration requires create and read permissions on the assigned plan.', 403);
+    if (p.applications.filter(a => a.active && a.userId === user.id).length >= Math.min(10, access.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
+    // Retired credentials must not let one account permanently consume registry capacity.
+    p.applications = p.applications.filter(a => a.active);
+    if (p.applications.length >= 64) fail('SDK application capacity reached. Ask the operator to review active applications.', 429);
+    const secret = crypto.randomBytes(32).toString('base64url');
+    const a = { appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: user.id, name, origins,
+      maxParticipants, secretHash: hash(secret), active: true, createdAt: nowISO(), updatedAt: nowISO() };
+    p.applications.push(a); audit(p, 'application.created', a.appId);
+    return { application: applicationView(p, a), applicationSecret: secret, configuration: integrationConfiguration() };
+  });
+}
+export async function updateSdkApplication(token, appId, body, admin = false) {
+  return mutate(p => {
+    const s = requireSession(p, token, admin ? 'admin' : 'user');
+    const a = p.applications.find(app => app.appId === appId && (admin || app.userId === s.user.id));
+    if (!a) fail('Application not found.', 404);
+    if (!a.active) fail('This application has been revoked. Create a new application.', 409);
+    if (Object.hasOwn(body, 'name')) a.name = text(body.name, 'Application name');
+    if (Object.hasOwn(body, 'origins')) a.origins = applicationOrigins(body.origins);
+    if (Object.hasOwn(body, 'maxParticipants')) a.maxParticipants = integer(body.maxParticipants, 'Device slots per session', 2, 10);
+    a.updatedAt = nowISO(); audit(p, 'application.updated', a.appId);
+    return { application: applicationView(p, a) };
+  });
+}
+export async function rotateSdkApplication(token, appId, admin = false) {
+  return mutate(p => {
+    const s = requireSession(p, token, admin ? 'admin' : 'user');
+    const a = p.applications.find(app => app.appId === appId && (admin || app.userId === s.user.id));
+    if (!a) fail('Application not found.', 404);
+    if (a.keyId) fail('This application uses its API key. Issue a new integration key and revoke the old key to rotate access.', 409);
+    if (!a.active || !applicationView(p, a).usable) fail('Application access is disabled.', 403);
+    const secret = crypto.randomBytes(32).toString('base64url'); a.secretHash = hash(secret); a.updatedAt = nowISO();
+    audit(p, 'application.rotated', a.appId);
+    return { application: applicationView(p, a), applicationSecret: secret, configuration: integrationConfiguration() };
+  });
+}
+export async function revokeSdkApplication(token, appId, admin = false) {
+  return mutate(p => {
+    const s = requireSession(p, token, admin ? 'admin' : 'user');
+    const a = p.applications.find(app => app.appId === appId && (admin || app.userId === s.user.id));
+    if (!a) fail('Application not found.', 404);
+    a.active = false; a.updatedAt = nowISO(); audit(p, 'application.revoked', a.appId);
+    return { success: true };
+  });
+}
+export async function integrationRegistryResponse(request) {
+  const headers = { 'Cache-Control': 'no-store, max-age=0', 'Pragma': 'no-cache', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json' };
+  const reply = (status, body) => new Response(JSON.stringify(body), { status, headers });
+  const secret = registrySecret();
+  if (process.env.MUVLK_INTEGRATION_ENABLED !== '1' || !secret) return reply(503, { error: 'Registry is not configured.' });
+  const url = new URL(request.url), local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(process.env.NODE_ENV !== 'production' && local)) return reply(426, { error: 'HTTPS required.' });
+  if (request.method !== 'GET' || url.search || request.headers.has('origin') || ['sec-fetch-site', 'sec-fetch-dest', 'sec-fetch-user'].some(h => request.headers.has(h))) return reply(403, { error: 'Backend requests only.' });
+  const supplied = request.headers.get('authorization') || '';
+  if (!equal(Buffer.from(hash(supplied)), Buffer.from(hash('Bearer ' + secret)))) return reply(401, { error: 'Invalid registry credential.' });
+  try {
+    const p = await readPortal();
+    const applications = p.applications.filter(a => applicationView(p, a).usable).map(a => {
+      const user = p.users.find(u => u.id === a.userId), access = userView(p, user);
+      const key = a.keyId && p.keys.find(k => k.id === a.keyId);
+      const canRevoke = access.plan.scopes.includes('rooms:delete') && (!key || key.scopes.includes('rooms:delete'));
+      return { appId: a.appId, secretHash: a.secretHash, origins: a.origins, maxParticipants: a.maxParticipants,
+        rateLimitPerMinute: Math.min(240, access.plan.rateLimit),
+        rateLimitGroup: 'account_' + hash(a.userId).slice(0, 32),
+        permissions: ['sessions:create', 'sessions:read', 'participants:authorize', ...(canRevoke ? ['participants:revoke', 'sessions:end'] : [])] };
+    });
+    return reply(200, { version: 1, applications });
+  } catch { return reply(503, { error: 'Registry storage is unavailable.' }); }
 }

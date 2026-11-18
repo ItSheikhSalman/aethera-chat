@@ -8,5 +8,5 @@ execFileSync(process.execPath, ['node_modules/typescript/bin/tsc'], { stdio: 'in
 await build({ absWorkingDir: root, entryPoints: ['src/index.ts'], outfile: 'dist/index.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', external: ['libsodium-wrappers'], sourcemap: true, legalComments: 'eof' });
 await build({ absWorkingDir: root, entryPoints: ['src/index.ts'], outfile: 'dist/browser.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', sourcemap: true, legalComments: 'eof' });
 await build({ absWorkingDir: root, entryPoints: ['src/mediaWorker.ts'], outfile: 'dist/media-worker.js', bundle: true, format: 'esm', platform: 'browser', target: 'es2022', sourcemap: true, legalComments: 'eof' });
-await build({ absWorkingDir: root, entryPoints: ['src/historyEnvelope.ts'], outfile: 'dist/history-validation.js', bundle: true, format: 'esm', platform: 'node', target: 'es2022', external: ['libsodium-wrappers'] });
+await build({ absWorkingDir: root, entryPoints: ['scripts/history-validation.mjs'], outfile: 'dist/history-validation.js', bundle: true, format: 'esm', platform: 'node', target: 'es2022', external: ['libsodium-wrappers'] });
 console.log('SDK types, module and standalone browser bundle built.');

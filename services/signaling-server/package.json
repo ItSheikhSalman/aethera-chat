@@ -8,7 +8,7 @@
     "start": "node server.js",
     "start:signaling": "node server.js",
     "dev": "node server.js",
-    "test": "node --test integration.test.mjs selfPing.test.mjs"
+    "test": "node --test integration.test.mjs integrationRegistry.test.mjs selfPing.test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0",

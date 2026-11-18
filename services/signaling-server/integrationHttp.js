@@ -70,6 +70,7 @@ function createIntegrationHttp(authority, { trustProxy = false, production = fal
       }
       const app = authority.authenticate(req.headers['x-muvlk-application'], req.headers.authorization);
       if (!rate(`app:${app.appId}`, Math.min(app.rateLimitPerMinute, limits.app))) throw new IntegrationError(429, 'Integration rate limit exceeded.');
+      if (!rate(`owner:${app.rateLimitGroup}`, Math.min(app.rateLimitPerMinute, limits.app))) throw new IntegrationError(429, 'Integration account rate limit exceeded.');
       const route = controlPath(pathname);
       if (!route) throw new IntegrationError(404, 'Endpoint not found.');
       if (req.method !== 'POST' && (req.headers['transfer-encoding'] || Number(req.headers['content-length']) > 0)) throw new IntegrationError(400, 'This operation does not accept a request body.');

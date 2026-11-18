@@ -4,7 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Optional developer-owned authenticated PostgreSQL and MongoDB ciphertext storage",
-  "exports": { ".": { "types": "./src/index.d.ts", "import": "./src/index.mjs" } },
+  "files": ["dist", "README.md"],
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "dependencies": { "libsodium-wrappers": "0.8.4" },
+  "peerDependencies": { "@muvlk/sdk": "0.2.0" },
+  "peerDependenciesMeta": { "@muvlk/sdk": { "optional": true } },
   "scripts": { "test": "node --test tests/*.test.mjs" },
   "engines": { "node": ">=22" }
 }

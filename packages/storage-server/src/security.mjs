@@ -1,11 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { validateHistory, deviceTuple } from '../../sdk/dist/history-validation.js';
-
-// This private checkout package reuses the SDK's pinned crypto dependency and
-// generated validator; it adds no database or crypto dependency to standard Muvlk.
-const sodium = createRequire(new URL('../../sdk/package.json', import.meta.url))('libsodium-wrappers');
-await sodium.ready;
 
 export class StorageError extends Error {
   constructor(code, status = 400) { super(code); this.name = 'StorageError'; this.code = code; this.status = status; }

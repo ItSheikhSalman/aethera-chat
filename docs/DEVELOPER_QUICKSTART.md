@@ -1,5 +1,11 @@
 # Your first authorized encrypted message
 
+For your own product, start with the console's Applications area and the
+[universal SDK onboarding guide](SDK_APPLICATIONS.md). The production build
+supplies installable SDK/storage tarballs; your backend can use
+`MuvlkServer` from `@muvlk/sdk/server`. The local example below remains an
+independent development/test fixture.
+
 This walkthrough runs the existing mock customer/provider application locally. It creates random test credentials in its backend, starts an isolated signaling service, and exercises the real SDK. It never calls the live Muvlk site or the real GharWork application. The role chooser is test authentication and must never be deployed.
 
 ## Production configuration
@@ -85,6 +91,6 @@ Call `sendFirst` from a send button after a `participant` event reports `connect
 
 The [control API](/docs/api) accepts a server-only application secret plus `X-Muvlk-Application`. After authenticating its user, your backend checks the booking, creates or retrieves its mapped session, approves both device public keys, and returns `{grant, session}`. Unwrap Muvlk's `{success, data}` responses on the backend. Refresh replaces the device grant and closes its prior socket.
 
-Application registration is operator-controlled. Console room API keys do not enable this API. The signaling registry must allow the exact browser origin. A public WebSocket URL is not sufficient: device proof, enrollment, scope and expiration are checked.
+Create an API key with SDK chat enabled in the developer console to register an application with that same backend key. Independent application credentials are also supported. Register exact HTTPS public origins and HTTP loopback development origins. A public WebSocket URL is not sufficient: device proof, enrollment, scope and expiration are checked.
 
 For persistence use the existing sample's Local, External or Hybrid selector and create an explicit vault. Preserve the passphrase and device enrollment. Never replace keys automatically on unlock failure. See [storage](/docs/storage) and [device recovery](/docs/recovery).

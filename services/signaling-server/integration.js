@@ -27,7 +27,7 @@ function exactOrigin(value) {
   try {
     const url = new URL(value);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    if (url.origin !== value || url.username || url.password || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) throw new Error();
+    if (url.origin !== value || url.hostname.includes('*') || url.username || url.password || !(url.protocol === 'https:' || (local && url.protocol === 'http:'))) throw new Error();
     return value;
   } catch { fail(400, 'Use an exact HTTPS browser origin (HTTP is allowed only on loopback).'); }
 }
@@ -55,8 +55,8 @@ function selection(value, allowed, fallback) {
 
 // No disk storage, stateless tokens, or dependence on the normal room directory.
 class IntegrationAuthority {
-  constructor({ applications, now = Date.now, disconnect = () => {}, limits = {} }) {
-    if (!Array.isArray(applications) || !applications.length || applications.length > 128) throw new Error('Configure 1 to 128 integration applications.');
+  constructor({ applications, now = Date.now, disconnect = () => {}, limits = {}, allowEmpty = false }) {
+    if (!Array.isArray(applications) || (!applications.length && !allowEmpty) || applications.length > 128) throw new Error('Configure 1 to 128 integration applications.');
     this.now = now;
     this.disconnect = disconnect;
     const maximums = { sessions: 1024, sessionsPerApp: 128, devicesPerSession: 64, tokens: 8192 };
@@ -71,7 +71,7 @@ class IntegrationAuthority {
     this.connections = new Map();
     this.idempotency = new Map();
     for (const entry of applications) {
-      object(entry, ['appId', 'secretHash', 'credentials', 'origins', 'enabled', 'permissions', 'rateLimitPerMinute', 'maxParticipants']);
+      object(entry, ['appId', 'secretHash', 'credentials', 'origins', 'enabled', 'permissions', 'rateLimitPerMinute', 'rateLimitGroup', 'maxParticipants']);
       const appId = identifier(entry.appId);
       if (this.apps.has(appId) || !Array.isArray(entry.origins) || !entry.origins.length || entry.origins.length > 32 || (entry.enabled !== undefined && typeof entry.enabled !== 'boolean')) throw new Error('Invalid integration application registry.');
       if (entry.secretHash !== undefined && entry.credentials !== undefined) throw new Error('Configure secretHash or credentials, not both.');
@@ -85,6 +85,7 @@ class IntegrationAuthority {
       const origins = new Set(entry.origins.map(exactOrigin));
       this.apps.set(appId, { appId, credentials: credentials.map(value => ({ ...value })), origins, enabled: entry.enabled !== false,
         permissions: selection(entry.permissions, PERMISSIONS, PERMISSIONS.slice(0, 5)),
+        rateLimitGroup: entry.rateLimitGroup === undefined ? appId : identifier(entry.rateLimitGroup),
         rateLimitPerMinute: seconds(entry.rateLimitPerMinute, 240, 6000), maxParticipants: seconds(entry.maxParticipants, this.limits.devicesPerSession, this.limits.devicesPerSession) });
     }
   }
@@ -93,9 +94,22 @@ class IntegrationAuthority {
     return [...this.apps.values()].some(app => app.enabled && app.origins.has(origin));
   }
 
+  replaceApplications(applications) {
+    // Validate the complete snapshot before changing any active application.
+    const candidate = new IntegrationAuthority({ applications, limits: this.limits, allowEmpty: true });
+    const signature = app => JSON.stringify([app.credentials, [...app.origins].sort(), app.enabled,
+      [...app.permissions].sort(), app.rateLimitPerMinute, app.rateLimitGroup, app.maxParticipants]);
+    for (const [id, previous] of this.apps) {
+      const next = candidate.apps.get(id);
+      if (!next || signature(previous) !== signature(next)) this.revokeApplication(previous);
+      else candidate.apps.set(id, previous);
+    }
+    this.apps = candidate.apps;
+  }
+
   authenticate(appId, authorization) {
     const app = this.apps.get(appId);
-    const match = typeof authorization === 'string' && /^Bearer ([A-Za-z0-9_-]{43})$/.exec(authorization);
+    const match = typeof authorization === 'string' && /^Bearer ([A-Za-z0-9_-]{43}|muvlk_sk_[a-f0-9]{64})$/.exec(authorization);
     const actual = Buffer.from(digest(match ? match[1] : ''), 'hex');
     let valid = false;
     // Always compare two digests, including unknown apps and expired credentials.
@@ -292,11 +306,11 @@ class IntegrationAuthority {
 
 function isIntegrationRoom(value) { return typeof value === 'string' && value.startsWith(ROOM_PREFIX); }
 
-function registryFromEnvironment(env) {
+function registryFromEnvironment(env, allowEmpty = false) {
   if (env.MUVLK_INTEGRATION_ENABLED !== '1') return null;
   try {
     const applications = JSON.parse(env.MUVLK_INTEGRATION_APPLICATIONS || '');
-    if (!Array.isArray(applications) || !applications.length) throw new Error();
+    if (!Array.isArray(applications) || (!applications.length && !allowEmpty)) throw new Error();
     return applications;
   } catch { throw new Error('MUVLK_INTEGRATION_APPLICATIONS must contain the server-only hashed application registry.'); }
 }

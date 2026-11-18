@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const fixture = await fs.mkdtemp(path.resolve('.local/portal-test-'));
 process.env.NODE_ENV = 'test';
@@ -19,6 +20,23 @@ const { NextRequest } = await import('next/server.js');
 const adminPassword = 'Fixture-admin-only';
 process.env.MUVLK_ADMIN_PASSWORD_HASH = await p.hashPassword(adminPassword);
 let admin, alice, bob, rawKey;
+
+test('ordinary API traffic cannot starve registry polling and key issuance has a separate bounded budget', async () => {
+  const source = (await fs.readFile(new URL('../src/middleware.js', import.meta.url), 'utf8'))
+    .replace("from 'next/server'", "from 'next/server.js'");
+  const modulePath = path.join(fixture, 'middleware.mjs');
+  await fs.writeFile(modulePath, source);
+  const { middleware } = await import(pathToFileURL(modulePath).href);
+  const request = pathname => new NextRequest('http://localhost:3000' + pathname);
+  for (let i = 0; i < 120; i++) assert.equal(middleware(request('/api/portal/dashboard')).status, 200);
+  assert.equal(middleware(request('/api/portal/dashboard')).status, 429);
+  assert.equal(middleware(request('/api/integration-registry')).status, 200);
+  for (let i = 0; i < 20; i++) assert.equal(middleware(request('/api/portal/keys')).status, 200);
+  assert.equal(middleware(request('/api/portal/admin/keys')).status, 429);
+  assert.equal(middleware(request('/api/integration-registry')).status, 200);
+  for (let i = 0; i < 118; i++) assert.equal(middleware(request('/api/integration-registry')).status, 200);
+  assert.equal(middleware(request('/api/integration-registry')).status, 429);
+});
 
 test('Supabase PostgreSQL is the default and local files are refused outside isolated tests', () => {
   delete process.env.MUVLK_STATE_BACKEND; assert.equal(stateBackend(), 'postgres');
@@ -170,4 +188,77 @@ test('login failure budgets survive rejected requests and logout revokes tokens'
   await assert.rejects(p.login({ email: 'absent@example.test', password: 'wrong' }, 'limiter-fixture'), { status: 429 });
   await p.logout(alice.token); await assert.rejects(p.getDashboard(alice.token), { status: 401 });
 });
+test('SDK applications enforce ownership, shared plan status, origin policy and one-time hashed credentials', async () => {
+  process.env.MUVLK_INTEGRATION_ENABLED = '1';
+  process.env.MUVLK_INTEGRATION_REGISTRY_SECRET = crypto.randomBytes(32).toString('base64url');
+  const a = await p.signup({ name: 'SDK Alice', email: 'sdk-alice@example.test', password: 'SDK-Alice-fixture' }, 'sdk-alice');
+  const b = await p.signup({ name: 'SDK Bob', email: 'sdk-bob@example.test', password: 'SDK-Bob-fixture' }, 'sdk-bob');
+  const plan = { ...(await p.getAdminDashboard(admin.token)).plans[0], id: 'sdk-plan', name: 'SDK plan', apiKeyQuota: 2, rateLimit: 60 };
+  await p.savePlan(admin.token, plan);
+  const body = { name: 'Any product', origins: ['https://product.example', 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173'], maxParticipants: 2 };
+  await assert.rejects(p.createSdkApplication(a.token, body), { status: 403 });
+  await p.updateUser(admin.token, a.data.user.id, { planId: plan.id });
+  await p.updateUser(admin.token, b.data.user.id, { planId: plan.id });
+  for (const origin of ['http://remote.example', 'http://localhost.attacker.example:5173', 'http://127.0.0.2:5173', 'https://product.example/path', 'https://*.example', 'https://product.example/']) await assert.rejects(p.createSdkApplication(a.token, { ...body, origins: [origin] }), { status: 400 });
+  const issued = await p.createSdkApplication(a.token, body), other = await p.createSdkApplication(b.token, body);
+  assert.match(issued.applicationSecret, /^[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(issued.application.origins, [...body.origins].sort());
+  assert.notEqual(issued.applicationSecret, other.applicationSecret);
+  assert.notEqual(issued.application.appId, other.application.appId);
+  assert(!JSON.stringify(await p.getDashboard(a.token)).includes(issued.applicationSecret));
+  assert(!JSON.stringify(await p.getDashboard(b.token)).includes(issued.application.appId));
+  for (const operation of [() => p.updateSdkApplication(b.token, issued.application.appId, body), () => p.rotateSdkApplication(b.token, issued.application.appId), () => p.revokeSdkApplication(b.token, issued.application.appId)]) await assert.rejects(operation(), { status: 404 });
+  const registry = async authorization => p.integrationRegistryResponse(new Request('https://console.example/api/integration-registry', { headers: { Authorization: authorization } }));
+  assert.equal((await registry('Bearer wrong')).status, 401);
+  const read = async () => (await (await registry('Bearer ' + process.env.MUVLK_INTEGRATION_REGISTRY_SECRET)).json()).applications;
+  let apps = await read();
+  assert.equal(apps.length, 2);
+  assert.equal(apps.find(app => app.appId === issued.application.appId).secretHash, crypto.createHash('sha256').update(issued.applicationSecret).digest('hex'));
+  assert(!JSON.stringify(apps).includes(issued.applicationSecret));
+  const rotated = await p.rotateSdkApplication(a.token, issued.application.appId);
+  assert.notEqual(rotated.applicationSecret, issued.applicationSecret);
+  assert.equal((await read()).find(app => app.appId === issued.application.appId).secretHash, crypto.createHash('sha256').update(rotated.applicationSecret).digest('hex'));
+  const second = await p.createSdkApplication(a.token, body);
+  await assert.rejects(p.createSdkApplication(a.token, body), { status: 403 });
+  await p.savePlan(admin.token, { ...plan, apiKeyQuota: 1 });
+  assert.equal((await read()).filter(app => [issued.application.appId, second.application.appId].includes(app.appId)).length, 1);
+  await p.updateUser(admin.token, a.data.user.id, { apiEnabled: false });
+  assert(!(await read()).some(app => app.appId === issued.application.appId));
+  await p.revokeSdkApplication(admin.token, other.application.appId, true);
+  assert(!(await read()).some(app => app.appId === other.application.appId));
+  await p.deleteUser(admin.token, a.data.user.id); await p.deleteUser(admin.token, b.data.user.id); await p.deletePlan(admin.token, plan.id);
+  validateState('billing', await readStore('billing'));
+  delete process.env.MUVLK_INTEGRATION_ENABLED; delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
+});
+
+test('one API key atomically registers an SDK app and key revocation disables both transports', async () => {
+  process.env.MUVLK_INTEGRATION_ENABLED = '1'; process.env.MUVLK_INTEGRATION_REGISTRY_SECRET = crypto.randomBytes(32).toString('base64url');
+  const developer = await p.signup({ name: 'Single key', email: 'single-key@example.test', password: 'Single-key-fixture' }, 'single-key');
+  const plan = (await p.getAdminDashboard(admin.token)).plans[0];
+  await p.updateUser(admin.token, developer.data.user.id, { planId: plan.id });
+  const issued = await p.issuePortalKey(developer.token, { name: 'Any website', origins: ['https://any-website.example', 'http://localhost:5173'] });
+  assert(issued.application.appId); assert.equal(issued.application.keyId, issued.key.id);
+  const state = await readStore('billing'); validateState('billing', state);
+  const application = state.portal.applications.find(app => app.appId === issued.application.appId);
+  assert.equal(application.secretHash, crypto.createHash('sha256').update(issued.apiKey).digest('hex'));
+  assert(!JSON.stringify(state).includes(issued.apiKey));
+  const response = await p.integrationRegistryResponse(new Request('https://console.example/api/integration-registry', { headers: { Authorization: 'Bearer ' + process.env.MUVLK_INTEGRATION_REGISTRY_SECRET } }));
+  const applications = (await response.json()).applications;
+  const { createRequire } = await import('node:module');
+  const { IntegrationAuthority } = createRequire(import.meta.url)('../services/signaling-server/integration.js');
+  const authority = new IntegrationAuthority({ applications });
+  assert.equal(authority.authenticate(issued.application.appId, 'Bearer ' + issued.apiKey).appId, issued.application.appId);
+  assert(authority.acceptsOrigin('http://localhost:5173'));
+  assert.throws(() => authority.authenticate('unregistered', 'Bearer ' + issued.apiKey)); authority.destroy();
+  await assert.rejects(p.rotateSdkApplication(developer.token, issued.application.appId), { status: 409 });
+  await p.revokePortalKey(developer.token, issued.key.id);
+  assert.equal((await p.getDashboard(developer.token)).applications.find(app => app.appId === issued.application.appId).usable, false);
+  await assert.rejects(p.verifyPortalKey(issued.apiKey, 'rooms:create'), { status: 401 });
+  const before = (await p.getDashboard(developer.token)).keys.length;
+  await assert.rejects(p.issuePortalKey(developer.token, { name: 'Invalid SDK origin', origins: ['http://remote.example'] }), { status: 400 });
+  assert.equal((await p.getDashboard(developer.token)).keys.length, before);
+  await p.deleteUser(admin.token, developer.data.user.id);
+  delete process.env.MUVLK_INTEGRATION_ENABLED; delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
+});
+
 test.after(async () => { await fs.rm(fixture, { recursive: true, force: true }); });

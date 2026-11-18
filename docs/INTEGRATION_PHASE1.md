@@ -41,6 +41,13 @@ does not itself implement or prove an encryption protocol.
 
 ## Configuration and registration
 
+The developer console now also provides authenticated application registration,
+origin management, secret rotation and revocation. The signaling service can
+load its registry through an authenticated, bounded HTTPS snapshot feed;
+unchanged registrations preserve sessions and stale managed access is revoked.
+See [SDK applications](SDK_APPLICATIONS.md) for the one-time bridge configuration.
+The static operator registry below remains supported.
+
 On the signaling process, set `MUVLK_INTEGRATION_ENABLED=1` and supply the
 server-only JSON `MUVLK_INTEGRATION_APPLICATIONS` registry. Otherwise all
 integration control operations return 404 and the reserved WebSocket namespace

@@ -1,4 +1,6 @@
 export const PORTAL_STORES = ['billing', 'rooms', 'room_limits'];
+import { validSdkBrowserOrigin } from '../sdkOrigins.mjs';
+
 export const STATE_DEFAULTS = Object.freeze({
   billing: { orders: [], subscriptions: {}, audit: [], whatsappNotifications: [] },
   api_keys: { keys: [] },
@@ -31,6 +33,22 @@ export function validateState(name, data) {
       }
       for (const plan of p.plans) if (!plan || typeof plan.active !== 'boolean' || !Number.isSafeInteger(plan.apiKeyQuota) || plan.apiKeyQuota < 0 || !Number.isSafeInteger(plan.rateLimit) || plan.rateLimit < 1 || !Array.isArray(plan.scopes)) invalid();
       for (const key of p.keys) if (!key || typeof key.active !== 'boolean' || !/^[a-f0-9]{64}$/.test(key.hash || '') || !Array.isArray(key.scopes)) invalid();
+      if (p.applications !== undefined) {
+        if (!Array.isArray(p.applications) || p.applications.length > 64 || new Set(p.applications.map(a => a?.appId)).size !== p.applications.length) invalid();
+        const fields = ['appId', 'userId', 'name', 'origins', 'maxParticipants', 'secretHash', 'active', 'createdAt', 'updatedAt'];
+        for (const a of p.applications) {
+          if (!a || Object.keys(a).length !== fields.length + (a.keyId !== undefined ? 1 : 0) || Object.keys(a).some(k => !fields.includes(k) && k !== 'keyId') ||
+              !/^app_[a-f0-9]{32}$/.test(a.appId || '') || !p.users.some(u => u.id === a.userId) ||
+              typeof a.name !== 'string' || !a.name.trim() || a.name.length > 80 || typeof a.active !== 'boolean' ||
+              !/^[a-f0-9]{64}$/.test(a.secretHash || '') || !Number.isSafeInteger(a.maxParticipants) || a.maxParticipants < 2 || a.maxParticipants > 10 ||
+              !Array.isArray(a.origins) || !a.origins.length || a.origins.length > 8 ||
+              !Number.isFinite(Date.parse(a.createdAt)) || !Number.isFinite(Date.parse(a.updatedAt))) invalid();
+          if (a.keyId !== undefined && !p.keys.some(k => k.id === a.keyId && k.userId === a.userId && k.hash === a.secretHash)) invalid();
+          for (const origin of a.origins) {
+            if (!validSdkBrowserOrigin(origin)) invalid();
+          }
+        }
+      }
     }
     for (const sub of Object.values(data.subscriptions)) {
       if (!sub || typeof sub !== 'object' || typeof sub.status !== 'string') invalid();

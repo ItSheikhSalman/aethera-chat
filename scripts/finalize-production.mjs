@@ -9,7 +9,7 @@ import { requiredGrants, sameDatabaseTarget } from './supabase-permissions.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const domain = 'muvlk.vercel.app';
 const safe = message => Object.assign(new Error(message), { safe: true });
-const names = ['MUVLK_STATE_BACKEND', 'MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_POOL_MAX', 'MUVLK_STORAGE_SECRET', 'SESSION_SECRET', 'MUVLK_ADMIN_PASSWORD_HASH', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
+const names = ['MUVLK_STATE_BACKEND', 'MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_POOL_MAX', 'MUVLK_STORAGE_SECRET', 'SESSION_SECRET', 'MUVLK_ADMIN_PASSWORD_HASH', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64', 'MUVLK_INTEGRATION_ENABLED', 'MUVLK_INTEGRATION_CONTROL_ORIGIN', 'MUVLK_INTEGRATION_REGISTRY_SECRET'];
 const databaseNames = ['MUVLK_STATE_DATABASE_URL', 'MUVLK_STATE_DATABASE_MODE', 'MUVLK_STATE_DATABASE_CA_PEM_BASE64'];
 
 export async function retrieveProductionDatabase(envs, api) {
@@ -77,6 +77,8 @@ async function main() {
   }
   const token = process.env.VERCEL_TOKEN;
   if (!token) throw safe('Vercel access is required. Add VERCEL_TOKEN privately to ignored .env.local, then rerun npm.cmd run finalize:production. Do not paste the token in chat.');
+  const releaseStatus = spawnSync('git', ['status', '--porcelain', '--untracked-files=normal'], { cwd: root, windowsHide: true, encoding: 'utf8' });
+  if (releaseStatus.status !== 0 || releaseStatus.stdout.trim()) throw safe('The release must contain committed, reviewed changes before finalization. Uncommitted work would not be included in the deployed Git revision. No provider setting was changed.');
   let team = process.env.VERCEL_TEAM_ID;
   try { const linked = JSON.parse(await fs.readFile('.vercel/project.json', 'utf8')); if (!team && linked.orgId?.startsWith('team_')) team = linked.orgId; } catch (error) { if (error.code !== 'ENOENT') throw safe('Existing Vercel project metadata could not be read.'); }
   const api = async (endpoint, options = {}) => {

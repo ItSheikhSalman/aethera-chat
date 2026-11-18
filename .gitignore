@@ -3,6 +3,9 @@
 node_modules/
 /packages/sdk/dist/
 /packages/sdk/.test-build/
+/packages/storage-server/dist/
+/public/downloads/*.tgz
+/public/downloads/sdk.json
 /.pnp
 .pnp.js
 

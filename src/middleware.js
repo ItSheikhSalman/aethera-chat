@@ -79,10 +79,12 @@ export function middleware(request) {
     const ip = clientIp(request);
     // Stricter budget for state-changing / credential-issuing endpoints.
     const isAuth = /^\/api\/(auth|portal\/(signup|login|admin\/login))(\/|$)/.test(pathname);
-    const isSensitive = isAuth || /^\/api\/(v1\/keys|v1\/billing\/(checkout|submit|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
+    const isRegistry = pathname === '/api/integration-registry';
+    const isSensitive = isAuth || /^\/api\/(portal\/(?:admin\/)?(?:applications|keys)(\/|$)|v1\/keys|v1\/billing\/(checkout|submit|webhook)|keys\/generate|v1\/rooms)/.test(pathname);
     const isPlanApi = /^\/api\/v1\/(account|rooms)(\/|$)/.test(pathname);
     const max = isPlanApi ? 10000 : isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
-    const rl = rateLimit(`${ip}:${isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
+    // Console traffic must not consume the registry bridge's polling budget.
+    const rl = rateLimit(`${ip}:${isRegistry ? 'registry' : isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
     if (!rl.ok) {
       const message = 'Rate limit exceeded - slow down and retry shortly.';
       return new NextResponse(
