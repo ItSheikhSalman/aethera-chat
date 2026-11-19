@@ -74,7 +74,7 @@ export default function SdkApplications({ Modal, data, run, busy, error, admin }
         <button className="p-button primary" disabled={busy || !canCreate} onClick={() => setEditor({})}>Create application</button>
       </div>
       <p>Register each product with its own backend credential and browser origins. Store encrypted message history in your own database through the SDK storage adapter.</p>
-      {!configured && <div className="p-notice" role="status">The operator needs to connect the console application registry to signaling before registration becomes available.</div>}
+      {!configured && <div className="p-notice" role="status">API keys can save their App ID and website origins now. The operator must connect the signaling registry before SDK sessions work; independent application credentials require that setup.</div>}
       {!admin && !data.user.accessActive && <div className="p-notice">Request an active plan to register SDK applications</div>}
       <div className="p-table-wrap" tabIndex={0} role="region" aria-label="SDK applications"><table>
         <thead><tr>{admin && <th>Developer</th>}<th>Application</th><th>Browser origins</th><th>Device slots</th><th>Access</th><th><span className="p-sr-only">Actions</span></th></tr></thead>
@@ -83,7 +83,7 @@ export default function SdkApplications({ Modal, data, run, busy, error, admin }
           <td><strong>{application.name}</strong><code className="p-row-secondary p-wrap">{application.appId}</code></td>
           <td className="p-wrap">{application.origins.map(origin => <code className="p-row-secondary" key={origin}>{origin}</code>)}</td>
           <td>{application.maxParticipants}</td>
-          <td><span className={'p-status ' + (application.usable ? 'active' : '')}>{!application.active ? 'Revoked' : application.usable ? 'Enabled' : 'Access disabled'}</span></td>
+          <td><span className={'p-status ' + (application.usable ? 'active' : '')}>{!application.active ? 'Revoked' : !configured ? 'Service setup pending' : application.usable ? 'SDK registered' : 'Access disabled'}</span></td>
           <td>{application.active && <div className="p-row-actions">
             <button className="p-button quiet" disabled={busy} onClick={() => setEditor(application)}>Edit</button>
             <button className="p-button quiet" disabled={busy || !configured || !application.usable || Boolean(application.keyId)} title={application.keyId ? 'Create a new integration API key and revoke the old key to rotate access' : undefined} onClick={async () => {
@@ -102,7 +102,7 @@ export default function SdkApplications({ Modal, data, run, busy, error, admin }
     <section className="p-panel"><div className="p-section-heading"><h2>Connect your application</h2><Link href="/docs">SDK and encrypted storage docs</Link></div>
       <p>Install the SDK, authenticate your users on your backend, and authorize their devices. Choose External or Hybrid history to save ciphertext in your database.</p>
       <div className="p-terminal"><div className="p-terminal-top">Install the browser SDK</div><pre><code>npm install https://muvlk.vercel.app/downloads/muvlk-sdk-0.2.0.tgz</code></pre></div>
-      <p>Create an API key with SDK chat enabled to use the same backend key for SDK sessions and the room API. Independent applications use their own backend secret.</p>
+      <p>Every API key includes an App ID. Website origins and create/read permissions register the same key for SDK sessions automatically. Existing keys can use SDK setup in API keys; independent applications use their own backend secret.</p>
     </section>
     {editor && <ApplicationEditor Modal={Modal} application={editor.appId ? editor : null} users={users} user={!admin ? data.user : null}
       admin={admin} run={run} busy={busy} error={error} onClose={result => { setEditor(null); if (result?.applicationSecret) setSecret(result); }} />}

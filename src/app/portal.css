@@ -79,3 +79,8 @@
 .p-scope .portal-header nav{display:none;position:absolute;top:var(--app-nav-height);left:0;right:0;z-index:100;padding:16px 20px;gap:12px 20px;flex-wrap:wrap;background:var(--p-surface);border-bottom:1px solid var(--p-border);box-shadow:var(--shadow-md)}
 .p-scope .portal-header nav.is-open{display:flex}
 }
+
+/* Native modal positioning must override the scoped margin reset. */
+.p-scope .p-dialog{position:fixed;inset:0;margin:auto;height:fit-content;max-height:calc(100dvh - 32px);overscroll-behavior:contain}
+.p-scope .p-sdk-key-info{display:grid;gap:12px;margin:20px 0}
+.p-scope .p-sdk-key-info .p-button{justify-self:start}

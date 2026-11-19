@@ -104,11 +104,25 @@ function userView(p, u) {
   const expired = u.planExpiresAt && Date.parse(u.planExpiresAt) <= Date.now();
   return { id: u.id, name: u.name, email: u.email, status: u.status, apiEnabled: u.apiEnabled, planId: u.planId, planExpiresAt: u.planExpiresAt, plan, accessActive: Boolean(u.status === 'active' && u.apiEnabled && plan?.active && !expired), createdAt: u.createdAt, lastLoginAt: u.lastLoginAt, keyCount: p.keys.filter(k => k.userId === u.id && k.active).length };
 }
+function keyApplicationId(p, k) {
+  return k.appId || p.applications.find(a => a.keyId === k.id && a.userId === k.userId)?.appId || 'app_' + hash('muvlk-key-application:' + k.id).slice(0, 32);
+}
+function pruneApplications(p) {
+  for (const key of p.keys) key.appId ||= keyApplicationId(p, key);
+  p.applications = p.applications.filter(a => a.active);
+}
 function keyView(p, k) {
   const user = p.users.find(u => u.id === k.userId);
   const v = user && userView(p, user);
   const withinQuota = v && p.keys.filter(key => key.userId === k.userId && key.active).slice(0, v.plan?.apiKeyQuota || 0).some(key => key.id === k.id);
-  return { id: k.id, userId: k.userId, email: user?.email, name: k.name, masked: `${k.prefix}********`, active: k.active, usable: Boolean(k.active && withinQuota && v?.accessActive && k.scopes.some(scope => v.plan.scopes.includes(scope))), scopes: k.scopes, createdAt: k.createdAt, lastUsedAt: k.lastUsedAt };
+  const usable = Boolean(k.active && withinQuota && v?.accessActive && k.scopes.some(scope => v.plan.scopes.includes(scope)));
+  const sdkEligible = usable && ['rooms:create', 'rooms:read'].every(scope => k.scopes.includes(scope) && v.plan.scopes.includes(scope));
+  const app = p.applications.find(a => a.keyId === k.id && a.userId === k.userId);
+  const appWithinQuota = app && p.applications.filter(a => a.active && a.userId === k.userId).slice(0, Math.min(10, v?.plan?.apiKeyQuota || 0)).some(a => a.appId === app.appId);
+  const sdkStatus = !k.active || (app && !app.active) ? 'revoked' : !sdkEligible ? 'permissions_required' : !app ? 'origins_required' : !appWithinQuota ? 'application_limit' : !integrationConfiguration().configured ? 'service_setup_required' : 'registered';
+  return { id: k.id, userId: k.userId, email: user?.email, name: k.name, masked: `${k.prefix}********`, active: k.active, usable, scopes: k.scopes,
+    appId: keyApplicationId(p, k), sdkEligible, sdkStatus, origins: app?.origins || [], maxParticipants: app?.maxParticipants || 2,
+    createdAt: k.createdAt, lastUsedAt: k.lastUsedAt };
 }
 function dashboard(p, user) {
   return { user: userView(p, user), plans: p.plans.filter(x => x.active), keys: p.keys.filter(k => k.userId === user.id).map(k => keyView(p, k)), applications: p.applications.filter(a => a.userId === user.id).map(a => applicationView(p, a)), sdkIntegration: integrationConfiguration(), requests: p.requests.filter(r => r.userId === user.id), scopes: SCOPES };
@@ -263,21 +277,40 @@ export async function issuePortalKey(token, body, admin = false) {
     const scopes = scopesValue(body.scopes || view.plan.scopes);
     if (scopes.some(scope => !view.plan.scopes.includes(scope))) fail('This permission is not included in the assigned plan.', 403);
     const raw = `muvlk_sk_${crypto.randomBytes(32).toString('hex')}`;
-    const k = { id: crypto.randomUUID(), userId: u.id, hash: hash(raw), prefix: raw.slice(0, 18), name: text(body.name, 'Key name'), scopes, active: true, createdAt: nowISO(), lastUsedAt: null };
+    const k = { id: crypto.randomUUID(), appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: u.id, hash: hash(raw), prefix: raw.slice(0, 18), name: text(body.name, 'Key name'), scopes, active: true, createdAt: nowISO(), lastUsedAt: null };
     p.keys.unshift(k); if (admin) audit(p, 'key.issued', u.email);
     let application;
-    if (body.origins !== undefined) {
-      if (!integrationConfiguration().configured) fail('SDK registration is not configured by the service operator yet.', 503);
-      if (!scopes.includes('rooms:create') || !scopes.includes('rooms:read')) fail('SDK integration needs create and read permissions on this key.', 403);
-      if (p.applications.filter(a => a.active && a.userId === u.id).length >= Math.min(10, view.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
-      p.applications = p.applications.filter(a => a.active);
-      if (p.applications.length >= 64) fail('SDK application capacity reached.', 429);
-      const a = { appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: u.id, keyId: k.id,
-        name: k.name, origins: applicationOrigins(body.origins), maxParticipants: integer(body.maxParticipants ?? 2, 'Device slots per session', 2, 10),
-        secretHash: k.hash, active: true, createdAt: nowISO(), updatedAt: nowISO() };
-      p.applications.push(a); application = applicationView(p, a); audit(p, 'application.created', a.appId);
-    }
-    return { success: true, apiKey: raw, key: keyView(p, k), ...(application ? { application, configuration: integrationConfiguration() } : {}) };
+    if (body.origins !== undefined) application = registerKeyApplication(p, k, body);
+    return { success: true, apiKey: raw, appId: k.appId, key: keyView(p, k), configuration: integrationConfiguration(), ...(application ? { application } : {}) };
+  });
+}
+function registerKeyApplication(p, key, body) {
+  if (!keyView(p, key).sdkEligible) fail('SDK setup requires an active key and plan with rooms:create and rooms:read permissions.', 403);
+  const user = p.users.find(u => u.id === key.userId), access = userView(p, user);
+  const origins = applicationOrigins(body.origins);
+  const maxParticipants = integer(body.maxParticipants ?? 2, 'Device slots per session', 2, 10);
+  let app = p.applications.find(a => a.keyId === key.id && a.userId === key.userId);
+  if (app && !app.active) fail('This SDK registration was revoked. Create a new key to register again.', 409);
+  key.appId = keyApplicationId(p, key);
+  if (app) { app.origins = origins; app.maxParticipants = maxParticipants; app.updatedAt = nowISO(); }
+  else {
+    if (p.applications.filter(a => a.active && a.userId === user.id).length >= Math.min(10, access.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
+    pruneApplications(p);
+    if (p.applications.length >= 64) fail('SDK application capacity reached.', 429);
+    app = { appId: key.appId, userId: key.userId, keyId: key.id, name: key.name, origins, maxParticipants,
+      secretHash: key.hash, active: true, createdAt: nowISO(), updatedAt: nowISO() };
+    p.applications.push(app);
+  }
+  audit(p, 'application.updated', app.appId);
+  return applicationView(p, app);
+}
+export async function configureKeyApplication(token, id, body, admin = false) {
+  return mutate(p => {
+    const session = requireSession(p, token, admin ? 'admin' : 'user');
+    const key = p.keys.find(k => k.id === id && (admin || k.userId === session.user.id));
+    if (!key) fail('Key not found.', 404);
+    const application = registerKeyApplication(p, key, body);
+    return { success: true, application, key: keyView(p, key), configuration: integrationConfiguration() };
   });
 }
 export async function revokePortalKey(token, id, admin = false) {
@@ -342,7 +375,7 @@ function applicationView(p, a) {
   const keyAllowed = !a.keyId || Boolean(key && keyView(p, key).usable && ['rooms:create', 'rooms:read'].every(scope => key.scopes.includes(scope) && access?.plan?.scopes.includes(scope)));
   const planAllowsSdk = ['rooms:create', 'rooms:read'].every(scope => access?.plan?.scopes.includes(scope));
   return { appId: a.appId, userId: a.userId, email: u?.email, name: a.name, origins: [...a.origins],
-    keyId: a.keyId || null, maxParticipants: a.maxParticipants, active: a.active, usable: Boolean(a.active && withinQuota && access?.accessActive && planAllowsSdk && keyAllowed),
+    keyId: a.keyId || null, maxParticipants: a.maxParticipants, active: a.active, usable: Boolean(integrationConfiguration().configured && a.active && withinQuota && access?.accessActive && planAllowsSdk && keyAllowed),
     createdAt: a.createdAt, updatedAt: a.updatedAt };
 }
 function applicationOrigins(value) {
@@ -366,7 +399,7 @@ export async function createSdkApplication(token, body, admin = false) {
     if (!['rooms:create', 'rooms:read'].every(scope => access.plan.scopes.includes(scope))) fail('SDK integration requires create and read permissions on the assigned plan.', 403);
     if (p.applications.filter(a => a.active && a.userId === user.id).length >= Math.min(10, access.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
     // Retired credentials must not let one account permanently consume registry capacity.
-    p.applications = p.applications.filter(a => a.active);
+    pruneApplications(p);
     if (p.applications.length >= 64) fail('SDK application capacity reached. Ask the operator to review active applications.', 429);
     const secret = crypto.randomBytes(32).toString('base64url');
     const a = { appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: user.id, name, origins,

@@ -152,6 +152,11 @@ try {
   await page.getByRole('button', { name: 'API keys', exact: true }).click();
   await page.getByRole('button', { name: 'Create API key', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Create API key' });
+  assert.equal(await dialog.getByLabel('Register this key for SDK chat').count(), 0);
+  const bounds = await dialog.boundingBox();
+  const viewport = page.viewportSize();
+  assert(Math.abs(bounds.x + bounds.width / 2 - viewport.width / 2) <= 2);
+  assert(Math.abs(bounds.y + bounds.height / 2 - viewport.height / 2) <= 2);
   await dialog.getByLabel('Key name').fill('Browser backend');
   await dialog.getByLabel('Website origins').fill('https://browser-key.example\nhttp://localhost:5173');
   await dialog.getByRole('button', { name: 'Create API key', exact: true }).click();
@@ -159,6 +164,11 @@ try {
   await raw.waitFor();
   const apiKey = await raw.getByLabel('API key', { exact: true }).inputValue(); assert.match(apiKey, /^muvlk_sk_[a-f0-9]{64}$/);
   const sdkConfiguration = await raw.getByLabel('SDK backend configuration', { exact: true }).inputValue();
+  const applicationId = await raw.getByLabel('App ID', { exact: true }).inputValue();
+  assert.match(applicationId, /^app_[a-f0-9]{32}$/);
+  const rawBounds = await raw.boundingBox();
+  assert(Math.abs(rawBounds.x + rawBounds.width / 2 - viewport.width / 2) <= 2);
+  assert(Math.abs(rawBounds.y + rawBounds.height / 2 - viewport.height / 2) <= 2);
   assert(sdkConfiguration.includes('MUVLK_API_KEY=' + apiKey));
   assert.match(sdkConfiguration, /MUVLK_APP_ID=app_[a-f0-9]{32}/);
   assert(sdkConfiguration.includes('MUVLK_CONTROL_ORIGIN=https://muvlk.onrender.com'));

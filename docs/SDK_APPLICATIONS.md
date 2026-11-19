@@ -1,8 +1,10 @@
 # SDK integration for your application
 
-The developer console registers any product directly from **Create API key**:
-enable SDK chat and supply the website's exact browser origins. One action creates the
-key and application together; the same backend key authorizes SDK control.
+Every console API key includes a stable **App ID**, including older keys.
+The developer console registers a product directly from **Create API key**:
+select create/read permissions and supply the website's exact browser origins.
+Registration is automatic; there is no separate SDK checkbox. One action creates
+the key and application together; the same backend key authorizes SDK control.
 The **Applications** area also supports independent application credentials.
 An active account and assigned, unexpired API plan are required. No GharWork
 identities, origins or database are built into this onboarding path.
@@ -10,14 +12,18 @@ identities, origins or database are built into this onboarding path.
 ## Register and install
 
 1. Sign in at [/developer](https://muvlk.vercel.app/developer), open API keys,
-   and choose Create API key with SDK chat selected.
+   and choose Create API key. Keep rooms:create and rooms:read selected for SDK chat.
 2. Enter a name and one to eight exact browser origins. Select rooms:create
    and rooms:read; rooms:delete additionally enables session/device revocation.
    The default is two device slots; edit it in Applications up to ten.
    Each enrolled browser/device occupies one slot. Public websites require HTTPS.
    HTTP localhost, 127.0.0.1 and [::1] development origins can connect to the
    production HTTPS/WSS authority; register the exact scheme, host and port.
-3. Copy the application ID and API key's backend configuration. No separate SDK
+3. Copy the App ID and API key's backend configuration. API keys lists the same
+   App ID later and offers **Copy App ID** and **SDK setup**. Existing API-only
+   keys can use SDK setup to attach browser origins without replacing their key,
+   provided the key and plan already include the required permissions.
+   No separate SDK
    secret is required for this path. The full key is shown once; only its SHA-256
    hash is retained. Revoking the key also revokes its linked SDK registration.
    Create a new integration key and revoke the old one when rotating access.
@@ -36,6 +42,13 @@ backend that uses the exported TypeScript storage types. The storage runtime
 bundle includes the history validator and needs no sibling source checkout.
 These downloads become available only after a release containing the new build
 step is deployed. The browser bundle renders no Muvlk interface.
+
+An App ID identifies the key's application; it is not a secret and does not grant
+access by itself. SDK sessions additionally require registered origins, an active
+plan/key with the correct permissions and the enabled signaling registry. Keys
+and origins can be saved while the registry is disabled; the console reports
+**Service setup pending** until the operator activates the bridge. API-only keys
+keep their App ID but cannot authenticate SDK control until setup is completed.
 
 ## Backend authorization
 

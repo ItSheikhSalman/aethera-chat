@@ -261,4 +261,49 @@ test('one API key atomically registers an SDK app and key revocation disables bo
   delete process.env.MUVLK_INTEGRATION_ENABLED; delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
 });
 
+test('API-only and legacy keys have stable App IDs; existing-key SDK setup enforces ownership and current scopes', async () => {
+  const owner = await p.signup({ name: 'App ID owner', email: 'app-id-owner@example.test', password: 'App-id-owner-fixture' }, 'app-id-owner');
+  const outsider = await p.signup({ name: 'App ID outsider', email: 'app-id-outsider@example.test', password: 'App-id-outsider-fixture' }, 'app-id-outsider');
+  const plan = (await p.getAdminDashboard(admin.token)).plans[0];
+  await p.updateUser(admin.token, owner.data.user.id, { planId: plan.id });
+  const limited = await p.issuePortalKey(owner.token, { name: 'Account only', scopes: ['account:read'] });
+  assert.match(limited.appId, /^app_[a-f0-9]{32}$/); assert.equal(limited.key.appId, limited.appId);
+  assert.equal(limited.key.sdkStatus, 'permissions_required');
+  await assert.rejects(p.configureKeyApplication(owner.token, limited.key.id, { origins: ['https://owner.example'] }), { status: 403 });
+  const legacy = await p.issuePortalKey(owner.token, { name: 'Legacy key' });
+  await updateStore('billing', {}, data => { delete data.portal.keys.find(k => k.id === legacy.key.id).appId; });
+  const before = (await p.getDashboard(owner.token)).keys.find(k => k.id === legacy.key.id).appId;
+  assert.match(before, /^app_[a-f0-9]{32}$/);
+  assert.equal((await p.getDashboard(owner.token)).keys.find(k => k.id === legacy.key.id).appId, before);
+  const body = { origins: ['https://owner.example', 'http://localhost:5173'] };
+  await assert.rejects(p.configureKeyApplication(outsider.token, legacy.key.id, body), { status: 404 });
+  const configured = await p.configureKeyApplication(owner.token, legacy.key.id, body);
+  assert.equal(configured.key.appId, before); assert.equal(configured.application.appId, before);
+  assert.equal(configured.key.sdkStatus, 'service_setup_required');
+  const stored = await readStore('billing'); validateState('billing', stored);
+  assert.equal(stored.portal.applications.find(a => a.keyId === legacy.key.id).secretHash, crypto.createHash('sha256').update(legacy.apiKey).digest('hex'));
+  assert(!JSON.stringify(stored).includes(legacy.apiKey));
+  await p.updateUser(admin.token, owner.data.user.id, { apiEnabled: false });
+  await assert.rejects(p.configureKeyApplication(owner.token, legacy.key.id, body), { status: 403 });
+  await p.deleteUser(admin.token, owner.data.user.id); await p.deleteUser(admin.token, outsider.data.user.id);
+});
+
+test('SDK key registration can be prepared before service activation without authorizing sessions', async () => {
+  delete process.env.MUVLK_INTEGRATION_ENABLED; delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
+  const owner = await p.signup({ name: 'Pending app', email: 'pending-app@example.test', password: 'Pending-app-fixture' }, 'pending-app');
+  const plan = (await p.getAdminDashboard(admin.token)).plans[0];
+  await p.updateUser(admin.token, owner.data.user.id, { planId: plan.id });
+  const key = await p.issuePortalKey(owner.token, { name: 'Pending website', origins: ['https://pending.example'] });
+  assert.equal(key.appId, key.application.appId); assert.equal(key.configuration.configured, false);
+  assert.equal(key.application.usable, false); assert.equal(key.key.sdkStatus, 'service_setup_required');
+  const request = () => new Request('https://console.example/api/integration-registry', { headers: { Authorization: 'Bearer ' + process.env.MUVLK_INTEGRATION_REGISTRY_SECRET } });
+  assert.equal((await p.integrationRegistryResponse(request())).status, 503);
+  process.env.MUVLK_INTEGRATION_ENABLED = '1'; process.env.MUVLK_INTEGRATION_REGISTRY_SECRET = crypto.randomBytes(32).toString('base64url');
+  const snapshot = await (await p.integrationRegistryResponse(request())).json();
+  assert(snapshot.applications.some(app => app.appId === key.appId));
+  assert.equal((await p.getDashboard(owner.token)).keys.find(k => k.id === key.key.id).sdkStatus, 'registered');
+  await p.deleteUser(admin.token, owner.data.user.id);
+  delete process.env.MUVLK_INTEGRATION_ENABLED; delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
+});
+
 test.after(async () => { await fs.rm(fixture, { recursive: true, force: true }); });

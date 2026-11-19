@@ -32,7 +32,8 @@ export function validateState(name, data) {
         if (u.planExpiresAt !== null && !Number.isFinite(Date.parse(u.planExpiresAt))) invalid();
       }
       for (const plan of p.plans) if (!plan || typeof plan.active !== 'boolean' || !Number.isSafeInteger(plan.apiKeyQuota) || plan.apiKeyQuota < 0 || !Number.isSafeInteger(plan.rateLimit) || plan.rateLimit < 1 || !Array.isArray(plan.scopes)) invalid();
-      for (const key of p.keys) if (!key || typeof key.active !== 'boolean' || !/^[a-f0-9]{64}$/.test(key.hash || '') || !Array.isArray(key.scopes)) invalid();
+      for (const key of p.keys) if (!key || typeof key.active !== 'boolean' || !/^[a-f0-9]{64}$/.test(key.hash || '') || !Array.isArray(key.scopes) ||
+        (key.appId !== undefined && !/^app_[a-f0-9]{32}$/.test(key.appId))) invalid();
       if (p.applications !== undefined) {
         if (!Array.isArray(p.applications) || p.applications.length > 64 || new Set(p.applications.map(a => a?.appId)).size !== p.applications.length) invalid();
         const fields = ['appId', 'userId', 'name', 'origins', 'maxParticipants', 'secretHash', 'active', 'createdAt', 'updatedAt'];
@@ -43,7 +44,7 @@ export function validateState(name, data) {
               !/^[a-f0-9]{64}$/.test(a.secretHash || '') || !Number.isSafeInteger(a.maxParticipants) || a.maxParticipants < 2 || a.maxParticipants > 10 ||
               !Array.isArray(a.origins) || !a.origins.length || a.origins.length > 8 ||
               !Number.isFinite(Date.parse(a.createdAt)) || !Number.isFinite(Date.parse(a.updatedAt))) invalid();
-          if (a.keyId !== undefined && !p.keys.some(k => k.id === a.keyId && k.userId === a.userId && k.hash === a.secretHash)) invalid();
+          if (a.keyId !== undefined && !p.keys.some(k => k.id === a.keyId && k.userId === a.userId && k.hash === a.secretHash && (k.appId === undefined || k.appId === a.appId))) invalid();
           for (const origin of a.origins) {
             if (!validSdkBrowserOrigin(origin)) invalid();
           }
