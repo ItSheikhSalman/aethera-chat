@@ -46,8 +46,7 @@ The packages are distributed as tarballs; bare `npm install @muvlk/sdk` from the
 public npm registry is not the installation path. Install both tarballs in a
 backend that uses the exported TypeScript storage types. The storage runtime
 bundle includes the history validator and needs no sibling source checkout.
-These downloads become available only after a release containing the new build
-step is deployed. The browser bundle renders no Muvlk interface.
+The [download manifest](/downloads/sdk.json) lists the files and SHA-256 checksums for the deployed release. The browser bundle supplies the SDK for your own interface.
 
 An App ID identifies the key's application; it is not a secret and does not grant
 access by itself. SDK sessions additionally require registered origins, an active
@@ -55,6 +54,15 @@ plan/key with the correct permissions and the enabled signaling registry. Keys
 and origins can be saved while the registry is disabled; the console reports
 **Service setup pending** until the operator activates the bridge. API-only keys
 keep their App ID but cannot authenticate SDK control until setup is completed.
+
+## Add another website to an existing app
+
+1. Sign in to the account that owns the key. Open **API keys**, find its App ID and choose **Website origins**. An app with an independent secret is managed under **Applications**.
+2. Keep each origin that still needs access. Add the new origin on its own line, using its exact scheme, hostname and port. For example, `https://chat.example.com` and `https://chat-dev.example.com` are separate entries. Save the complete list.
+3. Keep your existing App ID and backend key. After the registry refresh, use your own signed-in test users on each allowed site. Request a fresh device grant through your backend and exchange a message in both directions.
+4. A change in access policy can close sessions for this app. Your backend should re-establish the authorized conversation and issue fresh grants. Other applications retain their own registrations. To retire a site, remove only that origin and confirm its next device grant is denied.
+
+Use **Rotate key** when replacing the credential itself. Update your backend's private environment with the newly issued key. **Revoke** withdraws access for that key and its linked registration. Existing static registrations continue under their configured credentials.
 
 ## Backend authorization
 

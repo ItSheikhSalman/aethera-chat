@@ -92,6 +92,6 @@ Call `sendFirst` from a send button after a `participant` event reports `connect
 
 The [control API](/docs/api) accepts a server-only application secret plus `X-Muvlk-Application`. After authenticating its user, your backend checks the booking, creates or retrieves its mapped session, approves both device public keys, and returns `{grant, session}`. Unwrap Muvlk's `{success, data}` responses on the backend. Refresh replaces the device grant and closes its prior socket.
 
-Create an API key with SDK chat enabled in the developer console to register an application with that same backend key. Independent application credentials are also supported. Register exact HTTPS public origins and HTTP loopback development origins. A public WebSocket URL is not sufficient: device proof, enrollment, scope and expiration are checked.
+In the developer console, choose **Create API key**, select `rooms:create` and `rooms:read`, and enter your exact website origins. An eligible account receives a linked application with the same backend key. For an existing key, choose **Website origins** to update the list. Public origins require HTTPS. Local development supports HTTP loopback origins. Signaling checks the grant's scope and expiry and verifies possession of the enrolled device key.
 
 For persistence use the existing sample's Local, External or Hybrid selector and create an explicit vault. Preserve the passphrase and device enrollment. Never replace keys automatically on unlock failure. See [storage](/docs/storage) and [device recovery](/docs/recovery).

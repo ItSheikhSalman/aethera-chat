@@ -40,8 +40,7 @@ release gates; local PostgreSQL tests do not establish hosted pooler behavior.
 `state_unavailable` 503 is recoverable when storage returns; a
 `state_commit_uncertain` response requires checking durable operation status
 before retrying. Do not blindly retry payment approval or key issuance.
-Render signaling remains separately hosted at `/v1`; no combined bot is enabled
-by selecting the database adapter. Production provisioning is not complete.
+Render hosts signaling separately at `/v1`. A self-hosted installation needs its own database, migration verification and backup procedure.
 
 Control requests and participant WebSockets must reach the same signaling authority. Sessions, token hashes, launches and views are bounded RAM state; restarts invalidate them. Distributed authority, transparent failover and multi-replica coordination are NOT IMPLEMENTED.
 

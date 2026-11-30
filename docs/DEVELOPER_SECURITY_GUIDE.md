@@ -21,6 +21,14 @@ ML-KEM parameter sets correspond to NIST security categories 3 and 5; these are 
 
 Standard files use authenticated AES-GCM chunks. Standard calls and direct SDK calls require supported per-frame encryption and fail closed when required transforms are missing. WebRTC also uses transport encryption. The media worker reuses existing frame encryption; that does not make the SDK text handshake post-quantum.
 
+## Reading the room test results
+
+The project ran 315 V3 checks on revision `484f62b`, including handshake authentication, message encryption and identity verification. The implementation uses `@noble/post-quantum` for ML-KEM and signatures, `@noble/curves` for X25519, `@noble/ciphers` for XChaCha20-Poly1305 and `@noble/hashes` for hashing and key derivation. [Download the commands, pinned versions and results](/verification/crypto-484f62b.json).
+
+Extreme100 is a separate engine for text and small binary objects up to 256 KiB. It alternates 50 XChaCha20-Poly1305 and 50 Web Crypto AES-256-GCM layers. HKDF-SHA-512 derives a separate key for each layer from a single root. Its 284 local checks included 1,000 randomized round trips. The room launcher uses the V3 peer message ratchet. Calls, streamed file chunks and direct SDK text each have their own encryption paths.
+
+The [integration verification record](/verification/484f62b.json) covers two developer websites, encrypted SDK delivery, account isolation and removal of access. Its passive HTTP review recorded an open medium-risk CSP finding for inline styles.
+
 ## Direct SDK encryption and identity
 
 `crypto_box_curve25519xsalsa20poly1305` provides authenticated encryption using static device keys, fresh nonces, and authenticated inner context. The SDK validates application/session, sender/recipient, IDs, time limits and replay state. Ed25519 device proof authenticates signaling admission separately from encryption. Boxes are recipient-authenticated, not publicly verifiable sender signatures.

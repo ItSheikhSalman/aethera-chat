@@ -300,7 +300,13 @@ No universal support is claimed. Desktop Chrome loopback is tested; encoded fram
 
 Collect the SDK error code, page/version, browser, operation and sanitized timing. Do not attach plaintext, credentials, host links, private keys or vault secrets. No public incident submission service or SLA is implemented by this portal.
 `,
-  changelog: `## Local Phase 5 portal
+  changelog: `## Hosted developer registration
+
+Developers can register development and production origins from API keys, rotate a backend key while keeping its App ID, or revoke the linked registration. Existing apps can add a site from Website origins. Check [the existing-app walkthrough](/docs/quickstart#add-another-website-to-an-existing-app) before editing an active integration.
+
+The [room cryptography guide](/docs/security#reading-the-room-test-results) links the V3 and Extreme100 test commands, pinned versions and observed results. The [integration record](/verification/484f62b.json) covers two independent developer accounts and websites.
+
+## Local Phase 5 portal
 
 Public documentation, generated SDK declarations, control API OpenAPI, searchable navigation, safe request builder and tested local integration recipes. This documents checked-out source; it is not a deployment announcement.
 
