@@ -1,0 +1,112 @@
+{
+  "testedCommit": "484f62b951e1e7e1a2368f3f3ed500b4b5030ab1",
+  "completedAt": "2026-11-30T18:14:53.124Z",
+  "environment": "Isolated local production build, synthetic developer accounts and browser peers",
+  "command": "npm run verify:integration",
+  "passed": true,
+  "steps": [
+    {
+      "name": "SDK and encrypted storage packages",
+      "passed": true,
+      "elapsedMs": 3965
+    },
+    {
+      "name": "Fresh package installation and types",
+      "passed": true,
+      "elapsedMs": 1461
+    },
+    {
+      "name": "Application authority and registry",
+      "passed": true,
+      "elapsedMs": 4031
+    },
+    {
+      "name": "Console authentication, ownership and revocation",
+      "passed": true,
+      "elapsedMs": 2026
+    },
+    {
+      "name": "SDK unit regressions",
+      "passed": true,
+      "elapsedMs": 2566
+    },
+    {
+      "name": "Encrypted storage boundaries",
+      "passed": true,
+      "elapsedMs": 578
+    },
+    {
+      "name": "Production website build",
+      "passed": true,
+      "elapsedMs": 34676
+    },
+    {
+      "name": "Two-device encrypted SDK messaging",
+      "passed": true,
+      "elapsedMs": 28115
+    },
+    {
+      "name": "Two developer websites and live registry changes",
+      "passed": true,
+      "elapsedMs": 31547
+    },
+    {
+      "name": "Encrypted history and recovery",
+      "passed": true,
+      "elapsedMs": 92750
+    },
+    {
+      "name": "Console accessibility and responsive onboarding",
+      "passed": true,
+      "elapsedMs": 54926
+    }
+  ],
+  "observations": [
+    {
+      "title": "Account isolation",
+      "result": "Two developer accounts registered separate websites. Each account's attempt to edit the other application's origins was denied."
+    },
+    {
+      "title": "Encrypted chat",
+      "result": "Browser peers exchanged encrypted messages on both websites. After one website lost access, the other continued chatting."
+    },
+    {
+      "title": "Origin removal",
+      "result": "Removing a website origin disconnected its SDK peers. Signaling then refused a fresh device grant for that origin."
+    },
+    {
+      "title": "Key rotation and revocation",
+      "result": "Rotation preserved the App ID and the old key was rejected. In the two-site test, revoking an active key also stopped its backend from reading the session."
+    }
+  ],
+  "semgrep": {
+    "version": "1.187.0",
+    "rulesRevision": "a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2",
+    "rules": 11,
+    "files": 12,
+    "checks": 132,
+    "success": true,
+    "matches": 0
+  },
+  "passiveHttpReview": {
+    "responses": 3,
+    "zap": {
+      "version": "2.17.1",
+      "openFindings": [
+        {
+          "rule": "10055",
+          "risk": "Medium",
+          "description": "The content security policy allows inline styles."
+        }
+      ]
+    },
+    "nuclei": {
+      "version": "3.11.1",
+      "template": "http-missing-security-headers",
+      "templateBlob": "7c1c5b8191ddf3468348b8f8a046b4d61b75d319",
+      "responseReadControls": 3,
+      "templateMatches": 0
+    }
+  },
+  "coverageNote": "Project-run checks on the listed revision. Hosted device grants and public-network media paths were outside this run."
+}

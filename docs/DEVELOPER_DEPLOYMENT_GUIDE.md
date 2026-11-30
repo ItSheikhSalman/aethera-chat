@@ -47,9 +47,9 @@ Control requests and participant WebSockets must reach the same signaling author
 
 ## Enable optional developer integration
 
-On signaling, set `MUVLK_INTEGRATION_ENABLED=1` and configure `MUVLK_INTEGRATION_APPLICATIONS` with operator-approved application IDs, SHA-256 credential hashes, exact HTTPS origins, permissions and device limits. On Next, set `MUVLK_INTEGRATION_ENABLED=1` and `MUVLK_INTEGRATION_CONTROL_ORIGIN` to the exact HTTPS authority origin. These are server-only settings, never `NEXT_PUBLIC_` variables.
+For a new deployment, enable `MUVLK_INTEGRATION_ENABLED=1` on the website and signaling service. Set the same server-only `MUVLK_INTEGRATION_REGISTRY_SECRET` on both. Set `MUVLK_INTEGRATION_CONTROL_ORIGIN` on the website to the signaling HTTPS origin. Set `MUVLK_INTEGRATION_REGISTRY_URL` on signaling to the website's HTTPS `/api/integration-registry` endpoint.
 
-Generate a random 32-byte secret encoded as canonical base64url and hash its UTF-8 bytes. Registry entries support either `secretHash` or up to two `credentials` with optional Unix-millisecond expiries. Rotation requires a short overlap, backend switch and signaling restart; that restart loses active sessions. Credential expiry alone does not revoke previously issued grants. Use explicit revocation as needed.
+On hosted Muvlk, developers with SDK access create an application or enable an eligible API key in the console. Add one to eight exact browser origins and keep the credential on your backend. Origin changes, key rotation and revocation reach signaling on its registry refresh, normally within 15 seconds. Existing static applications can continue using `MUVLK_INTEGRATION_APPLICATIONS`.
 
 ## Browser, CSP and media
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import AppNav from '@/components/AppNav';
 import MessagingComparison from '@/components/MessagingComparison';
 import RoomGuide from '@/components/RoomGuide';
+import SecurityVerification from '@/components/SecurityVerification';
 import ProductIcon from '@/components/ProductIcon';
 import { MuvlkLogo } from '@/components/Icons';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
@@ -71,6 +72,7 @@ function RoomHome() {
       <RoomGuide/>
       <section className="home-developer-banner"><div><span className="home-eyebrow">For your next build</span><h2>Your application. Our room.</h2><p>Choose ready-made rooms, the direct TypeScript SDK, or an isolated text interface.</p></div><Link href="/developers" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
       <MessagingComparison/>
+      <SecurityVerification/>
     </main><footer className="home-footer"><Link href="/" className="product-wordmark"><MuvlkLogo size={24}/>muvlk</Link><span>Bring your people together.</span><nav aria-label="Footer"><Link href="/docs">Documentation</Link><Link href="/developers">Developers</Link><Link href="/status">Service status</Link></nav></footer>
   </div>;
 }

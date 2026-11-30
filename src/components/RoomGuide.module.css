@@ -10,5 +10,29 @@
 .features li { display: flex; align-items: flex-start; gap: 12px; padding: 20px 0; border-top: 1px solid var(--border-medium); }
 .features svg { flex-shrink: 0; margin-top: 3px; }
 .features p { font-size: 14px; }
+.crypto { margin-top: clamp(40px, 6vw, 76px); }
+.crypto header { margin-bottom: 24px; }
+.protocol { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(24px, 5vw, 64px); }
+.timeline, .cascade { margin: 0; }
+.timeline > div { padding: 16px 0; border-top: 1px solid var(--border-medium); }
+.timeline dt, .cascade strong { font-size: 18px; font-weight: 600; }
+.timeline dd { margin: 6px 0 0; color: var(--text-secondary); line-height: 1.6; }
+.cascade { padding: clamp(20px, 3vw, 32px); border: 1px solid var(--border-medium); border-radius: 12px; background: var(--bg-card); }
+.cascade figcaption { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.cascade figcaption span, .cascade p { color: var(--text-secondary); font-size: 14px; }
+.layerCount { margin: 20px 0 8px; }
+.layerCount b { font-size: clamp(44px, 5vw, 64px); font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.layerGrid { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 3px; }
+.layerGrid i { height: 5px; background: var(--text-primary); }
+.layerGrid i:nth-child(even) { background: transparent; border: 1px solid var(--text-secondary); }
+.cascade .legend { margin: 12px 0; color: var(--text-primary); font-family: var(--font-mono); }
+.libraries { margin-top: 20px; border-block: 1px solid var(--border-medium); }
+.libraries summary { padding: 14px 0; cursor: pointer; font-weight: 550; }
+.libraries p { margin: 0 0 12px; max-width: 76ch; }
+.libraries code { overflow-wrap: anywhere; }
+.references { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.link { display: inline-flex; min-height: 44px; align-items: center; color: var(--text-primary); text-underline-offset: 4px; text-decoration: underline; }
+.link:focus-visible, .libraries summary:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+@media (max-width: 720px) { .protocol { grid-template-columns: 1fr; } }
 @media (max-width: 840px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 640px) { .why, .features { grid-template-columns: 1fr; } }

@@ -1,0 +1,38 @@
+{
+  "testedCommit": "484f62b951e1e7e1a2368f3f3ed500b4b5030ab1",
+  "completedAt": "2026-11-30T18:34:12Z",
+  "environment": "Isolated local Node.js test environment",
+  "scope": "Project-run protocol and engine tests. The public room launcher uses the V3 peer ratchet. Extreme100 is exercised through its engine and TripleRatchetSession. Direct SDK chat, hosted calls and browser media were outside these two suites.",
+  "v3": {
+    "command": "npm run test:security",
+    "passed": 315,
+    "failed": 0,
+    "exitCode": 0,
+    "source": "src/lib/crypto/production/test_security_v3.mjs"
+  },
+  "extreme100": {
+    "command": "node src/lib/crypto/production/test_extreme100_v2.mjs",
+    "passed": 284,
+    "failed": 0,
+    "exitCode": 0,
+    "randomizedRoundTrips": 1000,
+    "corruptRoundTrips": 0,
+    "source": "src/lib/crypto/production/test_extreme100_v2.mjs"
+  },
+  "implementation": [
+    "src/lib/peer.js",
+    "src/lib/crypto/production/suiteRegistry.js",
+    "src/lib/crypto/production/ratchet.js",
+    "src/lib/crypto/production/signatures.js",
+    "src/lib/crypto/production/tripleRatchet.js",
+    "src/lib/crypto/production/extreme100.js",
+    "packages/sdk/src/identity.ts"
+  ],
+  "packageVersions": {
+    "@noble/post-quantum": "0.7.1",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@noble/ciphers": "2.4.0",
+    "libsodium-wrappers": "0.8.4"
+  }
+}

@@ -5,10 +5,10 @@ const services = [
   {
     name: 'Muvlk',
     cells: ['Open a browser invite and enter a display name. Guests can also join with a room code.',
-      'Encrypted room chat with session messaging by default. The SDK supports optional ciphertext history in your own database.',
+      'V3 room chat combines X25519 and ML-KEM at setup and encrypts each message with XChaCha20-Poly1305. Direct SDK chat uses libsodium boxes and supports optional ciphertext history.',
       ['Voice and video calls', 'Files and screen sharing', 'Room passwords, guest approval and locks'],
       'A private meeting with guests, or a room embedded in your own website.'],
-    sources: [['Room and SDK guides', '/docs']],
+    sources: [['Room and SDK guides', '/docs'], ['Encryption details', '#room-cryptography']],
   },
   {
     name: 'WhatsApp',
