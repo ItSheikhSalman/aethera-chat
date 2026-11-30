@@ -64,6 +64,17 @@ function rateLimit(key, max) {
   };
 }
 
+// Classify the polling budget here. The registry handler authenticates again before reading storage.
+function hasRegistryCredential(request) {
+  const secret = process.env.MUVLK_INTEGRATION_REGISTRY_SECRET;
+  const supplied = request.headers.get('authorization') || '';
+  if (!secret || secret.length !== 43 || supplied.length !== 50) return false;
+  const expected = 'Bearer ' + secret;
+  let difference = 0;
+  for (let i = 0; i < expected.length; i++) difference |= supplied.charCodeAt(i) ^ expected.charCodeAt(i);
+  return difference === 0;
+}
+
 export function middleware(request) {
   const isProd = process.env.NODE_ENV === 'production';
   const pathname = request.nextUrl.pathname;
@@ -84,7 +95,8 @@ export function middleware(request) {
     const isPlanApi = /^\/api\/v1\/(account|rooms)(\/|$)/.test(pathname);
     const max = isPlanApi ? 10000 : isSensitive ? RL_MAX_WRITE : RL_MAX_READ;
     // Console traffic must not consume the registry bridge's polling budget.
-    const rl = rateLimit(`${ip}:${isRegistry ? 'registry' : isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r'}`, max);
+    const registryBucket = isRegistry && (hasRegistryCredential(request) ? 'registry-poll' : 'registry-public');
+    const rl = rateLimit(`${ip}:${registryBucket || (isIntegration ? 'integration' : isAuth ? 'auth' : isSensitive ? 'w' : 'r')}`, max);
     if (!rl.ok) {
       const message = 'Rate limit exceeded - slow down and retry shortly.';
       return new NextResponse(

@@ -36,6 +36,21 @@ test('ordinary API traffic cannot starve registry polling and key issuance has a
   assert.equal(middleware(request('/api/integration-registry')).status, 200);
   for (let i = 0; i < 118; i++) assert.equal(middleware(request('/api/integration-registry')).status, 200);
   assert.equal(middleware(request('/api/integration-registry')).status, 429);
+  const bridge = crypto.randomBytes(32).toString('base64url');
+  process.env.MUVLK_INTEGRATION_REGISTRY_SECRET = bridge;
+  try {
+    const poll = new NextRequest('http://localhost:3000/api/integration-registry', { headers: { Authorization: 'Bearer ' + bridge } });
+    assert.equal(middleware(poll).status, 200);
+  } finally { delete process.env.MUVLK_INTEGRATION_REGISTRY_SECRET; }
+});
+
+test('existing encrypted records use a full 16-byte authentication tag', async () => {
+  const { sealStore, openStore } = await import('../src/lib/server/storeEnvelope.js');
+  const record = sealStore('billing', { message: 'fixture' });
+  const tag = Buffer.from(record.tag, 'base64');
+  assert.equal(tag.length, 16);
+  assert.deepEqual(openStore('billing', record), { message: 'fixture' });
+  assert.throws(() => openStore('billing', { ...record, tag: tag.subarray(0, 12).toString('base64') }));
 });
 
 test('Supabase PostgreSQL is the default and local files are refused outside isolated tests', () => {

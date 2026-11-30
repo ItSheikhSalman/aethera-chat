@@ -1,0 +1,14 @@
+.guide { padding: clamp(32px, 5vw, 64px) 0; border-top: 1px solid var(--border-light); color: var(--text-primary); }
+.why { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 6vw, 80px); margin-bottom: clamp(40px, 6vw, 76px); }
+.guide h2 { font-size: clamp(26px, 3.5vw, 40px); font-weight: 500; letter-spacing: -.04em; line-height: 1.15; margin: 0 0 16px; }
+.guide h3 { font-size: 18px; font-weight: 550; line-height: 1.4; margin: 0 0 6px; }
+.guide p, .steps { color: var(--text-secondary); line-height: 1.65; margin: 0; }
+.steps { padding-left: 24px; }
+.steps li { padding-left: 4px; margin-top: 8px; }
+.steps strong { color: var(--text-primary); font-weight: 550; }
+.features { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; margin: 24px 0 0; padding: 0; }
+.features li { display: flex; align-items: flex-start; gap: 12px; padding: 20px 0; border-top: 1px solid var(--border-medium); }
+.features svg { flex-shrink: 0; margin-top: 3px; }
+.features p { font-size: 14px; }
+@media (max-width: 840px) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .why, .features { grid-template-columns: 1fr; } }

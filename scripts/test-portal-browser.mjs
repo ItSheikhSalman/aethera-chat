@@ -76,6 +76,16 @@ try {
   await page.goto(origin); await page.screenshot({ path: path.join(artifacts, 'home-desktop.png') });
   await page.getByRole('heading', { name: /Good things happen/ }).waitFor();
   await page.waitForSelector('.room-home[data-ready="true"]');
+  await page.getByRole('heading', { name: 'Why Muvlk?' }).waitFor();
+  await page.getByRole('heading', { name: 'How a room works' }).waitFor();
+  const features = page.getByRole('region', { name: 'Muvlk features' });
+  assert.equal(await features.getByRole('listitem').count(), 6);
+  const comparison = page.getByRole('table', { name: 'Compare messaging services' });
+  assert.equal(await comparison.getByRole('rowheader').count(), 7);
+  assert.equal(await comparison.getByRole('list').count(), 7);
+  await comparison.getByRole('link', { name: 'Signal Features', exact: true }).focus();
+  assert.equal(await comparison.locator(':focus-visible').count(), 1);
+  record('room guide, feature lists and all seven messaging services are keyboard accessible');
   assert.equal(await page.locator('.p-scope').count(), 0); record('original MUVLK homepage remains outside the developer portal');
   await a11y(page, 'landing accessibility'); await palette(page, 'homepage graphite palette and shared typography');
   await page.getByRole('tab', { name: 'Create a room' }).focus(); await page.keyboard.press('ArrowRight');

@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import AppNav from '@/components/AppNav';
 import MessagingComparison from '@/components/MessagingComparison';
+import RoomGuide from '@/components/RoomGuide';
 import ProductIcon from '@/components/ProductIcon';
 import { MuvlkLogo } from '@/components/Icons';
 import { generateHostAuthority } from '@/lib/crypto/production/hostAuth';
@@ -67,7 +68,7 @@ function RoomHome() {
           </form><div className="room-launch-footer"><ProductIcon name="lock" size={13}/>Private by design. Yours to control.</div>
         </section>
       </section>
-      <section className="home-feature-row" aria-label="Room features">{[['video','Be there, from anywhere.','Switch between chat, audio and video without leaving the room.'],['screen','Show what you mean.','Share a screen or send a file while the conversation keeps going.'],['shield','Make the room yours.','Choose a password, manage admission and lock new joins.']].map(([icon,heading,description])=><article key={heading}><div className="feature-icon"><ProductIcon name={icon} size={22}/></div><h2>{heading}</h2><p>{description}</p></article>)}</section>
+      <RoomGuide/>
       <section className="home-developer-banner"><div><span className="home-eyebrow">For your next build</span><h2>Your application. Our room.</h2><p>Choose ready-made rooms, the direct TypeScript SDK, or an isolated text interface.</p></div><Link href="/developers" className="product-button secondary">Explore the developer platform<ProductIcon name="arrow" size={16}/></Link></section>
       <MessagingComparison/>
     </main><footer className="home-footer"><Link href="/" className="product-wordmark"><MuvlkLogo size={24}/>muvlk</Link><span>Bring your people together.</span><nav aria-label="Footer"><Link href="/docs">Documentation</Link><Link href="/developers">Developers</Link><Link href="/status">Service status</Link></nav></footer>
