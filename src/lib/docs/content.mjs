@@ -1,6 +1,6 @@
 // Explicit public allowlist. Never index the workspace, environment or reports.
 export const guideSources = {
-  quickstart: ['docs/DEVELOPER_QUICKSTART.md', 'docs/SDK_APPLICATIONS.md'],
+  quickstart: ['docs/SDK_APPLICATIONS.md', 'docs/DEVELOPER_QUICKSTART.md'],
   sdk: ['packages/sdk/docs/API.md'],
   storage: ['packages/sdk/docs/PHASE3_STORAGE.md', 'packages/sdk/docs/HYBRID_SYNC.md', 'packages/sdk/docs/STORAGE_ADAPTER.md', 'packages/storage-server/README.md'],
   recovery: ['packages/sdk/docs/DEVICE_VAULT.md', 'packages/sdk/docs/KEY_RECOVERY.md'],
@@ -23,7 +23,15 @@ Start with a ready-made room, bring your own interface with the SDK, or choose a
 
 The private SDK 0.2.0 implements encrypted text, delivery acknowledgments, live interactions, voice/video, screen sharing, approved attachments and four storage modes. The isolated package 0.1.0 exposes encrypted text with Ephemeral/Local only. The production build prepares versioned SDK/storage npm tarballs and checksums at /downloads/sdk.json. Verify your selected deployment before installing them; bare public npm package names are not the installation path.
 
-SDK registration is available from Create API key by enabling SDK chat and supplying exact website origins. The key and application are created together; the same backend key authorizes both transports. The Applications area also supports independent application credentials. [Authentication](/docs/authentication) explains both paths.
+## Connect with your App ID and API key
+
+1. Open the [developer console](/developer) with an active assigned plan. Create an API key with rooms:create and rooms:read, and enter your exact website origins.
+2. Copy the App ID and API key into your backend. The console creates the SDK application with the key; Muvlk synchronizes its registration automatically.
+3. Follow the [hosted SDK quickstart](/docs/quickstart), or use [rooms and embeds](/docs/rooms) for Muvlk's ready-made chat interface.
+
+The backend SDK defaults to the hosted Muvlk authority. Your credentials are the App ID and API key; an independent application secret is optional. Keep the API key server-side. Your backend still authenticates users and authorizes each conversation.
+
+Muvlk operates the shared website-to-signaling registry. Developers do not import Muvlk's environment files, receive its registry secret, or request a Render redeploy for each application. If the console reports Service setup pending, contact the Muvlk operator. [Authentication](/docs/authentication) explains credential and device policy.
 
 ## Read before integrating
 
@@ -62,7 +70,7 @@ Standard Muvlk V3 uses hybrid post-quantum primitives. The direct SDK and isolat
 
 ## Prepare the backend
 
-Create an integration-enabled API key in the console with exact HTTPS public origins or HTTP loopback development origins and least-privilege permissions. Keep application secrets server-side. Implement authenticated user/booking checks, durable approved-device enrollment, a booking-to-session mapping, grant refresh, registry reads and revocation. Browser account IDs and Origin headers are not identity proof.
+Create an API key in the console with rooms:create and rooms:read and exact HTTPS public origins or HTTP loopback development origins. The console automatically registers the linked SDK application. Keep the API key server-side. Implement authenticated user/booking checks, durable approved-device enrollment, a booking-to-session mapping, grant refresh, session reads and revocation. Muvlk handles the shared application registry. Browser account IDs and Origin headers are not identity proof.
 
 For storage, implement separate history authorization and select Ephemeral, Local, External or Hybrid. Local needs an unlocked vault; External/Hybrid need a developer-owned authenticated adapter. Persisting ciphertext alone cannot restore lost device keys.
 
@@ -86,9 +94,9 @@ Never put application secrets, database passwords or cursor keys in frontend bun
 
 Create a [developer account](/signup) with email and password, then [log in](/login). Passwords are salted scrypt hashes. Opaque HttpOnly session cookies use server-side session records. The [console](/developer) manages API keys and plan requests. Administrators assign or approve plans in /admin; requests alone never grant access. Keys are shown once, listed masked, and can be revoked.
 
-Plan requests are reviewed in the administrator panel. An active assigned plan enables credential creation under its quota. Selecting SDK chat during key creation registers the application in the same transaction; an ordinary room key without registration does not authorize SDK control.
+An active assigned plan enables credential creation under its quota. Creating a key with rooms:create, rooms:read and exact browser origins registers its SDK application in the same transaction. In API keys, choose Website origins to add or edit the development and production URLs. Active keys with fewer permissions can save origins. Chat requires both permissions on the key and its plan.
 
-The console reports missing operator registry configuration before registration. Keep credentials out of documentation search, browser bundles and logs.
+The console can save the key, App ID and origins while service activation is pending. Muvlk's operator configures the shared registry once; developers do not configure hosting for their registrations. Keep credentials out of documentation search, browser bundles and logs.
 
 ## Console application enrollment
 
@@ -104,7 +112,7 @@ Refresh of the same device replaces its token and closes the old socket. client.
 
 ## Rotation and revocation
 
-Console key rotation uses a newly issued key followed by revocation of the old key. Independent console application secrets rotate in the Applications area; linked API keys rotate by issuing a new integration key and revoking the old one. Managed registry changes revoke affected sessions, normally within 15 seconds. Static operator credentials retain their configured rotation policy. Restart invalidates all RAM sessions. Credential expiry does not by itself invalidate already-issued grants; use device, participant, session or application revocation.
+In API keys, choose Rotate key to replace a backend credential while keeping its App ID, origins and scopes. Update the key on your backend. Independent application secrets rotate in Applications. Managed registry changes revoke affected sessions, normally within 15 seconds. Static operator credentials retain their configured rotation policy. Restart invalidates all RAM sessions. Use device, participant, session or application revocation to invalidate outstanding grants.
 
 Revocation closes cooperating clients but cannot erase copies. History access must be independently rechecked. Isolated mode additionally requires an independent frame-origin login; the parent launch is not login authority.
 `,
@@ -242,9 +250,11 @@ Replace role-choice login with real authentication, derive membership from trust
 
 This request builder does not send HTTP requests. It accepts no credentials and cannot mutate production. Select a control endpoint and edit its bounded test JSON. The output is a Node.js backend request using environment variables. Supply credentials only in your own test backend and do not log grants or response bodies containing tokens.
 
-For a working end-to-end flow, use the [local quickstart](/docs/quickstart). The [REST reference](/docs/api) supplies exact schemas and permissions. Select SDK chat when creating an API key to register that key for its application; ordinary unregistered room API keys cannot authorize SDK control.
+For the hosted onboarding flow, use the [SDK quickstart](/docs/quickstart). It also includes an optional local example. The [REST reference](/docs/api) supplies exact schemas and permissions. Create an API key with rooms:create, rooms:read and exact browser origins to register its application automatically; ordinary unregistered room API keys cannot authorize SDK control.
 `,
   troubleshooting: `## Authorization fails
+
+If your account API accepts the key but SDK setup reports Service setup pending or the internal registry returns 503, contact the Muvlk operator. The operator must activate the shared registry on the existing Muvlk deployments once. Developers should not change their keys or configure per-application hosting to repair this service issue.
 
 404 on integration: check that signaling and forwarding are enabled, that both point to the same authority, and that the session belongs to this application. 401: check the application credential, expiry and revocation. 403: check permission, exact origin and backend-only use. 409: the session ended, keys changed, or an idempotency key conflicts. Do not bypass pinning to clear an error.
 
@@ -276,7 +286,7 @@ No. The static libsodium box protocol is different from standard V3's hybrid cry
 
 ### Does a paid plan register an SDK application?
 
-An active assigned plan permits SDK registration. Select SDK chat when creating an API key to register the application and credential together. The operator connects the shared registry once; developers can then register their own products without per-application Render settings.
+An active assigned plan permits SDK registration. Create an API key with rooms:create, rooms:read and exact browser origins to register the application and credential together. The operator connects the shared registry once; developers can then register their own products without per-application Render settings.
 
 ### Can I recover messages after losing my keys?
 

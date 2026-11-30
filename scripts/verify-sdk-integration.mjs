@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 for (const directory of ['.local', 'artifacts']) await fs.mkdir(path.join(root, directory), { recursive: true });
 const fixture = await fs.mkdtemp(path.join(root, '.local/sdk-verification-'));
 const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT',
-  'npm_config_cache'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
+  'npm_config_cache', 'npm_execpath', 'HOME', 'TMPDIR'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
 const distDir = '.next-sdk-verification';
 Object.assign(env, { TEMP: fixture, TMP: fixture, NODE_ENV: 'test', NEXT_TELEMETRY_DISABLED: '1',
   NEXT_DIST_DIR: distDir, PORTAL_TEST_DIST_DIR: distDir });
@@ -20,6 +20,7 @@ const steps = [
   ['Encrypted storage boundaries', ['--test', 'packages/storage-server/tests/*.test.mjs']],
   ['Production website build', ['node_modules/next/dist/bin/next', 'build']],
   ['Two-device encrypted SDK messaging', ['packages/sdk/tests/browser.mjs']],
+  ['Two developer websites and live registry changes', ['scripts/test-developer-origins.mjs']],
   ['Encrypted history and recovery', ['packages/sdk/tests/run-storage-browser.mjs']],
   ['Console accessibility and responsive onboarding', ['scripts/test-portal-browser.mjs']],
 ];

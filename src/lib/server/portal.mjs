@@ -109,6 +109,12 @@ function keyApplicationId(p, k) {
 }
 function pruneApplications(p) {
   for (const key of p.keys) key.appId ||= keyApplicationId(p, key);
+  for (const app of p.applications) {
+    if (!app.active && app.keyId) {
+      const key = p.keys.find(k => k.id === app.keyId && k.userId === app.userId);
+      if (key) key.sdkRevoked = true;
+    }
+  }
   p.applications = p.applications.filter(a => a.active);
 }
 function keyView(p, k) {
@@ -119,9 +125,9 @@ function keyView(p, k) {
   const sdkEligible = usable && ['rooms:create', 'rooms:read'].every(scope => k.scopes.includes(scope) && v.plan.scopes.includes(scope));
   const app = p.applications.find(a => a.keyId === k.id && a.userId === k.userId);
   const appWithinQuota = app && p.applications.filter(a => a.active && a.userId === k.userId).slice(0, Math.min(10, v?.plan?.apiKeyQuota || 0)).some(a => a.appId === app.appId);
-  const sdkStatus = !k.active || (app && !app.active) ? 'revoked' : !sdkEligible ? 'permissions_required' : !app ? 'origins_required' : !appWithinQuota ? 'application_limit' : !integrationConfiguration().configured ? 'service_setup_required' : 'registered';
+  const sdkStatus = !k.active || k.sdkRevoked || (app && !app.active) ? 'revoked' : !sdkEligible ? 'permissions_required' : !app ? 'origins_required' : !appWithinQuota ? 'application_limit' : !integrationConfiguration().configured ? 'service_setup_required' : 'registered';
   return { id: k.id, userId: k.userId, email: user?.email, name: k.name, masked: `${k.prefix}********`, active: k.active, usable, scopes: k.scopes,
-    appId: keyApplicationId(p, k), sdkEligible, sdkStatus, origins: app?.origins || [], maxParticipants: app?.maxParticipants || 2,
+    appId: keyApplicationId(p, k), sdkEligible, sdkStatus, origins: app?.origins || k.origins || [], maxParticipants: app?.maxParticipants || k.maxParticipants || 2,
     createdAt: k.createdAt, lastUsedAt: k.lastUsedAt };
 }
 function dashboard(p, user) {
@@ -276,7 +282,7 @@ export async function issuePortalKey(token, body, admin = false) {
     if (p.keys.filter(k => k.active && k.userId === u.id).length >= view.plan.apiKeyQuota) fail('API key limit reached. Revoke an existing key first.', 403);
     const scopes = scopesValue(body.scopes || view.plan.scopes);
     if (scopes.some(scope => !view.plan.scopes.includes(scope))) fail('This permission is not included in the assigned plan.', 403);
-    const raw = `muvlk_sk_${crypto.randomBytes(32).toString('hex')}`;
+    const raw = newPortalKey();
     const k = { id: crypto.randomUUID(), appId: 'app_' + crypto.randomBytes(16).toString('hex'), userId: u.id, hash: hash(raw), prefix: raw.slice(0, 18), name: text(body.name, 'Key name'), scopes, active: true, createdAt: nowISO(), lastUsedAt: null };
     p.keys.unshift(k); if (admin) audit(p, 'key.issued', u.email);
     let application;
@@ -285,13 +291,20 @@ export async function issuePortalKey(token, body, admin = false) {
   });
 }
 function registerKeyApplication(p, key, body) {
-  if (!keyView(p, key).sdkEligible) fail('SDK setup requires an active key and plan with rooms:create and rooms:read permissions.', 403);
+  const view = keyView(p, key);
+  if (!view.usable) fail('An active key and plan are required to configure website origins.', 403);
   const user = p.users.find(u => u.id === key.userId), access = userView(p, user);
   const origins = applicationOrigins(body.origins);
   const maxParticipants = integer(body.maxParticipants ?? 2, 'Device slots per session', 2, 10);
   let app = p.applications.find(a => a.keyId === key.id && a.userId === key.userId);
-  if (app && !app.active) fail('This SDK registration was revoked. Create a new key to register again.', 409);
+  if (key.sdkRevoked || (app && !app.active)) fail('This SDK registration was revoked. Create a new key to register again.', 409);
   key.appId = keyApplicationId(p, key);
+  if (!view.sdkEligible && !app) {
+    key.origins = origins;
+    key.maxParticipants = maxParticipants;
+    audit(p, 'key.origins_updated', key.id);
+    return null;
+  }
   if (app) { app.origins = origins; app.maxParticipants = maxParticipants; app.updatedAt = nowISO(); }
   else {
     if (p.applications.filter(a => a.active && a.userId === user.id).length >= Math.min(10, access.plan.apiKeyQuota)) fail('SDK application limit reached. Revoke an unused application first.', 403);
@@ -301,6 +314,8 @@ function registerKeyApplication(p, key, body) {
       secretHash: key.hash, active: true, createdAt: nowISO(), updatedAt: nowISO() };
     p.applications.push(app);
   }
+  delete key.origins;
+  delete key.maxParticipants;
   audit(p, 'application.updated', app.appId);
   return applicationView(p, app);
 }
@@ -321,6 +336,31 @@ export async function revokePortalKey(token, id, admin = false) {
     k.active = false;
     for (const a of p.applications) if (a.keyId === k.id) { a.active = false; a.updatedAt = nowISO(); }
     if (admin) audit(p, 'key.revoked', id); return { success: true };
+  });
+}
+function newPortalKey() {
+  return 'muvlk_sk_' + crypto.randomBytes(32).toString('hex');
+}
+function replacePortalKey(p, key) {
+  if (!keyView(p, key).usable) fail('Key access is disabled.', 403);
+  const apiKey = newPortalKey();
+  key.hash = hash(apiKey);
+  key.prefix = apiKey.slice(0, 18);
+  key.lastUsedAt = null;
+  const app = p.applications.find(a => a.keyId === key.id && a.userId === key.userId);
+  if (app) {
+    app.secretHash = key.hash;
+    app.updatedAt = nowISO();
+  }
+  audit(p, 'key.rotated', key.id);
+  return { success: true, apiKey, appId: keyApplicationId(p, key), key: keyView(p, key), configuration: integrationConfiguration() };
+}
+export async function rotatePortalKey(token, id, admin = false) {
+  return mutate(p => {
+    const session = requireSession(p, token, admin ? 'admin' : 'user');
+    const key = p.keys.find(k => k.id === id && (admin || k.userId === session.user.id));
+    if (!key) fail('Key not found.', 404);
+    return replacePortalKey(p, key);
   });
 }
 export async function changePassword(token, body, admin = false) {
@@ -426,8 +466,8 @@ export async function rotateSdkApplication(token, appId, admin = false) {
     const s = requireSession(p, token, admin ? 'admin' : 'user');
     const a = p.applications.find(app => app.appId === appId && (admin || app.userId === s.user.id));
     if (!a) fail('Application not found.', 404);
-    if (a.keyId) fail('This application uses its API key. Issue a new integration key and revoke the old key to rotate access.', 409);
     if (!a.active || !applicationView(p, a).usable) fail('Application access is disabled.', 403);
+    if (a.keyId) return replacePortalKey(p, p.keys.find(k => k.id === a.keyId && k.userId === a.userId));
     const secret = crypto.randomBytes(32).toString('base64url'); a.secretHash = hash(secret); a.updatedAt = nowISO();
     audit(p, 'application.rotated', a.appId);
     return { application: applicationView(p, a), applicationSecret: secret, configuration: integrationConfiguration() };

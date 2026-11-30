@@ -28,6 +28,7 @@ export async function portalRequest(request, operation) {
     else if (operation === 'keys' && method === 'GET') { const d = await portal.getDashboard(token); data = { keys: d.keys, plan: d.user.planId, quota: d.user.accessActive ? d.user.plan.apiKeyQuota : 0, used: d.user.keyCount }; }
     else if ((operation === 'keys' || operation === 'admin/keys') && method === 'POST') data = await portal.issuePortalKey(token, body, admin);
     else if ((operation === 'keys/sdk' || operation === 'admin/keys/sdk') && method === 'POST') data = await portal.configureKeyApplication(token, id, body, admin);
+    else if ((operation === 'keys/rotate' || operation === 'admin/keys/rotate') && method === 'POST') data = await portal.rotatePortalKey(token, id, admin);
     else if ((operation === 'keys' || operation === 'admin/keys') && method === 'DELETE') data = await portal.revokePortalKey(token, id, admin);
     else if (operation === 'applications' && method === 'GET') { const d = await portal.getDashboard(token); data = { applications: d.applications, sdkIntegration: d.sdkIntegration }; }
     else if ((operation === 'applications' || operation === 'admin/applications') && method === 'POST') data = await portal.createSdkApplication(token, body, admin);

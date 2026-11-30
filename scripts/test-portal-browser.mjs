@@ -65,7 +65,8 @@ try {
   await startServer();
   const edge = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
   const exists = await fs.access(edge).then(() => true, () => false);
-  browser = await chromium.launch({ headless: true, ...(exists ? { executablePath: edge } : {}), env });
+  const linuxChrome = process.platform === 'linux' && await fs.access('/opt/google/chrome/chrome').then(() => true, () => false);
+  browser = await chromium.launch({ headless: true, ...(exists ? { executablePath: edge } : linuxChrome ? { channel: 'chrome' } : {}), env });
   const developer = await browser.newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
   const owner = await browser.newContext({ viewport: { width: 1440, height: 960 }, reducedMotion: 'reduce' });
   for (const context of [developer, owner]) await context.route('**/*', route => { const url = new URL(route.request().url()); return url.origin === origin || ['data:', 'blob:'].includes(url.protocol) ? route.continue() : route.abort(); });

@@ -61,7 +61,7 @@ function Secret({ Modal, result, onClose }) {
   </Modal>;
 }
 
-export default function SdkApplications({ Modal, data, run, busy, error, admin }) {
+export default function SdkApplications({ Modal, data, run, busy, error, admin, onKeyRotated }) {
   const [editor, setEditor] = useState(null), [secret, setSecret] = useState(null);
   const applications = data.applications || [], configured = data.sdkIntegration?.configured;
   const eligible = user => user.accessActive && ['rooms:create', 'rooms:read'].every(scope => user.plan?.scopes.includes(scope));
@@ -86,11 +86,12 @@ export default function SdkApplications({ Modal, data, run, busy, error, admin }
           <td><span className={'p-status ' + (application.usable ? 'active' : '')}>{!application.active ? 'Revoked' : !configured ? 'Service setup pending' : application.usable ? 'SDK registered' : 'Access disabled'}</span></td>
           <td>{application.active && <div className="p-row-actions">
             <button className="p-button quiet" disabled={busy} onClick={() => setEditor(application)}>Edit</button>
-            <button className="p-button quiet" disabled={busy || !configured || !application.usable || Boolean(application.keyId)} title={application.keyId ? 'Create a new integration API key and revoke the old key to rotate access' : undefined} onClick={async () => {
+            <button className="p-button quiet" disabled={busy || !configured || !application.usable} onClick={async () => {
               if (!window.confirm(`Rotate the secret for ${application.name}? Update its backend and reconnect its sessions after rotation.`)) return;
               const result = await run(prefix + 'applications/rotate?id=' + application.appId, 'POST', {}, 'Application secret rotated');
-              if (result) setSecret(result);
-            }}>Rotate secret</button>
+              if (result?.apiKey) onKeyRotated(result);
+              else if (result) setSecret(result);
+            }}>{application.keyId ? 'Rotate key' : 'Rotate secret'}</button>
             <button className="p-button danger" disabled={busy} onClick={() => {
               if (window.confirm(`Revoke ${application.name}? Signaling access and sessions will be removed on the next registry update.`)) void run(prefix + 'applications?id=' + application.appId, 'DELETE', undefined, 'Application revoked');
             }}>Revoke</button>
@@ -102,7 +103,7 @@ export default function SdkApplications({ Modal, data, run, busy, error, admin }
     <section className="p-panel"><div className="p-section-heading"><h2>Connect your application</h2><Link href="/docs">SDK and encrypted storage docs</Link></div>
       <p>Install the SDK, authenticate your users on your backend, and authorize their devices. Choose External or Hybrid history to save ciphertext in your database.</p>
       <div className="p-terminal"><div className="p-terminal-top">Install the browser SDK</div><pre><code>npm install https://muvlk.vercel.app/downloads/muvlk-sdk-0.2.0.tgz</code></pre></div>
-      <p>Every API key includes an App ID. Website origins and create/read permissions register the same key for SDK sessions automatically. Existing keys can use SDK setup in API keys; independent applications use their own backend secret.</p>
+      <p>Every API key includes an App ID. In API keys, choose Website origins to manage the sites that can connect. SDK chat requires create and read permissions.</p>
     </section>
     {editor && <ApplicationEditor Modal={Modal} application={editor.appId ? editor : null} users={users} user={!admin ? data.user : null}
       admin={admin} run={run} busy={busy} error={error} onClose={result => { setEditor(null); if (result?.applicationSecret) setSecret(result); }} />}

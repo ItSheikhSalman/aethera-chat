@@ -9,6 +9,12 @@ The **Applications** area also supports independent application credentials.
 An active account and assigned, unexpired API plan are required. No GharWork
 identities, origins or database are built into this onboarding path.
 
+Muvlk operates the hosted website and signaling registry. Developers register
+their website in the console and use their own **App ID + API key**. They do not
+import Muvlk's hosting environment files, configure its registry secret, or need
+a per-application Vercel/Render redeploy. Registrations normally synchronize
+within 15 seconds after the shared service has been activated.
+
 ## Register and install
 
 1. Sign in at [/developer](https://muvlk.vercel.app/developer), open API keys,
@@ -20,13 +26,13 @@ identities, origins or database are built into this onboarding path.
    HTTP localhost, 127.0.0.1 and [::1] development origins can connect to the
    production HTTPS/WSS authority; register the exact scheme, host and port.
 3. Copy the App ID and API key's backend configuration. API keys lists the same
-   App ID later and offers **Copy App ID** and **SDK setup**. Existing API-only
-   keys can use SDK setup to attach browser origins without replacing their key,
-   provided the key and plan already include the required permissions.
+   App ID later and offers **Copy App ID** and **Website origins**. Active keys
+   can save their origins. Chat also requires create/read access on the key and plan.
    No separate SDK
    secret is required for this path. The full key is shown once; only its SHA-256
    hash is retained. Revoking the key also revokes its linked SDK registration.
-   Create a new integration key and revoke the old one when rotating access.
+   Choose **Rotate key** to replace the credential while keeping the App ID
+   and registered origins. Update the key on your backend and reconnect.
 4. Confirm `/downloads/sdk.json` exists on your selected release. The production
    build generates versioned npm tarballs and their SHA-256 checksums:
 
@@ -52,13 +58,23 @@ keep their App ID but cannot authenticate SDK control until setup is completed.
 
 ## Backend authorization
 
+Save these two values in your backend's private environment:
+
+```dotenv
+MUVLK_APP_ID=<APP_ID_FROM_YOUR_CONSOLE>
+MUVLK_API_KEY=<API_KEY_FROM_YOUR_CONSOLE>
+```
+
+The Node.js helper defaults to `https://muvlk.onrender.com`. Override
+`controlOrigin` only when deliberately selecting another authority, such as
+your own deployment. Your normal hosted integration needs no registry secret.
+
 ```js
 import { MuvlkServer } from '@muvlk/sdk/server';
 
 const control = new MuvlkServer({
   appId: process.env.MUVLK_APP_ID,
   apiKey: process.env.MUVLK_API_KEY,
-  controlOrigin: process.env.MUVLK_CONTROL_ORIGIN,
 });
 
 // Only after authenticating a user and authorizing the conversation:
@@ -127,90 +143,22 @@ Messages have separate live-delivery and persistence receipts. Check
 `receipt.completion` for an encrypted peer ACK and `receipt.persistence` for
 local/synced/failed storage. A peer ACK is not a database-write acknowledgment.
 
-## One-time operator configuration
+## Hosted service availability
 
-The website and Render signaling need the same **registry bridge secret**, a
-random canonical 32-byte base64url value. This credential is distinct from all
-developer application secrets and the existing database encryption root.
-Keep it server-only. Never change the existing storage encryption root.
+The console reports **Service setup pending** when Muvlk has not activated the
+shared registry. Contact the Muvlk operator; your App ID, key and origins can be
+saved in advance. After activation, eligible registrations normally synchronize
+within 15 seconds. Developers do not configure or fetch this internal registry.
 
-Website environment:
+Account, plan, key and origin changes affect SDK access. If the registry is
+unavailable for 45 seconds, managed application access is revoked until a valid
+snapshot is restored. Your backend should handle unavailable or missing sessions
+and require fresh device authorization after a signaling restart.
 
-`npm run setup:integration` prepares matching private import files under
-`.local/sdk-integration/console.env` and `render.env`. It preserves existing
-database roots and a valid previously configured registry secret. This command
-does not change provider settings. Import these files into the selected website
-and signaling environments, then deploy the reviewed release.
+Current hosted capacity is 64 active console applications, at most ten per
+account subject to the assigned plan. Device/session and API request limits
+still apply; the hosted authority does not implement distributed replicas.
 
-```dotenv
-MUVLK_INTEGRATION_ENABLED=1
-MUVLK_INTEGRATION_CONTROL_ORIGIN=https://muvlk.onrender.com
-MUVLK_INTEGRATION_REGISTRY_SECRET=<SHARED_REGISTRY_BRIDGE_SECRET>
-```
-
-Render signaling environment:
-
-```dotenv
-MUVLK_INTEGRATION_ENABLED=1
-MUVLK_INTEGRATION_REGISTRY_URL=https://muvlk.vercel.app/api/integration-registry
-MUVLK_INTEGRATION_REGISTRY_SECRET=<SAME_SHARED_REGISTRY_BRIDGE_SECRET>
-TRUST_PROXY=1
-MAX_ROOM_PEERS=10
-```
-
-Enable TRUST_PROXY only behind the trusted ingress that overwrites forwarding
-headers and prevents direct public access to the process. Keep signaling-only
-startup. Existing manually registered applications remain supported; their IDs
-must not collide with console-managed IDs. With managed mode the static
-MUVLK_INTEGRATION_APPLICATIONS may be absent or `[]`.
-
-New registrations and policy changes normally reach the authority within 15
-seconds. Unchanged snapshots preserve active sessions. Credentials, origins,
-permissions, limits, account status and plan changes revoke affected sessions.
-After 45 seconds without a valid registry snapshot, managed applications are
-revoked; static operator applications remain available under their own policy.
-This bounds stale access and introduces a console availability dependency.
-
-Current capacity is 64 active console applications, at most ten per account
-subject to the assigned plan's key quota. Retired credentials are pruned during
-new registration so revocation cannot permanently fill capacity. Limits are
-explicit; multi-replica authority is not implemented.
-All managed applications belonging to one account share its SDK control budget,
-capped at 240 requests/minute; public room API budgets remain a separate service.
-
-The SDK still requires explicit ICE configuration. Valid STUN/TURN settings are
-needed for the selected networks; registering an application does not provision
-a relay or make disabled TURN credentials available.
-
-## Release checks
-
-After installing the existing dependencies, one command runs the package,
-integration/registry, portal, SDK, storage, production build and browser checks:
-
-```powershell
-npm.cmd ci
-if ($LASTEXITCODE -ne 0) { throw 'Root dependency installation failed' }
-npm.cmd --prefix packages/sdk ci
-if ($LASTEXITCODE -ne 0) { throw 'SDK dependency installation failed' }
-npm.cmd run verify:integration
-if ($LASTEXITCODE -ne 0) { throw 'Integration validation failed; do not deploy' }
-```
-
-Run validation in an isolated environment with synthetic accounts, no provider
-credentials and only local client/server traffic. Chrome must be installed for
-the SDK browser suites. The command stops at the first failure and records only
-completed checks in `artifacts/sdk-integration-verification.json`. A missing
-dependency or browser is a failed prerequisite, not a successful check.
-`test:sdk:packages` installs the built tarballs into a fresh directory from the
-local dependency cache with lifecycle scripts disabled, verifies checksums and
-actual runtime resolution, and typechecks a separate consuming project. It does
-not fetch dependencies from the network.
-
-Packaging is part of `npm run build`; `npm run sdk:package` also builds the two
-download artifacts. Registry polling has its own bounded middleware budget so
-ordinary console reads do not prevent application updates. Key issuance uses
-the stricter credential-write budget.
-Test two independent applications, an outsider, secret rotation, origin changes,
-revocation, registry outage, and ciphertext storage/recovery. Use synthetic
-accounts and a separate database in an isolated local environment. Deployed
-acceptance requires an observed release and authorized application test accounts.
+Browser SDK integrations need an explicit STUN/TURN policy appropriate to their
+networks. Registration does not provision a relay. See [troubleshooting](/docs/troubleshooting)
+for authorization, connection and history failures.

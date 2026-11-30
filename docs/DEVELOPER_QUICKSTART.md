@@ -1,16 +1,17 @@
-# Your first authorized encrypted message
+# Optional local SDK walkthrough
 
-For your own product, start with the console's Applications area and the
+For your hosted product, start with Create API key in the developer console and the
 [universal SDK onboarding guide](SDK_APPLICATIONS.md). The production build
 supplies installable SDK/storage tarballs; your backend can use
 `MuvlkServer` from `@muvlk/sdk/server`. The local example below remains an
-independent development/test fixture.
+independent development/test fixture. A repository checkout or local signaling
+service is not required for the hosted onboarding path above.
 
 This walkthrough runs the existing mock customer/provider application locally. It creates random test credentials in its backend, starts an isolated signaling service, and exercises the real SDK. It never calls the live Muvlk site or the real GharWork application. The role chooser is test authentication and must never be deployed.
 
 ## Production configuration
 
-The website is https://muvlk.vercel.app, documentation is https://muvlk.vercel.app/docs and the Developer Portal is https://muvlk.vercel.app/developers. Your backend selects MUVLK_CONTROL_ORIGIN (the website forwarder or https://muvlk.onrender.com); browser SDK configuration selects wss://muvlk.onrender.com/v1. Supply these through your application environment/configuration, along with its registered app ID. Application secrets stay server-side. Canonical origins do not imply that advanced integration is enabled or that your application is registered.
+The website is https://muvlk.vercel.app, documentation is https://muvlk.vercel.app/docs and the authenticated developer console is https://muvlk.vercel.app/developer. Register exact browser origins while creating a key with rooms:create and rooms:read. Your backend uses the resulting App ID and API key; MuvlkServer defaults to https://muvlk.onrender.com. The browser uses the public App ID and wss://muvlk.onrender.com/v1, with authorized device callbacks. The API key stays server-side. Muvlk handles application-registry synchronization; developers do not change Muvlk's hosting environment.
 
 For same-origin website APIs, use relative paths such as /api/v1/rooms. The /api/authorize and /api/session callbacks below belong to your application, not to the hosted Muvlk website. Replace mock login with authenticated booking membership before production use.
 

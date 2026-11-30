@@ -1,6 +1,13 @@
 # Deployment prerequisites
 
-This is preparation guidance. The Phase 5 task does not deploy, publish packages, alter production credentials or provision infrastructure.
+Use the hosted Muvlk service with the App ID and API key from your developer
+console. Your application does not need a Muvlk checkout, website database,
+registry secret, or its own Muvlk signaling deployment. Follow the
+[hosted quickstart](/docs/quickstart); authenticate users and authorize each
+conversation on your backend.
+
+The infrastructure guidance below is for operators choosing to host Muvlk
+themselves. It is not a prerequisite for a hosted developer integration.
 
 ## Components and ownership
 

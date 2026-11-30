@@ -87,13 +87,13 @@ function KeyEditor({ users, user, scopes, run, busy, error, admin, onClose, inte
     event.preventDefault(); setValidation('');
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     const origins = (fields.origins || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    if (sdkPermissions && (!origins.length || origins.length > 8 || origins.some(value => !validSdkBrowserOrigin(value)))) {
+    if ((sdkPermissions && !origins.length) || origins.length > 8 || origins.some(value => !validSdkBrowserOrigin(value))) {
       setValidation('Add one to eight exact HTTPS or HTTP loopback website origins.');
       requestAnimationFrame(() => errorRef.current?.focus()); return;
     }
     const result = await run((admin ? 'admin/' : '') + 'keys', 'POST', {
       name: fields.name, userId: selected, scopes: permissions,
-      ...(sdkPermissions ? { origins, maxParticipants: 2 } : {}),
+      ...(origins.length ? { origins, maxParticipants: 2 } : {}),
     }, 'API key and App ID created');
     if (result) onClose(result); else requestAnimationFrame(() => errorRef.current?.focus());
   }}>
@@ -103,9 +103,9 @@ function KeyEditor({ users, user, scopes, run, busy, error, admin, onClose, inte
     <label>Key name<input name="name" placeholder="Production backend" maxLength={80} required /></label>
     <p>Every key includes an App ID. With create and read permissions, your website origins automatically register this key for SDK chat.</p>
     <PermissionFields values={permissions} onChange={setPermissions} scopes={scopes.filter(scope => allowed.includes(scope))} />
-    <label>Website origins<textarea name="origins" rows={2} maxLength={2048} required={sdkPermissions} disabled={!sdkPermissions}
+    <label>Website origins<textarea name="origins" rows={2} maxLength={2048} required={sdkPermissions}
       placeholder="https://your-website.example" aria-describedby="key-origins-hint" />
-      <small id="key-origins-hint">{sdkPermissions ? 'One origin per line. HTTPS for public websites; HTTP loopback is supported for local development.' : 'Select rooms:create and rooms:read to register website origins. Your key still receives an App ID.'}</small>
+      <small id="key-origins-hint">One exact HTTPS origin per line. HTTP loopback is supported for local development. You can edit these later in Website origins.</small>
     </label>
     {sdkPermissions && !integration?.configured && <div className="p-notice" role="status">Your key, App ID and origins can be saved now. The service operator must enable the signaling registry before SDK sessions connect.</div>}
     <p>Keep the API key on your backend. The App ID can be used in your browser configuration.</p>
@@ -115,7 +115,7 @@ function KeyEditor({ users, user, scopes, run, busy, error, admin, onClose, inte
 }
 function KeySdkEditor({ Modal, item, admin, run, busy, error, onClose }) {
   const [validation, setValidation] = useState('');
-  return <Modal title="SDK setup" onClose={onClose}><form aria-busy={busy} onSubmit={async event => {
+  return <Modal title="Website origins" onClose={onClose}><form aria-busy={busy} onSubmit={async event => {
     event.preventDefault(); setValidation('');
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     const origins = fields.origins.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
@@ -131,9 +131,9 @@ function KeySdkEditor({ Modal, item, admin, run, busy, error, onClose }) {
     <label>App ID<input className="p-mono" value={item.appId} readOnly /></label>
     <label>Website origins<textarea name="origins" rows={3} maxLength={2048} defaultValue={item.origins?.join('\n') || ''} required placeholder="https://your-website.example" /></label>
     <label>Device slots per session<input name="maxParticipants" type="number" min={2} max={10} defaultValue={item.maxParticipants || 2} required /></label>
-    <p>The signaling registry normally receives updates within 15 seconds. If service setup is pending, the operator must enable that registry first.</p>
+    <p>{item.sdkEligible ? 'Changes normally reach signaling within 15 seconds. Connected devices may need to reconnect.' : 'These origins are saved with your key. Chat requires rooms:create and rooms:read on both the key and its plan.'}</p>
     <Notice error={validation || error} />
-    <button className="p-button primary" disabled={busy}>{busy ? 'Saving...' : 'Save SDK setup'}</button>
+    <button className="p-button primary" disabled={busy}>{busy ? 'Saving...' : 'Save origins'}</button>
   </form></Modal>;
 }
 function RawKey({ value: result, onClose }) {
@@ -153,12 +153,12 @@ function RawKey({ value: result, onClose }) {
       <textarea id="sdk-key-configuration" className="p-mono" value={configuration} readOnly rows={5} onFocus={event => event.target.select()} />
       <button className="p-button quiet" onClick={() => void copy(configuration)}>Copy integration configuration</button>
       <p>{sdkStatusText[result.key?.sdkStatus] || 'App ID created'}</p>
-      <p>You can copy this App ID again from API keys. For SDK chat, use SDK setup to register origins with the required permissions. <Link href="/docs/quickstart">Read the quickstart</Link></p>
+      <p>You can copy this App ID again from API keys. Choose Website origins to manage your development and production URLs. <Link href="/docs/quickstart">Read the quickstart</Link></p>
     </div>}
     <p role="status">{message}</p>
   </Modal>;
 }
-function KeyTable({ keys, admin, busy, run, error }) {
+function KeyTable({ keys, admin, busy, run, error, onKeyRotated }) {
   const [setup, setSetup] = useState(null), [message, setMessage] = useState('');
   return <><div className="p-table-wrap" tabIndex={0} role="region" aria-label="API keys"><table>
     <thead><tr>{admin && <th>Developer</th>}<th>Key and App ID</th><th>Permissions</th><th>Status</th><th>Last used</th><th><span className="p-sr-only">Actions</span></th></tr></thead>
@@ -176,7 +176,12 @@ function KeyTable({ keys, admin, busy, run, error }) {
         <small className="p-row-secondary p-wrap">{sdkStatusText[key.sdkStatus]}</small></td>
       <td>{key.lastUsedAt ? date(key.lastUsedAt) : 'Never'}</td>
       <td>{key.active && <div className="p-row-actions">
-        <button className="p-button quiet" disabled={busy || !key.sdkEligible || key.sdkStatus === 'revoked'} onClick={() => setSetup(key)}>SDK setup</button>
+        <button className="p-button quiet" disabled={busy || !key.usable || key.sdkStatus === 'revoked'} onClick={() => setSetup(key)}>Website origins</button>
+        <button className="p-button quiet" disabled={busy || !key.usable} onClick={async () => {
+          if (!window.confirm(`Rotate the API key for ${key.name}? Replace the key on your backend. Connected SDK sessions will need to reconnect.`)) return;
+          const result = await run(`${admin ? 'admin/' : ''}keys/rotate?id=${key.id}`, 'POST', {}, 'API key rotated');
+          if (result) onKeyRotated(result);
+        }}>Rotate key</button>
         <button className="p-button danger" disabled={busy} onClick={() => {
           if (window.confirm(`Revoke ${key.name}? Applications using this key will lose access.`)) void run(`${admin ? 'admin/' : ''}keys?id=${key.id}`, 'DELETE', undefined, 'Key revoked');
         }}>Revoke</button>
@@ -207,8 +212,8 @@ export default function Portal({ admin = false }) {
       {!admin && tab === 'Overview' && <><section className="p-account-summary"><div><span className="p-eyebrow">Assigned plan</span><h2>{data.user.plan?.name || 'No plan assigned'}</h2><p>{data.user.plan ? `${money(data.user.plan)} / ${data.user.plan.interval}` : 'Request a plan to enable your API access'}</p><button className="p-button quiet" onClick={() => setTab('Plans')}>View plans <span aria-hidden="true">&rarr;</span></button></div><dl><div><dt>API access</dt><dd><span className={'p-status ' + (data.user.accessActive ? 'active' : '')}>{data.user.accessActive ? 'Active' : 'Not active'}</span></dd></div><div><dt>Active API keys</dt><dd>{data.user.keyCount} / {data.user.plan?.apiKeyQuota || 0}</dd></div><div><dt>Requests per minute</dt><dd>{data.user.plan?.rateLimit || 0}</dd></div><div><dt>Plan expiry</dt><dd>{data.user.planId ? date(data.user.planExpiresAt) : 'No plan'}</dd></div></dl></section>{pending.length > 0 && <div className="p-notice" role="status">Your {data.plans.find(p => p.id === pending[0].planId)?.name || pending[0].planId} plan request is waiting for admin review</div>}<section className="p-panel"><div className="p-section-heading"><h2>Start with one request</h2><Link href="/docs">Read the docs <span aria-hidden="true">&rarr;</span></Link></div><p>Use your API key from your backend to check your account access</p><div className="p-terminal"><div className="p-terminal-top"><span className="p-method">GET</span> /api/v1/account</div><pre><code>{'curl "$MUVLK_URL/api/v1/account" \\\n  -H "Authorization: Bearer $MUVLK_API_KEY"'}</code></pre></div></section></>}
       {admin && tab === 'Users' && <><div className="p-stats"><div><span>Developers</span><strong>{data.users.length}</strong></div><div><span>Active API access</span><strong>{data.users.filter(u => u.accessActive).length}</strong></div><div><span>Pending requests</span><strong>{pending.length}</strong></div></div><section className="p-panel"><div className="p-section-heading"><h2>All developers</h2><label className="p-search"><span className="p-sr-only">Search users</span><input type="search" placeholder="Search name or email" value={search} onChange={e => setSearch(e.target.value)} /></label></div><div className="p-table-wrap" tabIndex={0} role="region" aria-label="Developer accounts"><table><thead><tr><th>Developer</th><th>Plan</th><th>Account</th><th>API access</th><th>Keys</th><th>Expiry</th><th><span className="p-sr-only">Actions</span></th></tr></thead><tbody>{users.map(u => <tr key={u.id}><td><strong>{u.name}</strong><span className="p-row-secondary p-wrap">{u.email}</span></td><td>{u.plan?.name || 'No plan'}</td><td>{u.status === 'active' ? 'Active' : 'Suspended'}</td><td><span className={'p-status ' + (u.accessActive ? 'active' : '')}>{u.accessActive ? 'Enabled' : 'Disabled'}</span></td><td>{u.keyCount}</td><td>{u.planId ? date(u.planExpiresAt) : '-'}</td><td><div className="p-row-actions"><button className="p-button quiet" disabled={busy} onClick={() => setModal({ type: 'user', value: u })}>Edit</button><button className="p-button danger" disabled={busy} aria-label={`Delete ${u.email}`} onClick={() => { if (window.confirm(`Delete ${u.email} and all their API keys? This cannot be undone.`)) void run(`admin/users?id=${u.id}`, 'DELETE', undefined, 'User deleted'); }}>Delete</button></div></td></tr>)}</tbody></table>{!users.length && <div className="p-empty">{search ? 'No users match this search' : 'No developers yet. New signups will appear here.'}</div>}</div></section></>}
       {tab === 'Plans' && <div className="p-plans">{data.plans.map(p => <section className="p-plan" key={p.id}><div className="p-section-heading"><h2>{p.name}</h2>{admin && <span className={'p-status ' + (p.active ? 'active' : '')}>{p.active ? 'Available' : 'Disabled'}</span>}</div><p>{p.description}</p><div className="p-price">{money(p)} <small>/ {p.interval}</small></div><dl><div><dt>API keys</dt><dd>{p.apiKeyQuota}</dd></div><div><dt>Requests per minute</dt><dd>{p.rateLimit}</dd></div></dl><div className="p-plan-scopes">{p.scopes.map(s => <code key={s}>{s}</code>)}</div>{admin ? <div className="p-row-actions"><button className="p-button primary" disabled={busy} onClick={() => setModal({ type: 'plan', value: p })}>Edit plan</button><button className="p-button danger" disabled={busy} onClick={() => { if (window.confirm(`Delete the ${p.name} plan?`)) void run(`admin/plans?id=${p.id}`, 'DELETE', undefined, 'Plan deleted'); }}>Delete</button></div> : <button className="p-button primary" disabled={busy || data.user.planId === p.id || pending.some(r => r.planId === p.id)} onClick={() => void run('requests', 'POST', { planId: p.id }, 'Plan requested. An admin will review it.')}>{data.user.planId === p.id ? 'Current plan' : pending.some(r => r.planId === p.id) ? 'Awaiting review' : 'Request plan'}</button>}</section>)}{!data.plans.length && <div className="p-empty">No plans are available yet</div>}{!admin && <p className="p-plan-note">Plan requests are reviewed by an administrator. Access begins after approval.</p>}</div>}
-      {tab === 'API keys' && <section className="p-panel">{!admin && !data.user.accessActive && <div className="p-notice">API access requires an active plan assigned by an admin</div>}<KeyTable keys={data.keys} admin={admin} run={run} busy={busy} error={error} /></section>}
-      {tab === 'Applications' && <SdkApplications Modal={Modal} data={data} admin={admin} run={run} busy={busy} error={error} />}
+      {tab === 'API keys' && <section className="p-panel">{!admin && !data.user.accessActive && <div className="p-notice">API access requires an active plan assigned by an admin</div>}<KeyTable keys={data.keys} admin={admin} run={run} busy={busy} error={error} onKeyRotated={setRawKey} /></section>}
+      {tab === 'Applications' && <SdkApplications Modal={Modal} data={data} admin={admin} run={run} busy={busy} error={error} onKeyRotated={setRawKey} />}
       {admin && tab === 'Requests' && <section className="p-panel"><div className="p-table-wrap" tabIndex={0} role="region" aria-label="Plan requests"><table><thead><tr><th>Developer</th><th>Requested plan</th><th>Date</th><th>Status</th><th><span className="p-sr-only">Actions</span></th></tr></thead><tbody>{data.requests.map(r => <tr key={r.id}><td className="p-wrap">{r.email}</td><td>{r.planName || r.planId}</td><td>{date(r.createdAt)}</td><td>{r.status}</td><td>{r.status === 'pending' && <div className="p-row-actions"><button className="p-button primary" disabled={busy} onClick={() => void run(`admin/requests?id=${r.id}`, 'PATCH', { status: 'approved' }, 'Plan approved')}>Approve</button><button className="p-button quiet" disabled={busy} onClick={() => void run(`admin/requests?id=${r.id}`, 'PATCH', { status: 'rejected' }, 'Request rejected')}>Reject</button></div>}</td></tr>)}</tbody></table>{!data.requests.length && <div className="p-empty">No plan requests yet</div>}</div></section>}
       {admin && tab === 'Activity' && <section className="p-panel"><div className="p-table-wrap" tabIndex={0} role="region" aria-label="Administrative activity"><table><thead><tr><th>Action</th><th>Target</th><th>Date</th></tr></thead><tbody>{data.audit.map(a => <tr key={a.id}><td>{a.action.replaceAll('.', ' ')}</td><td className="p-wrap">{a.target}</td><td>{new Date(a.at).toLocaleString('en')}</td></tr>)}</tbody></table>{!data.audit.length && <div className="p-empty">No admin changes yet</div>}</div></section>}
       {tab === 'Settings' && <PasswordForm admin={admin} run={run} busy={busy} />}

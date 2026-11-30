@@ -33,7 +33,10 @@ export function validateState(name, data) {
       }
       for (const plan of p.plans) if (!plan || typeof plan.active !== 'boolean' || !Number.isSafeInteger(plan.apiKeyQuota) || plan.apiKeyQuota < 0 || !Number.isSafeInteger(plan.rateLimit) || plan.rateLimit < 1 || !Array.isArray(plan.scopes)) invalid();
       for (const key of p.keys) if (!key || typeof key.active !== 'boolean' || !/^[a-f0-9]{64}$/.test(key.hash || '') || !Array.isArray(key.scopes) ||
-        (key.appId !== undefined && !/^app_[a-f0-9]{32}$/.test(key.appId))) invalid();
+        (key.appId !== undefined && !/^app_[a-f0-9]{32}$/.test(key.appId)) ||
+        (key.sdkRevoked !== undefined && typeof key.sdkRevoked !== 'boolean') ||
+        (key.origins !== undefined && (!Array.isArray(key.origins) || !key.origins.length || key.origins.length > 8 || !key.origins.every(validSdkBrowserOrigin))) ||
+        (key.maxParticipants !== undefined && (!Number.isSafeInteger(key.maxParticipants) || key.maxParticipants < 2 || key.maxParticipants > 10))) invalid();
       if (p.applications !== undefined) {
         if (!Array.isArray(p.applications) || p.applications.length > 64 || new Set(p.applications.map(a => a?.appId)).size !== p.applications.length) invalid();
         const fields = ['appId', 'userId', 'name', 'origins', 'maxParticipants', 'secretHash', 'active', 'createdAt', 'updatedAt'];

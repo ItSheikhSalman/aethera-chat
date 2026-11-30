@@ -1,0 +1,28 @@
+.section { margin: 0 0 clamp(40px, 6vw, 80px); color: var(--text-primary); }
+.section h2 { font-size: clamp(26px, 3.5vw, 40px); font-weight: 500; letter-spacing: -.04em; line-height: 1.15; margin: 0 0 12px; }
+.intro { color: var(--text-secondary); max-width: 68ch; margin: 0 0 28px; line-height: 1.65; }
+.table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: 14px; line-height: 1.55; }
+.table th, .table td { padding: 18px 14px; vertical-align: top; overflow-wrap: break-word; border-bottom: 1px solid var(--border-light); }
+.table thead th { border-top: 1px solid var(--border-medium); padding-block: 12px; color: var(--text-secondary); font-weight: 500; }
+.table thead th:first-child { width: 16%; }
+.table tbody th { font-weight: 600; }
+.table tbody tr:first-child { background: var(--bg-surface); }
+.table tbody tr:first-child th { box-shadow: inset 3px 0 var(--primary); }
+.sources { display: flex; flex-wrap: wrap; column-gap: 10px; margin-top: 8px; }
+.sources a { display: inline-flex; align-items: center; min-height: 28px; color: var(--text-secondary); font-size: 13px; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+.sources a:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: 2px; }
+.mobileLabel { display: none; }
+@media (max-width: 840px) {
+  .table, .table tbody { display: block; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 20px 0; border-top: 1px solid var(--border-medium); gap: 16px 24px; }
+  .table tbody th, .table tbody td { padding: 0; border: 0; }
+  .table tbody th { grid-column: 1 / -1; font-size: 18px; }
+  .table tbody tr:first-child { padding-inline: 16px; }
+  .table tbody tr:first-child th { box-shadow: none; }
+  .sources { margin: 2px 0 0; }
+  .mobileLabel { display: block; margin-bottom: 4px; color: var(--text-secondary); font-weight: 600; font-size: 13px; }
+}
+@media (max-width: 520px) {
+  .table tbody tr { grid-template-columns: 1fr; }
+}

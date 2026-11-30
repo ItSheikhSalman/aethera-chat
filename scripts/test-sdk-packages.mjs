@@ -23,6 +23,7 @@ const fixture = await fs.mkdtemp(path.join(root, '.local/package-check-'));
 const env = Object.fromEntries(['PATH', 'Path', 'SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP',
   'npm_config_cache'].filter(key => process.env[key]).map(key => [key, process.env[key]]));
 const npm = process.env.npm_execpath || path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
+env.HOME = fixture;
 function run(args) {
   const result = spawnSync(process.execPath, args, { cwd: fixture, env, windowsHide: true,
     stdio: 'inherit', timeout: 120000 });
