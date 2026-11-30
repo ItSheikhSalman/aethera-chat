@@ -88,8 +88,11 @@ try {
   const comparison = page.getByRole('table', { name: 'Compare messaging services' });
   assert.equal(await comparison.getByRole('rowheader').count(), 7);
   assert.equal(await comparison.getByRole('list').count(), 7);
-  await comparison.getByRole('link', { name: 'Signal Features', exact: true }).focus();
-  assert.equal(await comparison.locator(':focus-visible').count(), 1);
+  const signalSource = comparison.getByRole('link', { name: 'Signal Features', exact: true });
+  await signalSource.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.ok(await signalSource.evaluate(link => link.matches(':focus-visible')));
   record('room guide, feature lists and all seven messaging services are keyboard accessible');
   const verification = page.getByRole('region', { name: 'Security verification' });
   const evidencePath = await verification.getByRole('link', { name: 'Download verification record (JSON)' }).getAttribute('href');
