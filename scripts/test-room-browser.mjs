@@ -63,6 +63,19 @@ async function participant(name) {
   page.on('console', msg => { if (msg.type() === 'error') console.log(`${name}: ${msg.text().slice(0, 350)}`); });
   return page;
 }
+async function displaysSharedScreen(page) {
+  return page.locator('[data-participant="remote"] video').evaluate(video => {
+    if (!video.videoWidth || video.readyState < 2) return false;
+    const sample = document.createElement('canvas');
+    sample.width = sample.height = 1;
+    const context = sample.getContext('2d');
+    context.drawImage(video, 0, 0, 1, 1);
+    const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+    // The synthetic share is purple at every negotiated WebRTC resolution.
+    return Math.abs(red - 75) < 16 && Math.abs(green - 40) < 16 && Math.abs(blue - 124) < 16;
+  });
+}
+
 async function remoteVideo(page, count) {
   await expect.poll(() => page.locator('video').evaluateAll(videos => videos.filter(v =>
     !v.muted && v.srcObject && v.videoWidth > 0 && v.readyState >= 2 && !v.paused &&
@@ -79,6 +92,9 @@ try {
   await host.getByLabel('Require host approval').check();
   await host.locator('.mv-hero-dock').getByRole('button', { name: /Initialize Room|Create room|Start room/i }).last().click();
   await host.waitForURL(/\/chat\/[A-Z0-9]{6}/);
+  await host.getByTitle('Room security', { exact: true }).click();
+  await expect(host.getByRole('region', { name: 'Negotiated encryption' })).toContainText('after a peer completes the handshake');
+  await host.getByLabel('Close security details').click();
   await host.evaluate(() => { navigator.clipboard.writeText = async value => { window.__testInvite = value; }; });
   await host.getByRole('button', { name: /Invite Friends|Copy.*Invite/i }).first().click();
   const invite = await host.evaluate(() => window.__testInvite);
@@ -96,6 +112,11 @@ try {
   await host.locator('.floating-send-btn').click();
   await expect(guest.getByText('Private regression message', { exact: true })).toBeVisible({ timeout: 20000 });
   console.log('Encrypted chat delivered.');
+  await host.getByTitle('Room security', { exact: true }).click();
+  const suites = host.getByRole('region', { name: 'Negotiated encryption' });
+  await expect(suites).toContainText('Test Guest');
+  await expect(suites).toContainText(/ML-KEM-(768|1024)/);
+  await host.getByLabel('Close security details').click();
   const fileBytes = Buffer.from('Phase 2 standard encrypted attachment regression.\n'.repeat(1700));
   await host.locator('input[type="file"]').setInputFiles({ name: 'phase2-regression.txt', mimeType: 'text/plain', buffer: fileBytes });
   await host.locator('.floating-send-btn').click();
@@ -140,12 +161,12 @@ try {
   await guest.setViewportSize({ width: 1440, height: 960 });
   console.log('PASS: live encrypted video in light/dark at 360, 390, 768, 1024, 1440, 2560 and landscape; controls visible and clickable.');
   await host.getByTitle('Share Screen', { exact: true }).click();
-  await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).toBe(960);
+  await expect.poll(() => displaysSharedScreen(guest), { timeout: 20000 }).toBe(true);
   await guest.screenshot({ path: `${out}/screen.png` });
   await guest.getByTitle('Gallery view').click();
   await expect(guest.locator('[data-call-grid]')).toHaveAttribute('data-layout', 'gallery');
   await host.getByTitle('Share Screen', { exact: true }).click();
-  await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).not.toBe(960);
+  await expect.poll(() => displaysSharedScreen(guest), { timeout: 20000 }).toBe(false);
   await host.getByTitle('Turn Camera Off', { exact: true }).click();
   await expect(guest.locator('[data-participant="remote"] [data-call-avatar]')).toContainText('Camera off');
   await host.getByTitle('Turn Camera On', { exact: true }).click();
@@ -173,7 +194,7 @@ try {
   await guest.screenshot({ path: `${out}/audio.png` });
   await host.getByTitle('Share Screen', { exact: true }).click();
   await remoteVideo(guest, 1);
-  await expect.poll(() => guest.locator('[data-participant="remote"] video').evaluate(v => v.videoWidth), { timeout: 20000 }).toBe(960);
+  await expect.poll(() => displaysSharedScreen(guest), { timeout: 20000 }).toBe(true);
   await host.getByTitle('Share Screen', { exact: true }).click();
   await host.getByTitle('Turn Camera On', { exact: true }).click();
   await remoteVideo(guest, 1);

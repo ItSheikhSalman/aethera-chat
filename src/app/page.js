@@ -48,14 +48,12 @@ function RoomHome() {
   return <div className="room-home" data-ready={ready}><a className="site-skip" href="#main-content">Skip to content</a><AppNav/>
     <main id="main-content" tabIndex={-1} className="home-main">
       <section className="home-hero">
-        <div className="home-introduction"><div className="home-eyebrow"><span/>Conversations without the complications</div><h1>Good things happen<br/>when you <span>connect.</span></h1><p>Meet face to face. Share an idea. Get everyone on the same page. Your private room brings it all together.</p>
+        <div className="home-introduction"><h1>Private rooms with post-quantum chat.</h1><p>Invite someone by link. Your browsers agree on keys for V3 chat, then you can talk, share a screen or send a file. Guests join without an account.</p>
           <div className="hero-capabilities"><span><ProductIcon name="video" size={18}/>Video & voice</span><span><ProductIcon name="message" size={18}/>Private chat</span><span><ProductIcon name="screen" size={18}/>Screen sharing</span></div>
-          <div className="hero-assurance"><div className="assurance-icon"><ProductIcon name="shield" size={22}/></div><div><strong>A conversation, not an account.</strong><p>No signup for participants. Session messaging by default; optional archives use developer-owned storage.</p></div></div>
-          <Link className="home-guide-link" href="/docs">See how Muvlk works<ProductIcon name="arrow" size={15}/></Link>
+          <div className="home-destinations"><Link className="home-guide-link" href="/docs/quickstart">Add chat to your website<ProductIcon name="arrow" size={15}/></Link><a className="home-guide-link" href="#room-cryptography">Explore room encryption</a></div>
         </div>
         <section className="room-launch mv-hero-dock" id="start" aria-label="Open a private room">
-          <div className="room-launch-top"><div className="room-launch-icon"><ProductIcon name="video" size={23}/></div><span>Your space to connect</span></div>
-          <h2>{mode==='create'?'Start something together.':'Join the conversation.'}</h2><p>{mode==='create'?'A name, a room, and you are ready.':'Use the code or link shared by your host.'}</p>
+          <h2>{mode==='create'?'Open a private room':'Join a private room'}</h2><p>{mode==='create'?'Choose a display name. You can invite guests once the room opens.':'Use the code or link shared by your host.'}</p>
           <div className="room-mode-tabs" role="tablist" aria-label="Room action"><button id="create-room-tab" type="button" role="tab" tabIndex={mode==='create'?0:-1} aria-selected={mode==='create'} aria-controls="room-form" disabled={busy} onKeyDown={roomTabKey} onClick={()=>{setMode('create');setError('');}}><ProductIcon name="plus" size={16}/>Create a room</button><button id="join-room-tab" type="button" role="tab" tabIndex={mode==='join'?0:-1} aria-selected={mode==='join'} aria-controls="room-form" disabled={busy} onKeyDown={roomTabKey} onClick={()=>{setMode('join');setError('');}}><ProductIcon name="users" size={16}/>Join a room</button></div>
           <form id="room-form" role="tabpanel" aria-labelledby={mode+'-room-tab'} onSubmit={enterRoom}>
             <label htmlFor="name-input">Your display name</label><input id="name-input" placeholder="Enter your display name" value={name} onChange={e=>setName(e.target.value)} maxLength={24} required autoComplete="off" disabled={!ready||busy}/>

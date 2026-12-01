@@ -353,7 +353,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
 
   // Protocol V3 trust state
   const [trustLevel, setTrustLevel] = useState('ANONYMOUS_SECRET_VERIFIED');
-  const [activeSuite, setActiveSuite] = useState('MUVLK_V3_MAXIMUM_PQ');
+  const [signalingInterrupted, setSignalingInterrupted] = useState(false);
   const [myFingerprint, setMyFingerprint] = useState(null);
   const [peerFingerprints, setPeerFingerprints] = useState({});
 
@@ -833,7 +833,9 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       }
     };
 
+    peer.onSignalingDisconnected = () => setSignalingInterrupted(true);
     peer.onSignalingConnected = () => {
+      setSignalingInterrupted(false);
       setConnectionStatus((prev) => (prev === 'connected' ? 'connected' : 'waiting'));
     };
 
@@ -852,7 +854,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setPeers(currentPeers);
       setIsConnected(true);
       setConnectionStatus('connected');
-      setActiveSuite(peer.getSessionSuite(peerId));
       setTrustLevel(peer.getTrustLevel(peerId));
 
       if (!announcedPeersRef.current.has(peerUsername)) {
@@ -938,7 +939,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       setMessages(prev =>
         prev.map(m => {
           const isSentMsg = m.isMe === true || (!m.received && m.sender === username);
-          if (m.id === messageId || (isSentMsg && timestamp && m.timestamp <= timestamp)) {
+          if (isSentMsg && m.status !== 'failed' && (m.id === messageId || (m.status !== 'sending' && timestamp && m.timestamp <= timestamp))) {
             return { ...m, status: 'seen', seen: true };
           }
           return m;
@@ -1141,7 +1142,6 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     // P0: Safety Number computation — update whenever trust level changes
     peer.onTrustLevelChange = (peerId, level) => {
       setTrustLevel(level);
-      setActiveSuite(peer.getSessionSuite(peerId));
       const fp = peer.getPeerFingerprint(peerId);
       if (fp) setPeerFingerprints(prev => ({ ...prev, [peerId]: fp }));
       setMyFingerprint(peer.getMyFingerprint());
@@ -1334,6 +1334,19 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
     textarea.style.height = Math.min(textarea.scrollHeight, 100) + 'px';
   };
 
+  async function sendRoomMessage(message, wireMessage = message) {
+    setMessages(previous => [...previous, { ...message, status: 'sending' }]);
+    let sent = false;
+    try {
+      sent = Boolean(await peerRef.current?.sendMessage(wireMessage));
+    } catch {
+      // A peer can disconnect during encryption.
+    }
+    setMessages(previous => previous.map(item => item.id === message.id && !item.seen
+      ? { ...item, status: sent ? 'sent' : 'failed' } : item));
+    return sent;
+  }
+
   // Send message
   const sendMessage = async () => {
     if (waitingForApproval || peers.length === 0) return;
@@ -1362,10 +1375,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       expiresAt: burnTimer > 0 ? (Date.now() + burnTimer * 1000) : null,
     };
 
-    setMessages(prev => [...prev, messageObj]);
-    await peerRef.current?.sendMessage(messageObj);
-    // Archive the outbound message (opaque envelope) if persistence is enabled.
-    archiveMessage(messageObj);
+    if (text && await sendRoomMessage(messageObj)) archiveMessage(messageObj);
 
     if (selectedFiles.length > 0) {
       for (const file of selectedFiles) {
@@ -1380,8 +1390,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           burnTimer: burnTimer > 0 ? burnTimer : null,
           expiresAt: burnTimer > 0 ? (Date.now() + burnTimer * 1000) : null,
         };
-        setMessages(prev => [...prev, fileMessage]);
-        await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
+        if (!await sendRoomMessage(fileMessage, { ...fileMessage, fileUrl: null, fileReady: false })) continue;
         // Archive the file message metadata (opaque envelope, no blob) if enabled.
         archiveMessage(fileMessage);
 
@@ -1432,8 +1441,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
       expiresAt: burnTimer > 0 ? (Date.now() + burnTimer * 1000) : null,
     };
 
-    setMessages(prev => [...prev, messageObj]);
-    await peerRef.current?.sendMessage(messageObj);
+    await sendRoomMessage(messageObj);
     setReplyTo(null);
     setShowEmoji(false);
   };
@@ -1478,8 +1486,7 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
           fileName: file.name, fileSize: file.size, fileType: file.type,
           fileUrl: fileDataUrl, fileReady: true,
         };
-        setMessages(prev => [...prev, fileMessage]);
-        await peerRef.current?.sendMessage({ ...fileMessage, fileUrl: null, fileReady: false });
+        if (!await sendRoomMessage(fileMessage, { ...fileMessage, fileUrl: null, fileReady: false })) return;
         // Archive the file message metadata (opaque envelope, no blob) if enabled.
         archiveMessage(fileMessage);
 
@@ -2151,6 +2158,8 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
             {msg.edited && <span style={{ fontSize: '9px', opacity: 0.65, fontStyle: 'italic', marginRight: '4px' }}>edited</span>}
             <span className="message-time">{formatTime(msg.timestamp)}</span>
             {isSent && (
+              msg.status === 'failed' ? <span className="room-send-status" role="status">Message failed</span> :
+              msg.status === 'sending' ? <span className="room-send-status">Sending</span> :
               (msg.seen || msg.status === 'seen') ? (
                 <DoubleCheckIcon size={14} className="message-status-svg seen" title="Delivered" />
               ) : (
@@ -2423,14 +2432,13 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
               <div className="chat-header-info">
                 <h2>
                   Conversation
-                  {isConnected && (
-                    <span className="connection-badge">
-                      <span className="quality-dot" /> Connected
-                    </span>
-                  )}
+                  <span className="connection-badge" role="status">
+                    {isConnected ? 'Connected' : connectionStatus === 'error' ? 'Connection failed' :
+                      signalingInterrupted ? 'Reconnecting' : connectionStatus === 'waiting' ? 'Waiting for a peer' : 'Connecting'}
+                  </span>
                 </h2>
                 <div className={`status ${remoteTyping ? 'typing' : ''}`}>
-                  {remoteTyping
+                  {isConnected && signalingInterrupted ? 'Chat connected. Reconnecting to signaling.' : remoteTyping
                     ? 'typing...'
                     : peers.length === 0
                       ? (isHost ? 'Your private room is ready' : 'Joining room...')
@@ -3355,12 +3363,12 @@ export default function ChatRoom({ roomId, username, isHost, isEmbed = false, op
                 {trustInfo.detail}
               </p>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', background: 'var(--bg-glass)', borderRadius: 8, fontSize: 12, marginBottom: 8 }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Active Suite:</span>
-                <span style={{ color: 'var(--info)', fontWeight: 700, fontSize: 11, textAlign: 'right', maxWidth: '62%' }}>
-                  {SUITE_DISPLAY[activeSuite] || activeSuite}
-                </span>
-              </div>
+              <section className="room-peer-suites" aria-label="Negotiated encryption">
+                <strong>Negotiated encryption</strong>
+                {peers.length ? <dl>{peers.map(person => <div key={person.peerId}>
+                  <dt>{person.username}</dt><dd>{SUITE_DISPLAY[person.suite] || person.suite || 'Awaiting suite confirmation'}</dd>
+                </div>)}</dl> : <p>Suite details appear after a peer completes the handshake.</p>}
+              </section>
 
               {myFingerprint && (
                 <div style={{ marginTop: 10 }}>

@@ -10,7 +10,7 @@ try {
   page.on('pageerror',error=>errors.push(error.message));
   for (const width of [1440,390]) {
     await page.setViewportSize({width,height:960});
-    for(const [route,heading] of [['/','Good things happen'],['/developer','Real conversations'],['/docs','From your first room'],['/status','How things are running']]) {
+    for(const [route,heading] of [['/','Private rooms with post-quantum chat'],['/developer','Real conversations'],['/docs','From your first room'],['/status','How things are running']]) {
       const response=await page.goto(base+route,{waitUntil:'domcontentloaded',timeout:90000});expect(response.status()).toBe(200);
       await expect(page.locator('h1').first()).toContainText(heading);
       if(route==='/')await page.locator('[data-ready="true"]').waitFor();

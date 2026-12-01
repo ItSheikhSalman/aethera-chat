@@ -33,11 +33,12 @@ export default function RoomGuide() {
     </section>
     <section className={styles.crypto} aria-labelledby="room-cryptography">
       <header><h2 id="room-cryptography">Inside room encryption</h2>
-        <p>Follow a V3 message from the moment two browsers meet.</p></header>
+        <p>Follow a V3 message from the sender's browser to the recipient's screen.</p></header>
       <div className={styles.protocol}>
         <dl className={styles.timeline}>
-          <div><dt>Agree on a secret</dt><dd>Both V3 suites combine X25519 with a post-quantum key exchange. Standard uses ML-KEM-768. Maximum PQ uses ML-KEM-1024. A SHA3-512 digest ties the keys to the handshake transcript.</dd></div>
-          <div><dt>Seal each message</dt><dd>The ratchet advances two key chains and combines their outputs with HKDF-SHA-512. XChaCha20-Poly1305 encrypts the text and authenticates it for the recipient.</dd></div>
+          <div><dt>Both browsers agree on a secret</dt><dd>Both V3 suites combine X25519 with a post-quantum key exchange. Standard uses ML-KEM-768. Maximum PQ uses ML-KEM-1024. A SHA3-512 digest ties the keys to the handshake transcript.</dd></div>
+          <div><dt>The sender encrypts the text</dt><dd>The sending browser advances two key chains, combines their outputs with HKDF-SHA-512 and seals the message with XChaCha20-Poly1305.</dd></div>
+          <div><dt>The recipient verifies and opens it</dt><dd>The receiving browser derives the matching message key and checks the authentication tag. It displays the text only after that check succeeds.</dd></div>
           <div><dt>Recognize a returning identity</dt><dd>The optional identity system uses ML-DSA-87 signatures and SLH-DSA-SHA2-256s for checkpoints. Verifying a contact still takes a trusted comparison of their fingerprint.</dd></div>
         </dl>
         <figure className={styles.cascade}>
@@ -52,7 +53,7 @@ export default function RoomGuide() {
         <p><code>@noble/post-quantum</code> implements ML-KEM and the two signature families. Muvlk uses <code>@noble/curves</code> for X25519, <code>@noble/ciphers</code> for XChaCha20-Poly1305, and <code>@noble/hashes</code> for hashing and key derivation. Extreme100 uses Web Crypto for AES-GCM.</p>
         <p>Direct SDK chat uses <code>libsodium-wrappers</code> with Curve25519 and XSalsa20-Poly1305 authenticated boxes. Its device proof uses Ed25519. The V3 handshake described above belongs to Muvlk rooms.</p>
       </details>
-      <nav className={styles.references} aria-label="Encryption references"><a className={styles.link} href="/docs/security">Read the security guide</a><a className={styles.link} href="#security-verification">Explore test results</a></nav>
+      <nav className={styles.references} aria-label="Encryption references"><a className={styles.link} href="/docs/security">Read the security guide</a><a className={styles.link} href="/verification/crypto-484f62b.json" download>Crypto tests for revision 484f62b (JSON)</a><a className={styles.link} href="#security-verification">Explore test results</a></nav>
     </section>
   </div>;
 }

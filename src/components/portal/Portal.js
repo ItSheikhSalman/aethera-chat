@@ -6,6 +6,7 @@ import ProductIcon from '@/components/ProductIcon';
 import ThemeToggle from '@/components/ThemeToggle';
 import SdkApplications from './SdkApplications';
 import { validSdkBrowserOrigin } from '@/lib/sdkOrigins.mjs';
+import OriginField from './OriginField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 export async function api(path, method = 'GET', body) {
@@ -127,9 +128,9 @@ function KeySdkEditor({ Modal, item, admin, run, busy, error, onClose }) {
     }, 'Website origins saved for this API key and App ID');
     if (result) onClose();
   }}>
-    <p>Use your existing backend API key with this App ID. No replacement secret is needed.</p>
+    <p><strong>{item.name}</strong> &middot; {sdkStatusText[item.sdkStatus] || 'API access'}<br/>Your existing backend credential continues to identify this app.</p>
     <label>App ID<input className="p-mono" value={item.appId} readOnly /></label>
-    <label>Website origins<textarea name="origins" rows={3} maxLength={2048} defaultValue={item.origins?.join('\n') || ''} required placeholder="https://your-website.example" /></label>
+    <OriginField label="Website origins" origins={item.origins} review />
     <label>Device slots per session<input name="maxParticipants" type="number" min={2} max={10} defaultValue={item.maxParticipants || 2} required /></label>
     <p>{item.sdkEligible ? 'Changes normally reach signaling within 15 seconds. Connected devices may need to reconnect.' : 'These origins are saved with your key. Chat requires rooms:create and rooms:read on both the key and its plan.'}</p>
     <Notice error={validation || error} />

@@ -34,6 +34,9 @@ h1, h2, h3 { text-wrap: balance; }
 .hero-assurance strong { font-size: 14px; font-weight: 500; }
 .hero-assurance p { font-size: 12px; line-height: 1.7; margin-top: 8px; }
 .home-guide-link { font-size: 14px; margin-top: 24px; }
+.home-destinations { display: flex; align-items: center; flex-wrap: wrap; gap: 0 24px; padding-top: 8px; border-top: 1px solid var(--border-medium); }
+.home-destinations .home-guide-link { margin-top: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; }
+.home-destinations a:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
 .room-launch.mv-hero-dock { border-radius: 16px; padding: 32px; box-shadow: var(--shadow-lg); }
 .room-launch-top { gap: 12px; margin-bottom: 24px; }
 .room-launch-icon { color: var(--text-secondary); border-radius: 10px; }
@@ -165,3 +168,16 @@ h1, h2, h3 { text-wrap: balance; }
 .room-entry-back{min-height:44px}
 .room-entry-intro h2{font-weight:500}
 @media(max-width:650px){.room-entry-card{padding:24px}}
+.room-peer-suites { padding: 12px; border: 1px solid var(--border-medium); border-radius: 8px; }
+.room-peer-suites dl, .room-peer-suites p { margin: 8px 0 0; }
+.room-peer-suites dt { font-weight: 550; }
+.room-peer-suites dd { margin: 0 0 8px; font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.room-send-status { font-size: 12px; color: var(--text-primary); }
+@media (max-width: 600px) {
+  .chat-main .floating-input-pill { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 44px; border-radius: 16px; }
+  .chat-main .floating-input-field { grid-column: 1 / -2; grid-row: 2; width: 100%; min-height: 44px; font-size: 16px !important; }
+  .chat-main .floating-send-btn { grid-column: -2 / -1; grid-row: 2; }
+  .chat-main .floating-action-icon-btn, .chat-main .floating-send-btn, .call-controls .btn-icon { min-width: 44px; min-height: 44px; }
+  .chat-header-info h2 { flex-wrap: wrap; }
+  .chat-header-info .connection-badge { display: inline-flex; font-size: 11px; }
+}

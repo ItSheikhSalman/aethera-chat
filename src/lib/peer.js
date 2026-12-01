@@ -2966,6 +2966,7 @@ export class PeerManager {
         list.push({
           peerId,
           username: info.username || 'Participant',
+          suite: this.sessionSuites.get(peerId) || (this.sharedKeys.get(peerId)?.version === 2 ? 'MUVLK_V2_STANDARD' : null),
         });
       }
     }

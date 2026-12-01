@@ -1,0 +1,7 @@
+.preview { padding: 14px 16px; border: 1px solid var(--p-border); border-radius: 8px; color: var(--p-text); }
+.preview strong { font-size: 14px; font-weight: 600; }
+.preview dl { margin: 8px 0 0; }
+.preview dl > div { display: grid; grid-template-columns: 65px minmax(0, 1fr); gap: 8px; padding: 5px 0; }
+.preview dt, .preview p { font-size: 13px; }
+.preview dd { margin: 0; }
+.preview code { display: block; overflow-wrap: anywhere; font-size: 13px; }

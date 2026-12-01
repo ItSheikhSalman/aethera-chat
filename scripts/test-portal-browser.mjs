@@ -74,7 +74,7 @@ try {
   page.setDefaultTimeout(10000); admin.setDefaultTimeout(10000);
   for (const current of [page, admin]) current.on('pageerror', error => pageErrors.push(error.message));
   await page.goto(origin); await page.screenshot({ path: path.join(artifacts, 'home-desktop.png') });
-  await page.getByRole('heading', { name: /Good things happen/ }).waitFor();
+  await page.getByRole('heading', { name: /Private rooms with post-quantum chat/ }).waitFor();
   await page.waitForSelector('.room-home[data-ready="true"]');
   await page.getByRole('heading', { name: 'Why Muvlk?' }).waitFor();
   await page.getByRole('heading', { name: 'How a room works' }).waitFor();
@@ -116,6 +116,14 @@ try {
   assert.equal(await page.getByRole('tab', { name: 'Join a room' }).getAttribute('aria-selected'), 'true');
   await page.getByLabel('Room code or invite link').waitFor(); await page.keyboard.press('ArrowLeft'); record('original Create/Join tabs support keyboard navigation');
   await page.setViewportSize({ width: 375, height: 812 }); await fits(page, 'original homepage responsive layout at 375px');
+  const servicePicker = page.getByRole('combobox', { name: 'Compare Muvlk with' });
+  for (const name of ['WhatsApp', 'Facebook / Messenger', 'Instagram DMs', 'Telegram', 'X Chat', 'Signal']) {
+    await servicePicker.selectOption(name);
+    const pair = page.getByRole('table', { name: 'Muvlk and ' + name, exact: true });
+    await pair.getByRole('columnheader', { name, exact: true }).waitFor();
+    await pair.getByRole('link', { name: name + ' developer guide' }).waitFor();
+  }
+  record('mobile comparison supports all six alternatives with developer sources');
   await cryptoSection.screenshot({ path: path.join(artifacts, 'room-crypto-mobile.png') });
   await page.screenshot({ path: path.join(artifacts, 'home-mobile.png'), fullPage: true }); await a11y(page, 'original mobile homepage accessibility');
   await page.setViewportSize({ width: 1440, height: 960 }); await page.locator('.mv-theme-toggle').click();
@@ -217,6 +225,17 @@ try {
   await page.screenshot({ path: path.join(artifacts, 'developer-keys-dark.png') });
   await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await page.screenshot({ path: path.join(artifacts, 'developer-keys-desktop.png') });
+  await page.getByRole('button', { name: 'Website origins' }).first().click();
+  const originsDialog = page.getByRole('dialog', { name: 'Website origins' });
+  const originalOrigins = (await originsDialog.getByLabel('Website origins', { exact: true }).inputValue()).split('\n');
+  assert.equal(originalOrigins.length, 2);
+  await originsDialog.getByLabel('Website origins', { exact: true }).fill(originalOrigins[0] + '\nhttps://preview.example');
+  const diff = originsDialog.getByRole('region', { name: 'Origin changes' });
+  for (const [label, value] of [['Added', 'https://preview.example'], ['Kept', originalOrigins[0]], ['Removed', originalOrigins[1]]]) {
+    assert.equal(await diff.locator('dt').filter({ hasText: label }).locator('..').locator('dd').innerText(), value);
+  }
+  await originsDialog.getByRole('button', { name: 'Close dialog' }).click();
+  record('an existing key previews added, kept and removed websites before saving');
   await page.getByRole('button', { name: 'Applications', exact: true }).click();
   await page.getByText('Browser backend', { exact: true }).waitFor();
   await page.getByText('http://localhost:5173', { exact: true }).waitFor();
@@ -280,7 +299,7 @@ try {
   await page.setViewportSize({ width: 812, height: 375 }); await fits(page, 'documentation landscape layout'); await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(origin + '/docs/sdk'); await page.getByRole('heading', {level:1}).waitFor(); await fits(page,'SDK docs responsive layout at 375px'); record('retained SDK documentation loads');
   await page.goto(origin + '/signup'); await page.getByRole('link', { name: 'MUVLK home', exact: true }).click();
-  await page.getByRole('heading', { name: /Good things happen/ }).waitFor(); assert.equal(await page.locator('.p-scope').count(), 0);
+  await page.getByRole('heading', { name: /Private rooms with post-quantum chat/ }).waitFor(); assert.equal(await page.locator('.p-scope').count(), 0);
   assert(!(await page.locator('body').evaluate(element => getComputedStyle(element).fontFamily)).includes('Portal Sans')); record('client navigation back to the original website has no portal style leakage');
   await stopServer(); await startServer();
   await admin.reload(); await admin.getByRole('heading', { name: 'Users', exact: true }).waitFor(); await admin.getByText('browser@example.test', { exact: true }).waitFor(); record('accounts and admin sessions survive an owned server restart');

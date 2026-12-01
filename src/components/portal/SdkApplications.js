@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { validSdkBrowserOrigin } from '@/lib/sdkOrigins.mjs';
+import OriginField from './OriginField';
 
 function ApplicationEditor({ Modal, application, users, user, run, admin, busy, error, onClose }) {
   const [userId, setUserId] = useState(application?.userId || user?.id || users?.[0]?.id || '');
@@ -30,10 +31,8 @@ function ApplicationEditor({ Modal, application, users, user, run, admin, busy, 
         {users.map(u => <option key={u.id} value={u.id}>{u.email}</option>)}
       </select></label>}
       <label>Application name<input name="name" defaultValue={application?.name || ''} maxLength={80} required /></label>
-      <label>Browser origins<textarea name="origins" defaultValue={application?.origins.join('\n') || ''} rows={3}
-        maxLength={2048} required aria-describedby="application-origins-help" placeholder="https://your-app.example" />
-        <small id="application-origins-help">One HTTPS origin per line. HTTP localhost, 127.0.0.1 and [::1] are supported for development.</small>
-      </label>
+      {application && <p>App ID <code className="p-wrap">{application.appId}</code></p>}
+      <OriginField label="Browser origins" origins={application?.origins} review={Boolean(application)} />
       <label>Device slots per session<input name="maxParticipants" type="number" min={2} max={10}
         defaultValue={application?.maxParticipants || 2} required />
         <small>Each enrolled browser or device occupies one slot</small>
