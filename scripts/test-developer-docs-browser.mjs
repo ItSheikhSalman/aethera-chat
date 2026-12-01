@@ -13,7 +13,7 @@ const port = portProbe.address().port; await new Promise(resolve => portProbe.cl
 const base = `http://127.0.0.1:${port}`;
 const settings = path.join(folder, 'settings.json'); await fs.writeFile(settings, '{}');
 const server = spawn(process.execPath, ['node_modules/next/dist/bin/next', 'start', '-p', String(port), '-H', '127.0.0.1'], {
-  env: { ...process.env, NODE_ENV: 'production', NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || 'artifacts/phase5-production-build', MUVLK_DATA_DIR: path.join(folder, 'data'), MUVLK_BOT_SETTINGS_FILE: settings, SESSION_SECRET: randomBytes(32).toString('hex'), WHATSAPP_BRIDGE_SECRET: '', MUVLK_INTEGRATION_ENABLED: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, NODE_ENV: 'production', NEXT_DIST_DIR: process.env.NEXT_DIST_DIR || 'artifacts/phase5-production-build', MUVLK_STATE_BACKEND: 'file', MUVLK_PORTAL_TEST_MODE: '1', MUVLK_STORAGE_SECRET: randomBytes(32).toString('hex'), MUVLK_DATA_DIR: path.join(folder, 'data'), MUVLK_BOT_SETTINGS_FILE: settings, SESSION_SECRET: randomBytes(32).toString('hex'), WHATSAPP_BRIDGE_SECRET: '', MUVLK_INTEGRATION_ENABLED: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 let log = '', browser;
 server.stdout.on('data', data => { log += data; }); server.stderr.on('data', data => { log += data; });
@@ -30,7 +30,7 @@ try {
   page.on('pageerror', error => results.errors.push(error.message));
   for (const route of [...pages.map(page => page.href), '/developers', '/status', '/developer']) {
     const response = await page.goto(base + route); expect(response.status(), route).toBe(200);
-    await expect(page.locator('h1')).toHaveCount(1);
+    await expect(page.locator('h1'), route + ' primary heading').toHaveCount(1);
     if (route.startsWith('/docs')) {
       await expect(page.getByLabel('Search documentation')).toBeVisible();
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://muvlk.vercel.app' + route);
@@ -123,7 +123,7 @@ try {
         const scroller = document.querySelector('.room-home') || document.scrollingElement;
         scroller.scrollTo({ top: 700, behavior: 'instant' });
       });
-      const header = await page.locator('.mvc-header').boundingBox();
+      const header = await page.locator('header').first().boundingBox();
       expect(Math.abs(header.y), route + ' pinned navigation at ' + width).toBeLessThan(1);
       expect(header.width, route + ' navigation width').toBeLessThanOrEqual(width);
       if (route.startsWith('/docs')) {
