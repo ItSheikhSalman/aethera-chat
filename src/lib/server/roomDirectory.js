@@ -29,10 +29,12 @@ async function liveRoom(id) {
   }
   return data.rooms.find(room => room.roomId === String(id || '').trim().toUpperCase() && room.expiresAt > Date.now()) || null;
 }
+function publicView(room) {
+  return { roomId: room.roomId, title: room.title, hasPassword: Boolean(room.passwordHash), requiresApproval: room.requiresApproval, locked: room.locked, expiresAt: new Date(room.expiresAt).toISOString() };
+}
 export async function publicRoom(id) {
   const room = (await liveRoom(id));
-  if (!room) return null;
-  return { roomId: room.roomId, title: room.title, hasPassword: Boolean(room.passwordHash), requiresApproval: room.requiresApproval, locked: room.locked, expiresAt: new Date(room.expiresAt).toISOString() };
+  return room ? publicView(room) : null;
 }
 export async function registerRoom({ title = 'Private room', password = '', requiresApproval = false, hostPub, expiresInMinutes = 240, customCode = '' }) {
   if (!/^[a-f0-9]{130}$/i.test(hostPub || '')) throw new Error('A valid host public key is required.');
@@ -56,6 +58,10 @@ export async function joinDirectoryRoom({ roomId, password = '', client = 'local
   const room = (await liveRoom(roomId));
   if (!room) throw new Error('Room not found or expired. Check the code with your host.');
   if (room.locked) throw new Error('The host has locked this room.');
+  // Rooms without a password have nothing to guess, so the per-room attempt
+  // counter (two extra database transactions and two extra reads) only made
+  // joining slow. The route-level request limit still applies.
+  if (!room.passwordHash) return { ...publicView(room), secret: room.secret, hostPub: room.hostPub };
   const key = crypto.createHash('sha256').update(client + ':' + room.roomId).digest('hex');
   const allowed = await updateStore('room_limits', LIMITS, state => {
     const now = Date.now();

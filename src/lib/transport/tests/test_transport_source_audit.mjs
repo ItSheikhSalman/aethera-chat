@@ -2,7 +2,7 @@
 // MUVLK Phase 6 — Transport Source & Infrastructure Audit Test
 // Verifies complete elimination of third-party signaling/STUN/TURN:
 //   1. No PeerJS cloud host (0.peerjs.com)
-//   2. No Google STUN (stun.l.google.com)
+//   2. Google STUN only as the single documented default in iceConfig.js
 //   3. No Cloudflare STUN (stun.cloudflare.com)
 //   4. No OpenRelay TURN (openrelay.metered.ca, openrelayproject)
 //   5. No RoomAuthSecret leakage in URL search parameters (?s= or ?secret=)
@@ -89,15 +89,18 @@ export async function runAuditTests() {
   );
 
   // 2. Check for Google STUN
+  // Owner decision (2026-12-15): iceConfig.js may hold the default public STUN
+  // URL; no other source may hardcode it.
   const googleStunMatches = [];
   for (const file of scanFiles) {
+    if (path.relative(ROOT_DIR, file).split(path.sep).join('/') === 'src/lib/transport/iceConfig.js') continue;
     const content = fs.readFileSync(file, 'utf8');
     if (content.includes('stun.l.google.com') || content.includes('google.com:19302')) {
       googleStunMatches.push(path.relative(ROOT_DIR, file));
     }
   }
   assert(
-    'Zero references to Google STUN in active source',
+    'Google STUN appears only as the iceConfig.js default',
     googleStunMatches.length === 0,
     googleStunMatches.length > 0 ? `Found in: ${googleStunMatches.join(', ')}` : 'Clean'
   );
@@ -157,8 +160,7 @@ export async function runAuditTests() {
     'iceConfig enforces self-hosted MUVLK STUN/TURN structure',
     iceConfigContent.includes('process.env.NEXT_PUBLIC_STUN_URL') &&
     iceConfigContent.includes('process.env.NEXT_PUBLIC_TURN_URL') &&
-    !iceConfigContent.includes('openrelay.metered.ca') &&
-    !iceConfigContent.includes('google.com')
+    !iceConfigContent.includes('openrelay.metered.ca')
   );
 
   // 7. Check that signalingCrypto enforces derivation labels

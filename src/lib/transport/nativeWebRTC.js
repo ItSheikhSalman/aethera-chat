@@ -165,6 +165,10 @@ export class NativeWebRTCTransport extends TransportAdapter {
     this._pendingConnects = new Set();     // peerHex we should initiate to
     this._pendingOffers = new Map();        // peerHex -> latest deferred offer sdp
     this._pendingRemoteCandidates = new Map(); // peerHex -> candidates for a deferred offer
+    // Peers that reached CONNECTED. disconnectPeer reports a departure for
+    // these even if the link had already degraded (RECONNECTING/FAILED), so
+    // the room's member list does not keep ghosts.
+    this._connectedPeers = new Set();
 
     // TURN credential lifecycle. Credentials can only be requested after the
     // server has accepted ROOM_JOIN (it rejects requests from sockets that are
@@ -349,7 +353,8 @@ export class NativeWebRTCTransport extends TransportAdapter {
     }
     this.peerTransportStates.delete(peerIdHex);
     this.peerCryptoStates.delete(peerIdHex);
-    if (transportState === TransportState.CONNECTED) {
+    const wasConnected = this._connectedPeers.delete(peerIdHex) || transportState === TransportState.CONNECTED;
+    if (wasConnected) {
       if (this.onPeerDisconnected) this.onPeerDisconnected(peerIdHex);
     }
   }
@@ -362,6 +367,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
       this.peerCryptoStates.delete(peerHex);
     }
     this.peers.clear();
+    this._connectedPeers.clear();
     this._pendingConnects.clear();
     this._pendingOffers.clear();
     this._pendingRemoteCandidates.clear();
@@ -1177,6 +1183,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
   _setTransportState(peerIdHex, newState) {
     const oldState = this.peerTransportStates.get(peerIdHex);
     this.peerTransportStates.set(peerIdHex, newState);
+    if (newState === TransportState.CONNECTED) this._connectedPeers.add(peerIdHex);
     if (oldState !== newState && this.onConnectionStateChange) {
       this.onConnectionStateChange(peerIdHex, newState);
     }

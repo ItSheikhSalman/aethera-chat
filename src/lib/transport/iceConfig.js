@@ -7,7 +7,12 @@ import { ConnectionMode } from './transportTypes.js';
 
 /**
  * Default MUVLK STUN/TURN endpoints (from environment/configuration).
- * No Google STUN. No OpenRelay. No public TURN credentials.
+ * No OpenRelay. No public TURN credentials. When no STUN/TURN host is
+ * configured, DIRECT mode falls back to one public STUN server
+ * (DEFAULT_PUBLIC_STUN_URL) so peers on different networks can find their
+ * public address. Owner decision (2026-12-15): rooms must work without a
+ * self-hosted coturn. Set NEXT_PUBLIC_STUN_URL or NEXT_PUBLIC_TURN_HOST to
+ * replace it. RELAY_ONLY and LAN_ONLY never use it.
  *
  * Next.js only inlines NEXT_PUBLIC_* values into browser bundles when the code
  * reads the exact expression process.env.NEXT_PUBLIC_NAME. Optional chaining
@@ -15,6 +20,8 @@ import { ConnectionMode } from './transportTypes.js';
  * these settings undefined in the browser. Each read is a literal expression,
  * wrapped so plain browsers without a process global do not throw.
  */
+const DEFAULT_PUBLIC_STUN_URL = 'stun:stun.l.google.com:19302';
+
 function readPublicIceEnv() {
   const env = { stunUrl: '', turnUrl: '', turnHost: '' };
   try { env.stunUrl = process.env.NEXT_PUBLIC_STUN_URL || ''; } catch { /* no process global */ }
@@ -30,12 +37,10 @@ function getMuvlkStunUrls() {
   const env = readPublicIceEnv();
   if (env.stunUrl) return [env.stunUrl];
   if (env.turnHost) return [`stun:${env.turnHost}:3478`];
-  // No third-party STUN: leaking the client IP to an external service contradicts
-  // this project's privacy model. Without a configured host there is no STUN;
-  // TURN credentials issued by the signaling server carry their own stun: URL.
-  // (The old fallback, stun:<website host>:3478, pointed at the web host, which
-  // runs no STUN server, so it only produced failed lookups.)
-  return [];
+  // Without a configured host, use the public default. (The old fallback,
+  // stun:<website host>:3478, pointed at the web host, which runs no STUN
+  // server, so cross-network peers never got a public candidate.)
+  return [DEFAULT_PUBLIC_STUN_URL];
 }
 
 function getMuvlkTurnUrls() {
