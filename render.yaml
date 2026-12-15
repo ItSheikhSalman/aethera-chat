@@ -16,3 +16,12 @@ services:
         value: 24
       - key: ALLOWED_ORIGINS
         sync: false
+      # Public hostname of the coturn relay (see infra/coturn). Without TURN,
+      # peers on different networks/NATs often cannot connect.
+      - key: TURN_HOST
+        sync: false
+      # Must equal static-auth-secret in turnserver.conf.
+      - key: TURN_SHARED_SECRET
+        sync: false
+      - key: TURN_REALM
+        sync: false

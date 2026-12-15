@@ -500,17 +500,10 @@ export class PeerManager {
 
     this.signalingClient.onConnected = () => {
       privacyLog.log('[Peer] Signaling connected');
-      // Fetch short-lived TURN credentials as soon as signaling is up. RELAY_ONLY
-      // fails closed without them (§ ICE), and DIRECT needs them as a fallback for
-      // symmetric-NAT peers that cannot form a host/srflx path. LAN_ONLY is the
-      // only mode that must never touch external relays.
-      if (this.connectionMode !== ConnectionMode.LAN_ONLY) {
-        try {
-          this.signalingClient.requestTurnCredentials();
-        } catch (e) {
-          privacyLog.warn('[Peer] TURN credential request failed:', e?.message);
-        }
-      }
+      // TURN credentials are NOT requested here: the socket is open but has not
+      // joined the room yet, and the server refuses TURN for sockets outside a
+      // room. NativeWebRTCTransport requests them once PEER_LIST confirms the
+      // join (including re-joins after reconnect). LAN_ONLY never requests them.
       if (this.onSignalingConnected) this.onSignalingConnected();
       if (this.onPeerOpen) this.onPeerOpen(openId);
     };

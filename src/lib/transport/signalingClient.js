@@ -105,6 +105,7 @@ export class SignalingClient {
     this.onRenegotiate = null;         // (fromPeerHex) => void
     this.onIceRestart = null;          // (fromPeerHex) => void
     this.onTurnCredentials = null;     // (credentials) => void
+    this.onTurnUnavailable = null;     // (errorMsg) => void — server refused TURN
     this.onSignalingError = null;      // (errorMsg) => void
   }
 
@@ -402,8 +403,13 @@ export class SignalingClient {
           break;
 
         case SignalingMessageType.ERROR:
-          if (msg.message && msg.message.toLowerCase().includes('turn credential')) {
-            privacyLog.warn('[Signaling] Optional TURN service is not configured on server (operating on direct/STUN candidates)');
+          if (msg.message && /turn credential|credential limit|credential service/i.test(msg.message)) {
+            if (/not configured/i.test(msg.message)) {
+              privacyLog.warn('[Signaling] TURN is not configured on the signaling server: peers on different networks may not connect (set TURN_HOST and TURN_SHARED_SECRET)');
+            } else {
+              privacyLog.warn('[Signaling] TURN credentials refused:', msg.message);
+            }
+            if (this.onTurnUnavailable) this.onTurnUnavailable(msg.message);
           } else {
             privacyLog.error('[Signaling] Server error:', msg.message);
           }
