@@ -59,7 +59,9 @@ if (!/^\d+$/.test(rawPort) || !Number.isInteger(config.port) || config.port < 0 
 
 // Validate TURN secret is not default
 if (config.turnSharedSecret === 'CHANGE_ME_GENERATE_WITH_OPENSSL_RAND' || !config.turnSharedSecret) {
-  console.warn('[WARN] TURN_SHARED_SECRET is not configured. TURN credential issuance will be disabled.');
+  console.warn('[WARN] TURN_SHARED_SECRET is not configured. TURN credential issuance will be disabled; peers on different networks may fail to connect.');
+} else if (['localhost', '127.0.0.1', '::1'].includes(config.turnHost)) {
+  console.warn('[WARN] TURN_HOST is a loopback address. Browsers on other devices cannot reach this relay; set TURN_HOST to the public TURN hostname.');
 }
 
 // ---- Services ----

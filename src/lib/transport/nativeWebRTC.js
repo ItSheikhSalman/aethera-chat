@@ -41,6 +41,15 @@ import { randomBytes } from '@noble/hashes/utils.js';
 
 const DATA_CHANNEL_LABEL = 'muvlk-control-v3';
 
+// DIRECT mode briefly holds new peer connections until TURN credentials arrive,
+// so peers behind different NATs get a relay candidate. If TURN is slow or not
+// configured, connections continue with STUN/host candidates after this window.
+const TURN_WAIT_MS = 4000;
+// Refresh TURN credentials this long before they expire.
+const TURN_REFRESH_MARGIN_MS = 120000;
+// Bound on ICE candidates buffered for an offer that is waiting on TURN.
+const MAX_DEFERRED_CANDIDATES = 64;
+
 /**
  * Per-peer connection state managed by NativeWebRTCTransport.
  */
@@ -155,6 +164,15 @@ export class NativeWebRTCTransport extends TransportAdapter {
     // permanently and RELAY_ONLY calls never connect.
     this._pendingConnects = new Set();     // peerHex we should initiate to
     this._pendingOffers = new Map();        // peerHex -> latest deferred offer sdp
+    this._pendingRemoteCandidates = new Map(); // peerHex -> candidates for a deferred offer
+
+    // TURN credential lifecycle. Credentials can only be requested after the
+    // server has accepted ROOM_JOIN (it rejects requests from sockets that are
+    // not in a room), so the request is sent when PEER_LIST arrives.
+    this._awaitingTurn = false;
+    this._turnWaitTimer = null;
+    this._turnRefreshTimer = null;
+    this._turnUnavailable = false;
 
     // Wire up signaling events
     this._bindSignalingEvents();
@@ -162,7 +180,111 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   /** True when the current mode requires TURN credentials we don't yet have. */
   _blockedOnTurn() {
-    return this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials;
+    if (this.turnCredentials) return false;
+    if (this.connectionMode === ConnectionMode.RELAY_ONLY) return true;
+    return this.connectionMode === ConnectionMode.DIRECT && this._awaitingTurn;
+  }
+
+  _usesSignaledTurn() {
+    return !this.iceConfig
+      && (this.connectionMode === ConnectionMode.DIRECT || this.connectionMode === ConnectionMode.RELAY_ONLY);
+  }
+
+  _hasFreshTurnCredentials() {
+    const creds = this.turnCredentials;
+    if (!creds) return false;
+    if (!creds.expiresAt) return true;
+    return creds.expiresAt - Date.now() > TURN_REFRESH_MARGIN_MS / 2;
+  }
+
+  /** Ask the signaling server for TURN credentials. Call only after the room join is accepted. */
+  _requestTurnAfterJoin() {
+    if (this._destroyed || !this._usesSignaledTurn() || this._turnUnavailable) return;
+    if (this._hasFreshTurnCredentials()) return;
+    if (this._awaitingTurn) return;
+    this._awaitingTurn = true;
+    try {
+      this.signalingClient.requestTurnCredentials();
+    } catch (e) {
+      privacyLog.warn('[NativeWebRTC] TURN credential request failed:', e?.message);
+      this._stopAwaitingTurn();
+      return;
+    }
+    clearTimeout(this._turnWaitTimer);
+    this._turnWaitTimer = setTimeout(() => {
+      this._turnWaitTimer = null;
+      if (!this._awaitingTurn) return;
+      privacyLog.warn('[NativeWebRTC] TURN credentials did not arrive in time; continuing without relay');
+      this._stopAwaitingTurn();
+    }, TURN_WAIT_MS);
+  }
+
+  _stopAwaitingTurn() {
+    this._awaitingTurn = false;
+    clearTimeout(this._turnWaitTimer);
+    this._turnWaitTimer = null;
+    this._flushTurnDeferred();
+  }
+
+  _scheduleTurnRefresh() {
+    clearTimeout(this._turnRefreshTimer);
+    this._turnRefreshTimer = null;
+    const expiresAt = this.turnCredentials?.expiresAt;
+    if (!expiresAt) return;
+    const delay = expiresAt - Date.now() - TURN_REFRESH_MARGIN_MS;
+    if (delay < 60000) return;
+    this._turnRefreshTimer = setTimeout(() => {
+      this._turnRefreshTimer = null;
+      if (this._destroyed || !this.signalingClient.connected) return;
+      try { this.signalingClient.requestTurnCredentials(); }
+      catch (e) { privacyLog.warn('[NativeWebRTC] TURN refresh failed:', e?.message); }
+    }, delay);
+  }
+
+  /** Give existing connections the new relay servers; restart ones that already failed. */
+  _applyTurnToExistingPeers() {
+    for (const [peerHex, state] of this.peers) {
+      const pc = state.pc;
+      if (!pc || pc.connectionState === 'closed') continue;
+      try {
+        const current = pc.getConfiguration();
+        pc.setConfiguration({ ...current, iceServers: getIceConfig(this.connectionMode, this.turnCredentials).iceServers });
+      } catch (e) {
+        privacyLog.warn('[NativeWebRTC] Could not apply TURN to existing peer:', e?.message);
+        continue;
+      }
+      if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+        this.restartIce(peerHex);
+      }
+    }
+  }
+
+  /** Replay connects/offers that were held while waiting for TURN. */
+  _flushTurnDeferred() {
+    if (this._destroyed || this._blockedOnTurn()) return;
+    if (this._pendingConnects.size > 0) {
+      const toConnect = [...this._pendingConnects];
+      this._pendingConnects.clear();
+      for (const peerHex of toConnect) this.connectPeer(peerHex);
+    }
+    if (this._pendingOffers.size > 0) {
+      const offers = [...this._pendingOffers.entries()];
+      this._pendingOffers.clear();
+      for (const [peerHex, sdp] of offers) {
+        const candidates = this._pendingRemoteCandidates.get(peerHex) || [];
+        this._pendingRemoteCandidates.delete(peerHex);
+        // _handleRemoteOffer creates the peer state synchronously, so buffered
+        // candidates queued afterwards land in its pendingCandidates list.
+        const replay = this._handleRemoteOffer(peerHex, sdp);
+        for (const candidate of candidates) {
+          this._handleRemoteIceCandidate(peerHex, candidate).catch(() => {});
+        }
+        replay.catch((e) =>
+          privacyLog.warn('[NativeWebRTC] Deferred offer replay failed:', e?.message)
+        );
+      }
+    }
+    this._pendingRemoteCandidates.clear();
   }
 
   // ---- Room Lifecycle ----
@@ -220,6 +342,7 @@ export class NativeWebRTCTransport extends TransportAdapter {
     // Drop any deferred (TURN-blocked) work for a peer that has now left.
     this._pendingConnects.delete(peerIdHex);
     this._pendingOffers.delete(peerIdHex);
+    this._pendingRemoteCandidates.delete(peerIdHex);
     if (state) {
       state.destroy();
       this.peers.delete(peerIdHex);
@@ -241,6 +364,12 @@ export class NativeWebRTCTransport extends TransportAdapter {
     this.peers.clear();
     this._pendingConnects.clear();
     this._pendingOffers.clear();
+    this._pendingRemoteCandidates.clear();
+    clearTimeout(this._turnWaitTimer);
+    clearTimeout(this._turnRefreshTimer);
+    this._turnWaitTimer = null;
+    this._turnRefreshTimer = null;
+    this._awaitingTurn = false;
     this._stopLocalMedia();
     this.signalingClient.destroy();
   }
@@ -876,6 +1005,10 @@ export class NativeWebRTCTransport extends TransportAdapter {
     };
 
     this.signalingClient.onPeerList = (peerIds) => {
+      // PEER_LIST is the server's acknowledgement of ROOM_JOIN (also after a
+      // reconnect re-join), so TURN credentials can be requested now. Doing it
+      // before the join is accepted gets "Must be in a room" and no relay.
+      this._requestTurnAfterJoin();
       for (const peerHex of peerIds) {
         if (peerHex !== this.localPeerId && !this.peers.has(peerHex)) {
           if (this.localPeerId < peerHex) {
@@ -902,21 +1035,24 @@ export class NativeWebRTCTransport extends TransportAdapter {
     };
 
     this.signalingClient.onTurnCredentials = (credentials) => {
+      if (this._destroyed) return;
       this.turnCredentials = credentials;
-      // Flush anything we deferred because RELAY_ONLY had no credentials yet.
-      if (this._pendingConnects.size > 0) {
-        const toConnect = [...this._pendingConnects];
-        this._pendingConnects.clear();
-        for (const peerHex of toConnect) this.connectPeer(peerHex);
-      }
-      if (this._pendingOffers.size > 0) {
-        const offers = [...this._pendingOffers.entries()];
-        this._pendingOffers.clear();
-        for (const [peerHex, sdp] of offers) {
-          this._handleRemoteOffer(peerHex, sdp).catch((e) =>
-            privacyLog.warn('[NativeWebRTC] Deferred offer replay failed:', e?.message)
-          );
-        }
+      this._turnUnavailable = false;
+      privacyLog.log('[NativeWebRTC] TURN relay credentials received');
+      this._applyTurnToExistingPeers();
+      this._scheduleTurnRefresh();
+      // Flush anything we deferred while waiting for credentials.
+      this._stopAwaitingTurn();
+    };
+
+    this.signalingClient.onTurnUnavailable = (reason) => {
+      if (this._destroyed) return;
+      // "not configured" is permanent for this server; other refusals (rate
+      // limit, not in room yet) may succeed on the next join.
+      if (/not configured/i.test(reason || '')) this._turnUnavailable = true;
+      if (this._awaitingTurn) this._stopAwaitingTurn();
+      if (this.connectionMode === ConnectionMode.RELAY_ONLY && !this.turnCredentials && this.onError) {
+        this.onError(new Error('Privacy relay unavailable: TURN credentials missing'));
       }
     };
   }
@@ -986,7 +1122,18 @@ export class NativeWebRTCTransport extends TransportAdapter {
 
   async _handleRemoteIceCandidate(fromPeerHex, candidateInit) {
     const state = this.peers.get(fromPeerHex);
-    if (!state) return;
+    if (!state) {
+      // The offer is held while TURN credentials load; keep its candidates.
+      if (this._pendingOffers.has(fromPeerHex)) {
+        const list = this._pendingRemoteCandidates.get(fromPeerHex) || [];
+        if (list.length < MAX_DEFERRED_CANDIDATES
+            && !(candidateInit?.candidate && candidateInit.candidate.length > 1024)) {
+          list.push(candidateInit);
+          this._pendingRemoteCandidates.set(fromPeerHex, list);
+        }
+      }
+      return;
+    }
 
     // Bound pending candidates
     if (state.pendingCandidates.length >= SignalingSizeLimits.MAX_ICE_CANDIDATES) {

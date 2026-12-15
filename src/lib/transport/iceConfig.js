@@ -8,52 +8,44 @@ import { ConnectionMode } from './transportTypes.js';
 /**
  * Default MUVLK STUN/TURN endpoints (from environment/configuration).
  * No Google STUN. No OpenRelay. No public TURN credentials.
+ *
+ * Next.js only inlines NEXT_PUBLIC_* values into browser bundles when the code
+ * reads the exact expression process.env.NEXT_PUBLIC_NAME. Optional chaining
+ * (process.env?.NAME) or a typeof-process guard is not replaced, which left
+ * these settings undefined in the browser. Each read is a literal expression,
+ * wrapped so plain browsers without a process global do not throw.
  */
+function readPublicIceEnv() {
+  const env = { stunUrl: '', turnUrl: '', turnHost: '' };
+  try { env.stunUrl = process.env.NEXT_PUBLIC_STUN_URL || ''; } catch { /* no process global */ }
+  try { env.turnUrl = process.env.NEXT_PUBLIC_TURN_URL || ''; } catch { /* no process global */ }
+  try { env.turnHost = process.env.NEXT_PUBLIC_TURN_HOST || ''; } catch { /* no process global */ }
+  if (!env.turnHost && typeof window !== 'undefined' && window.__MUVLK_CONFIG__?.turnHost) {
+    env.turnHost = window.__MUVLK_CONFIG__.turnHost;
+  }
+  return env;
+}
+
 function getMuvlkStunUrls() {
-  if (typeof process !== 'undefined') {
-    if (process.env?.NEXT_PUBLIC_STUN_URL) {
-      return [process.env.NEXT_PUBLIC_STUN_URL];
-    }
-    if (process.env?.NEXT_PUBLIC_TURN_HOST) {
-      const host = process.env.NEXT_PUBLIC_TURN_HOST;
-      return [`stun:${host}:3478`];
-    }
-  }
-  if (typeof window !== 'undefined' && window.__MUVLK_CONFIG__?.turnHost) {
-    const host = window.__MUVLK_CONFIG__.turnHost;
-    return [`stun:${host}:3478`];
-  }
-  // No third-party STUN. Leaking the client IP to an external service (e.g. Google
-  // STUN) contradicts this project's privacy model and the source-audit invariant.
-  // Default to a SELF-HOSTED STUN co-located with the app host so DIRECT mode still
-  // gathers a server-reflexive candidate without any third party. Operators SHOULD
-  // set NEXT_PUBLIC_STUN_URL / NEXT_PUBLIC_TURN_HOST to point at their own coturn.
-  if (typeof window !== 'undefined' && window.location?.hostname) {
-    return [`stun:${window.location.hostname}:3478`];
-  }
-  return ['stun:localhost:3478'];
+  const env = readPublicIceEnv();
+  if (env.stunUrl) return [env.stunUrl];
+  if (env.turnHost) return [`stun:${env.turnHost}:3478`];
+  // No third-party STUN: leaking the client IP to an external service contradicts
+  // this project's privacy model. Without a configured host there is no STUN;
+  // TURN credentials issued by the signaling server carry their own stun: URL.
+  // (The old fallback, stun:<website host>:3478, pointed at the web host, which
+  // runs no STUN server, so it only produced failed lookups.)
+  return [];
 }
 
 function getMuvlkTurnUrls() {
-  if (typeof process !== 'undefined') {
-    if (process.env?.NEXT_PUBLIC_TURN_URL) {
-      return [process.env.NEXT_PUBLIC_TURN_URL];
-    }
-    if (process.env?.NEXT_PUBLIC_TURN_HOST) {
-      const host = process.env.NEXT_PUBLIC_TURN_HOST;
-      return [
-        `turn:${host}:3478?transport=udp`,
-        `turn:${host}:3478?transport=tcp`,
-        `turns:${host}:5349?transport=tcp`,
-      ];
-    }
-  }
-  if (typeof window !== 'undefined' && window.__MUVLK_CONFIG__?.turnHost) {
-    const host = window.__MUVLK_CONFIG__.turnHost;
+  const env = readPublicIceEnv();
+  if (env.turnUrl) return [env.turnUrl];
+  if (env.turnHost) {
     return [
-      `turn:${host}:3478?transport=udp`,
-      `turn:${host}:3478?transport=tcp`,
-      `turns:${host}:5349?transport=tcp`,
+      `turn:${env.turnHost}:3478?transport=udp`,
+      `turn:${env.turnHost}:3478?transport=tcp`,
+      `turns:${env.turnHost}:5349?transport=tcp`,
     ];
   }
   // Dev fallback
